@@ -98,18 +98,27 @@ export function nativeFixture({ privateDirectory, certificate, runtimeCli }) {
       let result;
       if (request.name === toolNames.backup) {
         assert.deepEqual(Object.keys(request.arguments), ['site_id']);
-        // Only the disposable WP CLI may create this synthetic receipt. It uses
-        // the real provider transient/consumption format, with no Updraft claim.
+        // Protocol-only synthetic evidence. This branch neither creates a real
+        // backup nor qualifies recovery; nativeWriteFixture below must do both.
+        const operation = client.contentOperation;
+        assert.match(operation?.id ?? '', /^[a-f0-9-]{36}$/);
+        assert.match(operation?.digest ?? '', /^[a-f0-9]{64}$/);
         const php = `if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!defined('WP_CLI')||!WP_CLI)throw new RuntimeException('Fixture only');`
           + `$s=json_decode(file_get_contents('/fixture-private/native-site.json'),true);`
           + `if($s['site_url']!=='${origin}'||$s['site_id']!==${site.site_id})throw new RuntimeException('Fixture target');`
-          + `$n=bin2hex(random_bytes(16));$r=bin2hex(random_bytes(24));`
-          + `set_transient(MRN_MainWP_Operations_API::receipt_key($s['site_id'],$n),array('receipt_hash'=>hash('sha256',$r)),300);`
+          + `$method=new ReflectionMethod('MRN_MainWP_Content','record');$method->setAccessible(true);$plan=$method->invoke(null,'${operation.id}');`
+          + `if(is_wp_error($plan)||$plan['review']['digest']!=='${operation.digest}'||$plan['review']['site_id']!==$s['site_id']||$plan['review']['site_url']!==$s['site_url'])throw new RuntimeException('Synthetic core operation mismatch');`
+          + `if(!defined('MRN_WRITE_RECOVERY_FIXTURE_LIBRARY'))define('MRN_WRITE_RECOVERY_FIXTURE_LIBRARY',true);`
+          + `require_once dirname(dirname((new ReflectionClass('MRN_MainWP_Content'))->getFileName())).'/tests/write-recovery-regression.php';`
+          + `$n=bin2hex(random_bytes(6));$r=bin2hex(random_bytes(24));$now=time();$v=$plan['review'];`
+          + `$op=array_intersect_key($v,array_flip(array('site_id','site_url','operation_id','digest')))+array('purpose'=>'core-content-v1');`
+          + `$proof=mrn_synthetic_write_recovery($op,array('snapshot_sha256'=>$v['before_sha256'],'artifact_sha256'=>$v['migration_artifact']['sha256']),$n,$now);`
+          + `set_transient(MRN_MainWP_Operations_API::receipt_key($s['site_id'],$n),array('receipt_hash'=>hash('sha256',$r),'completed_at'=>$now,'write_recovery'=>$proof),300);`
           + `echo wp_json_encode(array('site_id'=>$s['site_id'],'nonce'=>$n,'receipt'=>$r));`;
         let receipt;
         try { receipt = JSON.parse(execFileSync(runtimeCli, ['eval', php], { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] })); }
         catch { throw new Error('Disposable backup receipt could not be created; private output withheld'); }
-        assert.ok(receipt.site_id === site.site_id && /^[a-f0-9]{32}$/.test(receipt.nonce) && /^[a-f0-9]{48}$/.test(receipt.receipt), 'Invalid disposable backup receipt; value withheld');
+        assert.ok(receipt.site_id === site.site_id && /^[a-f0-9]{12}$/.test(receipt.nonce) && /^[a-f0-9]{48}$/.test(receipt.receipt), 'Invalid disposable backup receipt; value withheld');
         backups.set(receipt.nonce, { ...receipt, subject: client.actor.subject }); stats.backups++;
         result = { site_id: site.site_id, nonce: receipt.nonce, status: 'started' };
       } else {
@@ -567,12 +576,19 @@ export async function nativeWriteFixture({ privateDirectory, certificate, runtim
   const wrapClient = client => {
     const original = client.callTool.bind(client);
     client.callTool = async (request, schema, options) => {
-      if ([toolNames.editExecute, toolNames.codeExecute].includes(request.name)) {
+      if ([toolNames.contentExecute, toolNames.editExecute, toolNames.codeExecute].includes(request.name)) {
         const result = await original(request, schema, options);
         payload(result); // A transport/provider refusal cannot count as recovery.
         const matches = [...backups.values()].filter(value => value.operationId === request.arguments.operation_id);
         assert.equal(matches.length, 1, 'NATIVE_RECOVERY_BACKUP_BINDING');
         const retained = matches[0];
+        const expected = request.name === toolNames.codeExecute ? client.codeOperation : client.contentOperation;
+        assert.equal(expected?.id, retained.operationId, 'NATIVE_RECOVERY_OPERATION_SESSION');
+        assert.match(expected?.digest ?? '', /^[a-f0-9]{64}$/, 'NATIVE_RECOVERY_OPERATION_DIGEST');
+        const ledger = request.name === toolNames.contentExecute ? 'MRN_MainWP_Content' :
+          request.name === toolNames.editExecute ? 'MRN_MainWP_Content_Management' : null;
+        if (ledger) cli(guard + `$m=new ReflectionMethod('${ledger}','${request.name === toolNames.contentExecute ? 'record' : 'load'}');$m->setAccessible(true);$p=$m->invoke(null,'${request.name === toolNames.contentExecute ? '' : 'mrn_content_edit_plan_'}${retained.operationId}');`
+          + `if(is_wp_error($p)||($p['review']['digest']??null)!=='${expected.digest}')throw new RuntimeException('Provider operation digest mismatch');`);
         const projection = JSON.parse(cli(guard
           + `$key='mrn_write_recovery_used_'.hash('sha256','${site.site_id}:${retained.nonce}');$v=get_option($key);`
           + `if(!is_array($v)||($v['operation_id']??null)!=='${retained.operationId}')throw new RuntimeException('Recovery claim required');`
