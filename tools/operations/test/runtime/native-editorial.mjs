@@ -20,6 +20,11 @@ const options = ['WPLANG', 'blog_charset', 'blogdescription', 'blogname', 'html_
 const guard = `if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!defined('WP_CLI')||!WP_CLI||wp_get_environment_type()!=='local'||home_url()!=='https://wpcontrol.mrndev.io')throw new RuntimeException('Owned Dashboard only');wp_set_current_user(1);`;
 export async function nativeEditorialFixture({ privateDirectory, certificate, runtimeCli }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true'); assert.equal(process.platform, 'linux');
+  assert.equal(process.env.GITHUB_REPOSITORY, 'mrnwebdesigns/MRN');
+  assert.equal(process.env.GITHUB_REF, 'refs/heads/codex/enhanced-mcp-workflows');
+  assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
+  const hostedRunId = Number(process.env.GITHUB_RUN_ID);
+  assert.ok(Number.isSafeInteger(hostedRunId) && hostedRunId > 0);
   const root = resolve(process.env.MRN_GATEWAY_RUNNER_SOURCE);
   const source = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url)));
   assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), source.runner.commit);
@@ -28,7 +33,13 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   const contracts = await import(pathToFileURL(join(root, 'src/content-contracts.mjs')));
   const site = JSON.parse(readFileSync(join(privateDirectory, 'native-site.json')));
   assert.equal(site.site_url, origin);
-  const privateExec = (command, args, settings) => { try { return execFileSync(command, args, settings); } catch { throw new Error('EDITORIAL_PRIVATE_FIXTURE_COMMAND_FAILED'); } };
+  const privateExec = (command, args, settings, stage = 'dashboard-cli') => {
+    try { return execFileSync(command, args, settings); }
+    catch (error) {
+      process.stderr.write(JSON.stringify(editorialFailure(error, stage)) + '\n');
+      throw new Error('EDITORIAL_PRIVATE_FIXTURE_COMMAND_FAILED');
+    }
+  };
   const cli = php => privateExec(runtimeCli, ['eval', guard + php], { encoding: 'utf8', maxBuffer: 1048576, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
   const runtimeProvider = JSON.parse(cli(`$r=json_decode(file_get_contents(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json'),true);echo wp_json_encode(array('commit'=>$r['source_commit']));`));
   const pinned = JSON.parse(readFileSync(new URL('./editorial-sources.json', import.meta.url)));
@@ -37,7 +48,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   const childCli = join(privateDirectory, 'wp-child-fixture-cli');
   assert.equal(lstatSync(childCli).mode & 0o077, 0);
   const capture = JSON.parse(privateExec(childCli, ['eval', nativeProfileCapturePhp(site.site_id, Object.fromEntries(Object.entries(providerSource)), options)],
-    { encoding: 'utf8', maxBuffer: 48 * 1048576, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }));
+    { encoding: 'utf8', maxBuffer: 48 * 1048576, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }, 'capture-profile'));
   assert.equal(capture.site_url, origin); assert.equal(capture.read.success, true);
   assert.equal(capture.read.snapshot.runtime.wordpress, lock.wordpress_version);
   assert.equal(capture.read.snapshot.runtime.php_minor, lock.php_minor);
@@ -99,8 +110,10 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     writeFileSync(join(retained, 'qa.md'), report, { flag: 'wx', mode: 0o600 });
     writeFileSync(join(retained, 'qualification.json'), evidenceBytes, { flag: 'wx', mode: 0o600 });
     stats.evidence.push({ field: request.target.field, inverse: Boolean(request.rollback_operation_id), reportSha256: digest(report), lifecycleSha256: evidence.native_lifecycle.sha256 });
-    const runId = ++stats.qa; runs.set(request.request_id, { runId, output, report, evidence, evidenceSha: digest(evidenceBytes), p });
-    return { runId, url: `https://github.com/mrnwebdesigns/mrn-code-qa-runner/actions/runs/${runId}` };
+    stats.qa++;
+    const runId = hostedRunId;
+    runs.set(request.request_id, { runId, output, report, evidence, evidenceSha: digest(evidenceBytes), p });
+    return { runId, url: `https://github.com/mrnwebdesigns/MRN/actions/runs/${runId}` };
   };
   qa.receipt = async (ticket, request, authorize) => {
     await authorize(); const run = runs.get(request.request_id); assert.equal(run?.runId, ticket.runId);
@@ -164,6 +177,22 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     registry: { version: 1, websites: [{ id: 'native-editorial-fixture', name: 'Owned editorial fixture', environments: [{ name: 'development', url: origin, management: 'mainwp', backup: 'updraft', sources: ['mainwp'], coordination: { exclusiveWriter: 'mrn-operations', evidenceRef: 'owned-disposable-network', validUntil: new Date(Date.now() + 3600000).toISOString() } }] }] },
     configure(service) { service.contentWorkflow = new ContentWorkflow(service, { qa }); },
     async close() { assert.equal(digest(readFileSync(profileFile)), digest(profileBytes)); unlinkSync(profileFile); } };
+}
+
+
+// Closed diagnostics: do not return command arguments, profiles, stdout or arbitrary PHP text.
+export function editorialFailure(error, stage) {
+  const messages = ['Owned Child only', 'Owned profile dataset required', 'Exact provider adapter source required',
+    'Independent profile read failed', 'Unrepresentable fixture record', 'Unrepresentable fixture metadata',
+    'Unrepresentable activation', 'Unrepresentable plugin', 'Unsafe dependency root', 'Symlink dependency',
+    'Dependency bounds', 'Unsafe dependency file', 'Hardlinked dependency', 'Dependency stat changed', 'Dependency changed or exceeded bounds'];
+  const stderr = String(error.stderr ?? '').slice(-32768);
+  return { editorialStage: ['dashboard-cli', 'capture-profile'].includes(stage) ? stage : 'private-command',
+    exitCode: Number.isInteger(error.status) ? error.status : null,
+    processCode: ['ETIMEDOUT', 'ENOBUFS', 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'].includes(error.code) ? error.code : null,
+    reason: messages.find(x => stderr.includes('RuntimeException: ' + x)) ?? 'withheld',
+    changedStatFields: (/Dependency stat changed: ([a-z,]+)/.exec(stderr)?.[1] ?? '').split(',').filter(x => ['dev', 'ino', 'mode', 'nlink', 'uid', 'gid', 'rdev', 'size', 'atime', 'mtime', 'ctime', 'blksize', 'blocks'].includes(x)),
+    undefinedFunction: /Call to undefined function ([A-Za-z0-9_\\]+)\(/.exec(stderr)?.[1] ?? null };
 }
 
 export async function checkNativeEditorial({ fixture, token, call, toolResult, pass, service, store, report, network }) {

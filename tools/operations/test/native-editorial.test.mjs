@@ -1,7 +1,7 @@
 // Offline composition boundaries only; this is never native acceptance evidence.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkNativeEditorial } from './runtime/native-editorial.mjs';
+import { checkNativeEditorial, editorialFailure } from './runtime/native-editorial.mjs';
 import { nativeProfileCapturePhp } from './runtime/native-content.mjs';
 function fixture({ mutate = false } = {}) {
   const calls = []; let prepared = 0, fingerprints = 0;
@@ -38,4 +38,11 @@ test('captured renderer options cannot include credential or authentication surf
   for (const name of ['api_key', 'client_secret', 'cookie', 'cron', 'license_key', 'session', 'password'])
     assert.throws(() => nativeProfileCapturePhp(1, source, [name]));
   assert.ok(nativeProfileCapturePhp(1, source, ['blogname']).includes('Owned Child only'));
+});
+
+test('private fixture diagnostics expose only a closed classification', () => {
+  const error = { status: 255, stderr: 'RuntimeException: Unrepresentable fixture metadata; password=must-never-appear', stdout: 'private-profile', cmd: 'private-command-arguments' };
+  const result = editorialFailure(error, 'capture-profile');
+  assert.equal(result.reason, 'Unrepresentable fixture metadata');
+  assert.ok(!/must-never-appear|private-profile|private-command-arguments/.test(JSON.stringify(result)));
 });
