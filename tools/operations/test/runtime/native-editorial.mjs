@@ -56,7 +56,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   const profilePath = 'profiles/native-editorial-owned.json', profileFile = join(root, profilePath);
   const profileBytes = Buffer.from(delegationCanonical(capture.profile));
   writeFileSync(profileFile, profileBytes, { flag: 'wx', mode: 0o600 });
-  const parity = cli(`$s=MRN_MainWP_Operations_API::get_website(${site.site_id});$t=php_strip_whitespace(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/child/content-parity.php');$o=json_decode(base64_decode('${Buffer.from(JSON.stringify(options)).toString('base64')}',true),true);$code='$f=(static function(){'.substr($t,5).'})();echo wp_json_encode($f(${capture.post_id},'.var_export($o,true).'));';$ref=wp_generate_uuid4();$r=MRN_MainWP_Code_Transport::fetch($s,array('action'=>'run_snippet_v2','request'=>wp_json_encode(array('protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_editorial_parity','type'=>'R','code'=>$code))));if(is_wp_error($r)||($r['request_ref']??null)!==$ref||($r['status']??null)!=='succeeded'||!empty($r['output_truncated']))throw new RuntimeException('Signed parity refused');$v=json_decode($r['output'],true);if(($v['success']??false)!==true)throw new RuntimeException('Parity unavailable');echo $v['sha256'];`).trim();
+  const parity = cli(`$s=MRN_MainWP_Operations_API::get_website(${site.site_id});$t=php_strip_whitespace(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/child/content-parity.php');$o=json_decode(base64_decode('${Buffer.from(JSON.stringify(options)).toString('base64')}',true),true);$code='$f=(static function(){'.substr($t,5).'})();$v=$f(${capture.post_id},'.var_export($o,true).');echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null));';$ref=wp_generate_uuid4();$r=MRN_MainWP_Code_Transport::fetch($s,array('action'=>'run_snippet_v2','request'=>wp_json_encode(array('protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_editorial_parity','type'=>'R','code'=>$code))));if(is_wp_error($r)||($r['request_ref']??null)!==$ref||($r['status']??null)!=='succeeded'||!empty($r['output_truncated']))throw new RuntimeException('Signed parity refused');$v=json_decode($r['output'],true);if(($v['success']??false)!==true)throw new RuntimeException('Parity unavailable');echo $v['sha256'];`).trim();
   assert.match(parity, /^[a-f0-9]{64}$/);
   const profiles = ['post_title', 'post_content'].map(field => {
     const p = { site_id: site.site_id, site_url: origin, target: { kind: 'post', post_type: 'page', post_id: capture.post_id, field },
@@ -183,7 +183,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
 // Closed diagnostics: do not return command arguments, profiles, stdout or arbitrary PHP text.
 export function editorialFailure(error, stage) {
   const messages = ['Owned Child only', 'Owned profile dataset required', 'Exact provider adapter source required',
-    'Independent profile read failed', 'Unrepresentable fixture record', 'Unrepresentable fixture metadata',
+    'Independent profile read failed', 'Signed parity refused', 'Parity unavailable', 'Unrepresentable fixture record', 'Unrepresentable fixture metadata',
     'Unrepresentable activation', 'Unrepresentable plugin', 'Unsafe dependency root', 'Symlink dependency',
     'Dependency bounds', 'Unsafe dependency file', 'Hardlinked dependency', 'Dependency stat changed', 'Dependency changed or exceeded bounds'];
   const stderr = String(error.stderr ?? '').slice(-32768);
