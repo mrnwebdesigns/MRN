@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
+import subprocess
 
 spec = importlib.util.spec_from_file_location('delivery', Path(__file__).with_name('stage-acf-private-fixture.py'))
 delivery = importlib.util.module_from_spec(spec)
@@ -15,6 +16,13 @@ spec.loader.exec_module(delivery)
 
 
 class Delivery(unittest.TestCase):
+    def test_diagnostic_retains_closed_stage_and_status_without_private_payloads(self):
+        delivery.mark('asset-metadata')
+        error = subprocess.CalledProcessError(1, ['private-command'], output=b'private-response', stderr=b'HTTP 403; credential=must-never-appear')
+        self.assertEqual(delivery.diagnostic(error), {'stage': 'asset-metadata', 'error': 'CalledProcessError', 'http_status': 403})
+        delivery.mark('credential=must-never-appear')
+        self.assertEqual(delivery.diagnostic(error)['stage'], 'withheld')
+
     def test_absent_or_invalid_authority_is_refused_before_gh(self):
         env = dict(GITHUB_ACTIONS='true', GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REPOSITORY='mrnwebdesigns/MRN',
                    GITHUB_REF='refs/heads/codex/enhanced-mcp-workflows', MRN_DISPOSABLE_EDITORIAL_ACF='1',
