@@ -13,7 +13,7 @@ Licenses are applied after bootstrap, one exact site at a time, through MainWP.
 | --- | --- | --- |
 | Coverage registry | `stack/manifests/premium-licenses.txt` | Plugin -> handler -> logical credential keys. Names only, never values. Not shipped in the bootstrap package. Checked by `stack/scripts/qa-license-coverage.sh`. |
 | Canonical secrets | MRN-business 1Password item (one field per logical key) | The only place a license key or vendor password is edited. |
-| Sealed store | MainWP Dashboard, MRN MainWP Operations API >= 0.13.23 | Per-handler Sodium-sealed options, key derived from the Dashboard's server salts. Written only by the host CLI `wp mrn-mainwp-licenses set <handler>` (stdin). |
+| Sealed store | MainWP Dashboard, MRN MainWP Operations API >= 0.13.25 | Per-handler Sodium-sealed options, key derived from the Dashboard's server salts. Written only by the host CLI `wp mrn-mainwp-licenses set <handler>` (stdin). |
 | Sync tool | `tools/plugin-licenses/sync-dashboard-licenses.sh` | Operator-run. `--check` compares fingerprints read-only; `--apply` seals changed handlers on the Dashboard. |
 | Abilities | `mrn-mainwp/preview-plugin-licenses-v1`, `mrn-mainwp/apply-plugin-licenses-v1` | Exact-site preview/apply. Inputs never accept credential values; outputs carry fingerprints and closed statuses only. |
 | Child operation | MRN Stack Deployment Agent >= 0.3.11, `mrn_plugin_licenses` | Activates and verifies each vendor through its own API, restores the previous local license if a replacement is rejected, and never stores or returns credential values itself. |
