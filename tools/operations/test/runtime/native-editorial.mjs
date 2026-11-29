@@ -125,8 +125,8 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
         const selected = [...backups.entries()].filter(([, b]) => b.operation === id);
         assert.equal(selected.length, 1);
         const [nonce, binding] = selected[0]; assert.match(nonce, /^[a-f0-9]{12}$/);
-        const audit = JSON.parse(cli(`$m=new ReflectionMethod('MRN_MainWP_Content','record');$p=$m->invoke(null,'${id}');if(is_wp_error($p))throw new RuntimeException('Retained plan unavailable');$claim=get_option('mrn_write_recovery_used_'.hash('sha256','${site.site_id}:${nonce}'));if(!is_array($claim)||($claim['operation_id']??null)!=='${id}')throw new RuntimeException('Native claim missing');echo wp_json_encode(array('actor'=>$p['actor']['sub']??null,'digest'=>$p['review']['digest'],'recovery'=>$claim['recovery'],'state'=>get_option('mrn_content_audit_${id}')['state']??null));`));
-        assert.equal(audit.actor, client.actor.subject); assert.equal(audit.digest, binding.digest); assert.equal(audit.state, 'completed');
+        const audit = JSON.parse(cli(`$m=new ReflectionMethod('MRN_MainWP_Content','record');$p=$m->invoke(null,'${id}');if(is_wp_error($p))throw new RuntimeException('Retained plan unavailable');$claim=get_option('mrn_write_recovery_used_'.hash('sha256','${site.site_id}:${nonce}'));if(!is_array($claim)||($claim['operation_id']??null)!=='${id}')throw new RuntimeException('Native claim missing');echo wp_json_encode(array('actor'=>$p['actor']['oauth_subject']??null,'google_sub'=>$p['actor']['sub']??null,'digest'=>$p['review']['digest'],'recovery'=>$claim['recovery'],'state'=>get_option('mrn_content_audit_${id}')['state']??null));`));
+        assert.equal(audit.actor, client.actor.subject); assert.equal(audit.google_sub, client.actor.googleSubject); assert.equal(audit.digest, binding.digest); assert.equal(audit.state, 'completed');
         assert.equal(audit.recovery.provider, 'mainwp-native');
         for (const name of ['evidence_sha256', 'object_reference', 'restore_reference']) assert.match(audit.recovery[name], /^[a-f0-9]{64}$/);
         stats.claims++;
