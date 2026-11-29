@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
@@ -34,7 +35,7 @@ function fixture(t, modes = []) {
   save();
   const run = (entry = 'check-config.mjs') => {
     save();
-    return spawnSync(process.execPath, [new URL(`../src/${entry}`, import.meta.url).pathname], {
+    return spawnSync(process.execPath, [fileURLToPath(new URL(`../src/${entry}`, import.meta.url))], {
       env: { ...process.env, MRN_OPERATIONS_CONFIG: file }, encoding: 'utf8', timeout: 10000,
     });
   };

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
@@ -137,7 +138,7 @@ test('actual stdio downstream MCP supports Fleet execution and recovery after a 
   f.service.connect = async () => {
     const client = new Client({ name: 'mrn-ops-integration', version: '1' });
     await client.connect(new StdioClientTransport({ command: process.execPath,
-      args: [new URL('./fixtures/mainwp.mjs', import.meta.url).pathname, stateFile], stderr: 'pipe' }));
+      args: [fileURLToPath(new URL('./fixtures/mainwp.mjs', import.meta.url)), stateFile], stderr: 'pipe' }));
     return client;
   };
   const inspection = await f.service.inspect(actor, { website: 'example' });
@@ -171,7 +172,7 @@ test('automatic MainWP discovery and inspection work over real stdio without an 
   f.service.connect = async () => {
     const client = new Client({ name: 'mrn-discovery-integration', version: '1' });
     await client.connect(new StdioClientTransport({ command: process.execPath,
-      args: [new URL('./fixtures/mainwp.mjs', import.meta.url).pathname, stateFile], stderr: 'pipe' }));
+      args: [fileURLToPath(new URL('./fixtures/mainwp.mjs', import.meta.url)), stateFile], stderr: 'pipe' }));
     return client;
   };
   f.service.discovery = new Discovery({ registry: f.registry, store: f.store, connect: f.service.connect });
