@@ -292,9 +292,14 @@ export class ContentWorkflow {
     const qualified = this.qa.managementProfile(p.site_url, p.target, after.read);
     const draft = qualified.visibility === 'draft';
     const outcome = validateManagementOutcome(state, after.read, p, { draft });
+    // Despite its legacy name, unrelated_meta_sha256 covers ALL raw postmeta,
+    // including the approved ACF leaf. The provider transaction checks the
+    // untouched projection before committing, then signs the complete installed
+    // snapshot. Require that exact snapshot again in the separate signed read;
+    // equality with the old full-metadata hash would reject every real ACF edit.
     requireThat(contentSame(qualified.profile, p.profile) && contentSame(after.read.affected_paths, p.affected_paths)
-      && outcome.read.snapshot.unrelated_meta_sha256 === p.before_snapshot.unrelated_meta_sha256,
-    'CONTENT_READBACK', 'Independent ACF readback changed the rendering profile, unrelated metadata or affected paths.');
+      && outcome.state.installed_sha256 === outcome.read.snapshot_sha256,
+    'CONTENT_READBACK', 'Independent ACF readback changed the rendering profile, signed installed snapshot or affected paths.');
     const expectedText = htmlContentText(acfScalar(p.candidate_snapshot, op.plan.acfPath));
     for (const path of draft ? [] : p.affected_paths) {
       await authorize();

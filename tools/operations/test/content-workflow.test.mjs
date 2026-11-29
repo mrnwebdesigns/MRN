@@ -19,12 +19,16 @@ const person = { subject: 'google-oauth2|123456', googleSubject: '123456', ident
 
 // Unit transport/signature fixture only. These cases never claim native QA,
 // remote backup qualification or production readiness.
-function managed(t, { draft = false, admitDraft = draft } = {}) {
+function managed(t, { draft = false, admitDraft = draft, completeMetaFingerprint = false } = {}) {
   const f = setup(); t.after(f.close); const q = contentQaFixture();
   if (draft) f.state.url = f.registryData.websites[0].environments[0].url = 'https://child.fixture.example.invalid';
   const vector = JSON.parse(readFileSync(new URL('./fixtures/content-management-v1.json', import.meta.url))).cases[0];
   const snapshot = structuredClone(vector.read.snapshot); snapshot.site_id = 1; snapshot.site_url = f.state.url;
   if (draft) snapshot.core.post_status = 'draft';
+  // This field is the complete raw-metadata fingerprint in the real provider,
+  // including the ACF value being changed, despite its legacy wire name.
+  const metaHash = snapshot => delegationDigest({ exactAcfValues: snapshot.acf_values, untouched: ['Keep metadata'] });
+  if (completeMetaFingerprint) snapshot.unrelated_meta_sha256 = metaHash(snapshot);
   const leaf = ['field_rows', 0, 'field_body'], recordTarget = { kind: 'wordpress-content', post_type: 'page', post_id: snapshot.post_id };
   const providerSource = Object.fromEntries(['child/content-acf.php', 'child/content-fields.php', 'child/content-records.php',
     'includes/class-mrn-mainwp-content-management.php', 'includes/class-mrn-mainwp-content-source.php', 'release-source.json'].map(k => [k, 'a'.repeat(64)]));
@@ -79,11 +83,15 @@ function managed(t, { draft = false, admitDraft = draft } = {}) {
       const p = state.plans.get(args.operation_id).plan; assert.equal(args.reviewed_digest, p.digest);
       if (state.refuse) { if (state.driftOnRefusal) state.snapshot.core.post_title = 'Concurrent change'; if (state.revokeOnRefusal) state.revoked = true; return refusal(); }
       state.snapshot = structuredClone(p.candidate_snapshot); state.applied++;
+      if (completeMetaFingerprint) state.snapshot.unrelated_meta_sha256 = metaHash(state.snapshot);
+      const installedSha256 = delegationDigest(state.snapshot);
+      // Simulate drift after the signed atomic apply, before the independent
+      // read. The real provider rejects collateral writes inside its transaction.
       if (state.tamperUnrelated) state.snapshot.unrelated_meta_sha256 = '0'.repeat(64);
       if (state.tamperCore) state.snapshot.core.post_title = 'Collateral title';
       if (state.lostResponse) throw new Error('timed out after applying unit fixture');
       return response({ site_id: 1, site_url: f.state.url, operation_id: p.operation_id, post_id: p.target.post_id,
-        installed_sha256: delegationDigest(state.snapshot), state: 'completed', changed: true, rollback_available: !p.rollback_operation_id, error_code: '' });
+        installed_sha256: installedSha256, state: 'completed', changed: true, rollback_available: !p.rollback_operation_id, error_code: '' });
     }
     const result = await call(request); if (name === toolNames.backupStatus) state.afterBackup?.(); return result;
   };
@@ -131,6 +139,23 @@ test('typed ACF unit lifecycle shares approval, backup, complete readback, rende
   assert.equal(restored.result.rollbackAvailable, false);
   const audit = JSON.stringify(f.store.db.prepare('SELECT * FROM audit').all());
   assert.equal(/signature_base64|fixture-private|payload_base64/.test(audit + JSON.stringify(restored)), false);
+});
+
+test('a real provider ACF leaf changes the full metadata hash and still requires exact independent installed readback', async t => {
+  const nativeVector = JSON.parse(readFileSync(new URL('./fixtures/content-management-v1.json', import.meta.url))).cases[0];
+  assert.notEqual(nativeVector.installed_read.snapshot.unrelated_meta_sha256, nativeVector.read.snapshot.unrelated_meta_sha256);
+  assert.equal(nativeVector.state.installed_sha256, nativeVector.installed_read.snapshot_sha256);
+  const f = managed(t, { completeMetaFingerprint: true });
+  const op = await f.prepare();
+  const outcome = await execute(f, op);
+  assert.equal(outcome.status, 'verified', JSON.stringify(outcome.error));
+  assert.notEqual(f.state.snapshot.unrelated_meta_sha256, f.initial.unrelated_meta_sha256);
+  assert.deepEqual(f.state.snapshot.acf_values.field_rows[1], f.initial.acf_values.field_rows[1]);
+  const inverse = await f.service.prepareRollback(person, { operationId: op.id, requestKey: 'full-metadata-inverse' });
+  await f.service.jobs.get(inverse.id);
+  assert.equal((await execute(f, f.service.get(person, inverse.id))).status, 'verified');
+  assert.deepEqual(f.state.snapshot, f.initial);
+  assert.equal(f.mainwpState.backups, 2);
 });
 
 test('an enrolled draft ACF leaf uses exact approval, signed QA and independent private readback and inverse', async t => {
