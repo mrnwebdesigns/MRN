@@ -2,7 +2,7 @@
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { checkNativeEditorial, editorialFailure, editorialSeedProfile, editorialStaticFailures } from './runtime/native-editorial.mjs';
+import { checkNativeEditorial, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure } from './runtime/native-editorial.mjs';
 import { nativeProfileCapturePhp, nativeProfileStatPhp } from './runtime/native-content.mjs';
 function fixture({ mutate = false } = {}) {
   const calls = []; let prepared = 0, fingerprints = 0;
@@ -77,4 +77,11 @@ test('static failure diagnostics retain failed gate counts without raw notes', (
   const rows = editorialStaticFailures('| WordPress best practices | Ran | Fail | /private/source.php | A total of 11 errors and 0 warnings; credential=must-never-appear |\n| PHPCS | Ran | Pass | private | private note |');
   assert.deepEqual(rows, [{ tool: 'WordPress best practices', counts: [11, 0] }]);
   assert.ok(!/must-never-appear|private|credential/.test(JSON.stringify(rows)));
+});
+
+test('worker supervisor diagnostics reject arbitrary payloads and stage names', () => {
+  const row={stage:'docker-seed',exitCode:255,processCode:null,reason:'php-fatal'};
+  assert.deepEqual(editorialSupervisorFailure(row),row);
+  for(const value of [{...row,stderr:'private'}, {...row,stage:'/private/path'}, {...row,reason:'credential=secret'}, {...row,exitCode:'255'}, {...row,processCode:'private'}, null])
+    assert.equal(editorialSupervisorFailure(value),null);
 });

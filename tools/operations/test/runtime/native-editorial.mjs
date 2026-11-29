@@ -92,10 +92,10 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     const env = Object.fromEntries(['PATH', 'HOME', 'LANG', 'TMPDIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
     await new Promise((done, reject) => {
       let passed = false;
-      const worker = new Worker(`const{parentPort,workerData:d}=require('node:worker_threads');(async()=>{const m=await import(require('node:url').pathToFileURL(d.root+'/src/content-isolate.mjs'));const r=await m.contentQA({root:d.root,requestB64:d.request,policy:d.policy,output:d.output,fixture:true});if(r.result!=='Pass')throw Error('EDITORIAL_QA_FAILED');parentPort.postMessage({passed:true});})().catch(e=>{parentPort.postMessage({code:/^[A-Z0-9_]+$/.test(e.message)?e.message:'EDITORIAL_QA_FAILED'});process.exitCode=1;});`,
+      const worker = new Worker(`const{parentPort,workerData:d}=require('node:worker_threads');(async()=>{const m=await import(require('node:url').pathToFileURL(d.root+'/src/content-isolate.mjs'));const r=await m.contentQA({root:d.root,requestB64:d.request,policy:d.policy,output:d.output,fixture:true});if(r.result!=='Pass')throw Error('EDITORIAL_QA_FAILED');parentPort.postMessage({passed:true});})().catch(e=>{parentPort.postMessage({code:/^[A-Z0-9_]+$/.test(e.message)?e.message:'EDITORIAL_QA_FAILED',supervisor:e.supervisor});process.exitCode=1;});`,
         { eval: true, env, workerData: { root, request: Buffer.from(JSON.stringify(request)).toString('base64'), policy: owner, output }, stdout: true, stderr: true });
       worker.stdout.resume(); worker.stderr.resume();
-      worker.on('message', m => { if (m.passed) passed = true; else process.stderr.write(JSON.stringify({ editorialQaFailure: m.code }) + '\n'); });
+      worker.on('message', m => { if (m.passed) passed = true; else process.stderr.write(JSON.stringify({ editorialQaFailure: m.code, supervisor: editorialSupervisorFailure(m.supervisor) }) + '\n'); });
       worker.on('error', () => reject(new Error('EDITORIAL_QA_FAILED')));
       worker.on('exit', code => {
         if (code === 0 && passed) return done();
@@ -213,6 +213,15 @@ export function editorialStaticFailures(text) {
   return text.split('\n').filter(x => x.startsWith('|')).map(x => x.split('|').slice(1).map(v => v.trim()))
     .filter(x => allowed.includes(x[0]) && x[2].startsWith('Fail')).slice(0, 10).map(x => ({ tool: x[0],
       counts: /A total of (\d+) errors and (\d+) warnings/.exec(x[4] ?? '')?.slice(1).map(Number) ?? null }));
+}
+
+export function editorialSupervisorFailure(value) {
+  if (!value || Object.keys(value).sort().join(',') !== 'exitCode,processCode,reason,stage') return null;
+  const stages=['docker','git','sudo','fixed-adapter',...['run','build','create','cp','rm','network','inspect','exec','other','seed','content','tls-start'].map(x=>'docker-'+x)];
+  if (!stages.includes(value.stage) || !(value.exitCode===null || Number.isInteger(value.exitCode) && value.exitCode>=0 && value.exitCode<=255)
+    || ![null,'ENOENT','EACCES','ETIMEDOUT','ENOBUFS'].includes(value.processCode)
+    || !['disk-full','port-in-use','permission-denied','missing-input','php-fatal','build-failed','dns-failed','withheld'].includes(value.reason)) return null;
+  return {stage:value.stage,exitCode:value.exitCode,processCode:value.processCode,reason:value.reason};
 }
 
 // Closed diagnostics: do not return command arguments, profiles, stdout or arbitrary PHP text.
