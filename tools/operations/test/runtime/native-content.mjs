@@ -24,9 +24,10 @@ function nativeBackupStart(value, siteId, seen) {
   'NATIVE_REAL_BACKUP_REQUIRED');
   return value;
 }
-function nativeRecoveryProjection(value) {
+function nativeRecoveryProjection(value, purpose = 'legacy-css-v1') {
   assert.deepEqual(Object.keys(value ?? {}).sort(), ['evidence_sha256', 'object_reference', 'provider', 'restore_reference']);
-  assert.ok(value.provider === 'updraftplus'
+  assert.ok((value.provider === 'updraftplus' || value.provider === 'mainwp-native'
+      && ['core-content-v1', 'content-management-v1'].includes(purpose))
     && ['evidence_sha256', 'object_reference', 'restore_reference'].every(key => /^[a-f0-9]{64}$/.test(value[key])),
   'NATIVE_AUTHENTICATED_RECOVERY_CLAIM_REQUIRED');
 }
@@ -593,7 +594,8 @@ export async function nativeWriteFixture({ privateDirectory, certificate, runtim
           + `$key='mrn_write_recovery_used_'.hash('sha256','${site.site_id}:${retained.nonce}');$v=get_option($key);`
           + `if(!is_array($v)||($v['operation_id']??null)!=='${retained.operationId}')throw new RuntimeException('Recovery claim required');`
           + `echo wp_json_encode($v['recovery']??null);`));
-        nativeRecoveryProjection(projection);
+        nativeRecoveryProjection(projection, request.name === toolNames.contentExecute ? 'core-content-v1'
+          : request.name === toolNames.editExecute ? 'content-management-v1' : 'legacy-css-v1');
         assert.equal(retained.subject, client.actor.subject);
         recoveryClaims++;
         return result;
@@ -605,7 +607,7 @@ export async function nativeWriteFixture({ privateDirectory, certificate, runtim
         assert.equal(running.length, 1, 'NATIVE_RECOVERY_OPERATION_UNAVAILABLE');
         const p = running[0].plan.provider;
         assert.ok([origin, origin + '/'].includes(p.site_url), 'NATIVE_RECOVERY_EXACT_SITE_REQUIRED');
-        // Exercise the actual authenticated MainWP/Updraft start and status.
+        // Exercise the actual authenticated, provider-selected backup start/status.
         // The provider obtains operation-bound proof through the real Web
         // producer before execution; no handwritten receipt file is consumed.
         const result = await original(request, schema, options), started = nativeBackupStart(payload(result), site.site_id, backups);
@@ -765,6 +767,10 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   assert.throws(() => nativeBackupStart(start, 1, new Map([[start.nonce, true]])));
   const proof = { provider: 'updraftplus', evidence_sha256: 'a'.repeat(64), object_reference: 'b'.repeat(64), restore_reference: 'c'.repeat(64) };
   nativeRecoveryProjection(proof);
+  const nativeProof = { ...proof, provider: 'mainwp-native' };
+  for (const purpose of ['core-content-v1', 'content-management-v1']) nativeRecoveryProjection(nativeProof, purpose);
+  for (const purpose of ['legacy-css-v1', 'plugin-install', 'unknown']) assert.throws(() => nativeRecoveryProjection(nativeProof, purpose));
+  assert.throws(() => nativeRecoveryProjection(nativeProof));
   for (const change of [{ provider: 'fixture' }, { object_reference: 'not-a-hash' }, { restore_reference: null }, { secret: 'never-projected' }]) {
     assert.throws(() => nativeRecoveryProjection({ ...proof, ...change }));
   }
