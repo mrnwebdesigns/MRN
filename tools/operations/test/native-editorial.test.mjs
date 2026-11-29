@@ -1,8 +1,9 @@
 // Offline composition boundaries only; this is never native acceptance evidence.
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { checkNativeEditorial, editorialFailure } from './runtime/native-editorial.mjs';
-import { nativeProfileCapturePhp } from './runtime/native-content.mjs';
+import { nativeProfileCapturePhp, nativeProfileStatPhp } from './runtime/native-content.mjs';
 function fixture({ mutate = false } = {}) {
   const calls = []; let prepared = 0, fingerprints = 0;
   const snapshot = { post_title: 'Owned title', post_content: '<p>Owned body.</p>' };
@@ -45,4 +46,17 @@ test('private fixture diagnostics expose only a closed classification', () => {
   const result = editorialFailure(error, 'capture-profile');
   assert.equal(result.reason, 'Unrepresentable fixture metadata');
   assert.ok(!/must-never-appear|private-profile|private-command-arguments/.test(JSON.stringify(result)));
+});
+
+test('actual file reads preserve attestation while changed mode, size and hardlinks refuse', () => {
+  const result = execFileSync('php', ['-r', `$same=${nativeProfileStatPhp};
+$f=tempnam(sys_get_temp_dir(),'mrn-read-stat-');$link=$f.'.link';
+try {file_put_contents($f,'owned fixture');touch($f,2,1);clearstatcache(true,$f);$before=lstat($f);
+$bytes=file_get_contents($f);clearstatcache(true,$f);$after=lstat($f);
+if(!$same($before,$after)||$bytes!=='owned fixture')throw new RuntimeException('Read-only file refused');
+chmod($f,0644);clearstatcache(true,$f);if($same($before,lstat($f)))throw new RuntimeException('Mode change accepted');
+$before=lstat($f);file_put_contents($f,'different fixture bytes');clearstatcache(true,$f);if($same($before,lstat($f)))throw new RuntimeException('Size change accepted');
+$before=lstat($f);link($f,$link);clearstatcache(true,$f);if($same($before,lstat($f)))throw new RuntimeException('Hardlink change accepted');
+echo 'PASS';}finally{if(file_exists($link))unlink($link);unlink($f);}`], { encoding: 'utf8' });
+  assert.equal(result, 'PASS');
 });
