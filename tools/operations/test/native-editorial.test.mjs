@@ -65,7 +65,7 @@ echo 'PASS';}finally{if(file_exists($link))unlink($link);unlink($f);}`], { encod
 });
 
 test('pinned core defaults need no seed override and cannot silently drift', () => {
-  const options = { WPLANG: '', blog_charset: 'UTF-8', blogname: 'MRN QA', html_type: 'text/html',
+  const options = { WPLANG: false, blog_charset: 'UTF-8', blogname: 'MRN QA', html_type: 'text/html',
     permalink_structure: '/%postname%/', show_on_front: 'posts', blogdescription: '',
     mainwp_child_changes_logs_enabled: '0', mainwp_child_recent_custom_cpt_ids_limit: '100' };
   const source = { fixtures: { options } };

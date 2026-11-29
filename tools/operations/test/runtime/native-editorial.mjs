@@ -102,11 +102,13 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
       worker.on('error', () => reject(new Error('EDITORIAL_QA_FAILED')));
       worker.on('exit', code => {
         if (code === 0 && passed) return done();
-        const file = join(output, 'static-qa.md');
-        if (existsSync(file)) {
-          const stat = lstatSync(file);
-          if (stat.isFile() && !stat.isSymbolicLink() && stat.size <= 1048576)
-            process.stderr.write(JSON.stringify({ editorialStaticFailures: editorialStaticFailures(readFileSync(file, 'utf8')) }) + '\n');
+        for (const label of ['static-qa.md','qa.md']) {
+          const file = join(output, label);
+          if (existsSync(file)) {
+            const stat = lstatSync(file);
+            if (stat.isFile() && !stat.isSymbolicLink() && stat.size <= 1048576)
+              process.stderr.write(JSON.stringify({ editorialReport: label==='qa.md'?'release':'static', editorialStaticFailures: editorialStaticFailures(readFileSync(file, 'utf8')) }) + '\n');
+          }
         }
         reject(new Error('EDITORIAL_QA_FAILED'));
       });
@@ -201,7 +203,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
 // of broadening the isolated seed's general options allowlist.
 export function editorialSeedProfile(input) {
   const profile = structuredClone(input);
-  for (const [key, value] of Object.entries({ WPLANG: '', blog_charset: 'UTF-8', blogname: 'MRN QA',
+  for (const [key, value] of Object.entries({ WPLANG: false, blog_charset: 'UTF-8', blogname: 'MRN QA',
     html_type: 'text/html', permalink_structure: '/%postname%/', show_on_front: 'posts' })) {
     assert.equal(profile.fixtures.options[key], value, `EDITORIAL_PINNED_DEFAULT_${key}`);
     delete profile.fixtures.options[key];
@@ -212,7 +214,8 @@ export function editorialSeedProfile(input) {
 // Retain actual static gate classifications, never source snippets or raw notes.
 export function editorialStaticFailures(text) {
   const allowed = ['PHP lint', 'PHPCS', 'WordPress best practices', 'PHP compatibility', 'PHPStan',
-    'Semgrep', 'Secrets scan', 'Debug artifact scan', 'qa-theme.sh', '**OVERALL**'];
+    'Semgrep', 'Secrets scan', 'Debug artifact scan', 'qa-theme.sh', 'WordPress API surface audit', 'WordPress API runtime smoke',
+    'qa-playwright-local-stack-site.sh', 'Accessibility smoke', 'qa-page-speed.sh', '**OVERALL**'];
   return text.split('\n').filter(x => x.startsWith('|')).map(x => x.split('|').slice(1).map(v => v.trim()))
     .filter(x => allowed.includes(x[0]) && x[2].startsWith('Fail')).slice(0, 10).map(x => ({ tool: x[0],
       counts: /A total of (\d+) errors and (\d+) warnings/.exec(x[4] ?? '')?.slice(1).map(Number) ?? null }));
