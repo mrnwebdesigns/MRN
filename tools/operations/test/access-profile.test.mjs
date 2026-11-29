@@ -58,7 +58,21 @@ test('ordinary integration workflow matches its reviewed checksum and profile st
   const normal = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
   // The reviewed workflow includes the manual private fixture retrieval job.
   // Preserve the diagnostic profile isolation and request deadlines below.
-  assert.equal(createHash('sha256').update(normal).digest('hex'), 'b021d2c56b55639d7b6317f43a38d3a6d10d34ca404d39d493ac689c03fea24d');
+  const additions = `      native_editorial_acceptance:
+        description: Qualify native MainWP editorial previews with actual isolated browser QA
+        type: boolean
+        default: false
+      editorial_execute:
+        description: Execute disposable editorial changes only after the existing independent environment review
+        type: boolean
+        default: false
+`;
+  // Preserve the original provenance. Removing only the three reviewed
+  // editorial additions must reproduce every byte of the ordinary workflow.
+  const ordinary = normal.toString().split('\n  native-editorial:\n')[0].replace(additions, '')
+    .replace("    if: github.event_name != 'workflow_dispatch' || !inputs.native_editorial_acceptance\n", '');
+  assert.equal(createHash('sha256').update(ordinary).digest('hex'), 'b021d2c56b55639d7b6317f43a38d3a6d10d34ca404d39d493ac689c03fea24d');
+  assert.equal(createHash('sha256').update(normal).digest('hex'), '296ee340da2c8adca64f905eeb592ee1e0cf6c295a48bd00e5d3b2a822b67bf0');
   const source = readFileSync(new URL('./runtime/check-existing-binding.mjs', import.meta.url), 'utf8');
   assert.ok(source.indexOf('throw profileStop;') < source.indexOf("phase = 'private-capture-interruption'"));
   assert.ok(source.includes('(context.limits.hook_seconds - 10) * 1000'));

@@ -17,12 +17,14 @@ import { connectMainwp, payload } from '../../src/mainwp.mjs';
 import { Operations } from '../../src/service.mjs';
 import { Store } from '../../src/store.mjs';
 import { nativeFixture, checkNativeContent, nativeWriteFixture, checkNativeWriteWorkflows } from './native-content.mjs';
+import { nativeEditorialFixture, checkNativeEditorial } from './native-editorial.mjs';
 
 process.umask(0o077);
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'This hook requires the disposable CI runtime');
 const [privateDirectory, certificate, runtimeCli, phase] = process.argv.slice(2);
 const writeWorkflows = phase === 'write-workflows';
-const native = phase === 'native' || writeWorkflows;
+const editorial = phase === 'editorial';
+const native = phase === 'native' || writeWorkflows || editorial;
 assert.ok(privateDirectory && certificate && runtimeCli && process.argv.length === (native ? 6 : 5));
 assert.equal(certificate, join(privateDirectory, 'tls.crt'));
 assert.equal(runtimeCli, join(privateDirectory, 'wp-fixture-cli'));
@@ -46,7 +48,7 @@ const network = () => { try { return readFileSync(join(gatewayDirectory, 'gatewa
 const writeReport = process.env.MRN_GATEWAY_NATIVE_WRITE_REPORT || join(privateDirectory, 'gateway-native-write-report.json');
 let fixture;
 try {
-  fixture = writeWorkflows ? await nativeWriteFixture({ privateDirectory, certificate, runtimeCli }) : native ? nativeFixture({ privateDirectory, certificate, runtimeCli }) : null;
+  fixture = editorial ? await nativeEditorialFixture({ privateDirectory, certificate, runtimeCli }) : writeWorkflows ? await nativeWriteFixture({ privateDirectory, certificate, runtimeCli }) : native ? nativeFixture({ privateDirectory, certificate, runtimeCli }) : null;
 } catch (error) {
   if (writeWorkflows) writeFileSync(writeReport, JSON.stringify({ ...report, result: 'BLOCKED',
     blocker: /\bNATIVE_[A-Z_]+\b/.exec(String(error.message))?.[0] || 'NATIVE_FIXTURE_PREFLIGHT_FAILED' }) + '\n');
@@ -98,7 +100,9 @@ const toolResult = result => { assert.equal(result.status, 200); assert.equal(re
 try {
   // The provider's preceding HTTP suite deliberately leaves Alice suspended.
   fixtureOption('');
-  if (writeWorkflows) {
+  if (editorial) {
+    await checkNativeEditorial({ fixture, token, call, toolResult, pass, service, network, store, report, fixtureOption });
+  } else if (writeWorkflows) {
     await checkNativeWriteWorkflows({ fixture, token, call, toolResult, pass, service, network, store, report, fixtureOption });
   } else if (native) {
     await checkNativeContent({ fixture, token, call, toolResult, pass, service, network, store, report, fixtureOption });

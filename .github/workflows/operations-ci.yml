@@ -8,6 +8,14 @@ on:
       - .github/workflows/operations-ci.yml
   workflow_dispatch:
     inputs:
+      native_editorial_acceptance:
+        description: Qualify native MainWP editorial previews with actual isolated browser QA
+        type: boolean
+        default: false
+      editorial_execute:
+        description: Execute disposable editorial changes only after the existing independent environment review
+        type: boolean
+        default: false
       phase3_fixture_preflight:
         description: Verify private fixture retrieval on the Phase 3 branch without running WordPress
         type: boolean
@@ -197,6 +205,7 @@ jobs:
         run: npm audit --omit=dev --audit-level=high --prefix tools/operations
 
   provider-transport:
+    if: github.event_name != 'workflow_dispatch' || !inputs.native_editorial_acceptance
     name: Disposable gateway MainWP transport (${{ matrix.acceptance }})
     needs: controlled-contracts
     runs-on: ubuntu-24.04
@@ -750,3 +759,111 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - *remove-private-fixtures
+
+  native-editorial:
+    needs: controlled-contracts
+    name: Native editorial (${{ inputs.editorial_execute && 'guarded execution' || 'keyless preview QA' }})
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/enhanced-mcp-workflows' && inputs.native_editorial_acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: ${{ inputs.editorial_execute && 'mrn-phase3-native' || '' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Read immutable editorial inputs without changing existing source pins
+        id: sources
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, appendFileSync } from 'node:fs';
+          import assert from 'node:assert/strict';
+          const a = JSON.parse(readFileSync('tools/operations/test/runtime/editorial-sources.json'));
+          const b = JSON.parse(readFileSync('tools/operations/test/runtime/sources.json'));
+          assert.equal(a.schema, 1);
+          for (const [name, entry, repository] of [['provider', a.provider, 'mrnwebdesigns/mrn-mainwp-operations-api'], ['runner', a.runner, 'mrnwebdesigns/mrn-code-qa-runner'], ['transport', b.transport, 'mrnwebdesigns/mainwp-mcp']]) {
+            assert.equal(entry.repository, repository); assert.match(entry.commit, /^[a-f0-9]{40}$/);
+            appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${entry.commit}\n`);
+          }
+          JS
+      - name: Read existing private fixture sources
+        id: source-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.MRN_CI_STANDALONE_REPOS_APP_ID }}
+          private-key: ${{ secrets.MRN_CI_STANDALONE_REPOS_PRIVATE_KEY }}
+          owner: mrnwebdesigns
+          repositories: |
+            mrn-mainwp-operations-api
+            mrn-code-qa-runner
+          permission-contents: read
+      - uses: actions/checkout@v4
+        with:
+          repository: mrnwebdesigns/mrn-mainwp-operations-api
+          ref: ${{ steps.sources.outputs.provider }}
+          token: ${{ steps.source-token.outputs.token }}
+          path: .runtime/editorial-provider
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: mrnwebdesigns/mrn-code-qa-runner
+          ref: ${{ steps.sources.outputs.runner }}
+          token: ${{ steps.source-token.outputs.token }}
+          path: .runtime/runner
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: mrnwebdesigns/mainwp-mcp
+          ref: ${{ steps.sources.outputs.transport }}
+          path: .runtime/transport
+          persist-credentials: false
+      - name: Install pinned keyless QA and MCP dependencies
+        run: |
+          npm ci --ignore-scripts --prefix tools/operations
+          npm ci --ignore-scripts --prefix .runtime/transport
+          npm run build --prefix .runtime/transport
+          composer install --working-dir=.runtime/runner/tooling --no-interaction --no-scripts --no-plugins --prefer-dist
+          php .runtime/runner/tooling/vendor/bin/phpcs --config-set installed_paths "$PWD/.runtime/runner/tooling/vendor/wp-coding-standards/wpcs,$PWD/.runtime/runner/tooling/vendor/phpcompatibility/php-compatibility,$PWD/.runtime/runner/tooling/vendor/phpcompatibility/phpcompatibility-paragonie,$PWD/.runtime/runner/tooling/vendor/phpcompatibility/phpcompatibility-wp,$PWD/.runtime/runner/tooling/vendor/phpcsstandards/phpcsextra,$PWD/.runtime/runner/tooling/vendor/phpcsstandards/phpcsutils"
+          ln -s "$PWD/.runtime/runner/tooling/vendor" .runtime/runner/vendor/qa-tools/vendor
+          npm ci --ignore-scripts --prefix .runtime/runner/vendor/qa-engine
+      - name: Exercise MCP previews or independently approved disposable edits
+        env:
+          EDITORIAL_EXECUTE: ${{ inputs.editorial_execute }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$EDITORIAL_EXECUTE" == true || "$EDITORIAL_EXECUTE" == false ]]
+          cat > "$RUNNER_TEMP/editorial-hook" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec node "$GITHUB_WORKSPACE/tools/operations/test/runtime/check-provider.mjs" "$@" editorial
+          SH
+          chmod 700 "$RUNNER_TEMP/editorial-hook"
+          export MRN_DISPOSABLE_NATIVE_CHILD=1 MRN_DISPOSABLE_NATIVE_DB_RECOVERY=1 MRN_DISPOSABLE_NATIVE_EDITORIAL=1
+          export MRN_DISPOSABLE_NATIVE_DB_HOOK="$PWD/.runtime/editorial-provider/tests/runtime/native-db-hook.sh"
+          export MRN_DISPOSABLE_EDITORIAL_HOOK="$RUNNER_TEMP/editorial-hook"
+          export MRN_GATEWAY_MCP_SOURCE="$PWD/.runtime/transport" MRN_GATEWAY_RUNNER_SOURCE="$PWD/.runtime/runner"
+          export MRN_GATEWAY_NATIVE_REPORT="$RUNNER_TEMP/native-editorial-report.json"
+          export MRN_GATEWAY_NATIVE_QA_EVIDENCE="$RUNNER_TEMP/native-editorial-qa"
+          export MRN_EDITORIAL_PREVIEW_ONLY=1
+          if [[ "$EDITORIAL_EXECUTE" == true ]]; then export MRN_EDITORIAL_PREVIEW_ONLY=0; fi
+          .runtime/editorial-provider/tests/runtime/run-dashboard-api.sh
+      - name: Retain closed editorial evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-editorial-evidence
+          path: |
+            ${{ runner.temp }}/native-editorial-report.json
+            ${{ runner.temp }}/native-editorial-qa/*/qa.md
+            ${{ runner.temp }}/native-editorial-qa/*/qualification.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Remove owned private renderer profile
+        if: always()
+        run: rm -f .runtime/runner/profiles/native-editorial-owned.json

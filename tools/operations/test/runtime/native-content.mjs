@@ -24,9 +24,10 @@ function nativeBackupStart(value, siteId, seen) {
   'NATIVE_REAL_BACKUP_REQUIRED');
   return value;
 }
-function nativeRecoveryProjection(value) {
+function nativeRecoveryProjection(value, purpose = 'legacy-css-v1') {
   assert.deepEqual(Object.keys(value ?? {}).sort(), ['evidence_sha256', 'object_reference', 'provider', 'restore_reference']);
-  assert.ok(value.provider === 'updraftplus'
+  assert.ok((value.provider === 'updraftplus' || value.provider === 'mainwp-native'
+      && ['core-content-v1', 'content-management-v1'].includes(purpose))
     && ['evidence_sha256', 'object_reference', 'restore_reference'].every(key => /^[a-f0-9]{64}$/.test(value[key])),
   'NATIVE_AUTHENTICATED_RECOVERY_CLAIM_REQUIRED');
 }
@@ -258,13 +259,21 @@ export function validateNativeWriteInputs(site, input, runnerLock) {
 
 // Fixed owned-Child read, never caller PHP or a generic source export. Licensed
 // dependency bytes remain in private supervisor memory/profile files only.
-export function nativeProfileCapturePhp(siteId, providerSource) {
+// Reading a dependency may update atime. Preserve every material lstat attribute.
+// This matches the existing native content-parity reader's read-only attestation.
+export const nativeProfileStatPhp = String.raw`static function($before,$after){
+if(!is_array($before)||!is_array($after))return false;
+foreach(array('dev','ino','mode','nlink','uid','gid','rdev','size','mtime','ctime','blksize','blocks')as$key)if(!array_key_exists($key,$before)||!array_key_exists($key,$after)||$before[$key]!==$after[$key])return false;
+return true;}`;
+export function nativeProfileCapturePhp(siteId, providerSource, renderOptions = []) {
+  assert.ok(Array.isArray(renderOptions) && renderOptions.length <= 20 && renderOptions.every(x => /^[A-Za-z0-9_]{1,100}$/.test(x) && !/secret|password|credential|token|auth|salt|cron|transient|api_?key|license|cookie|session/i.test(x)));
   assert.ok(Number.isSafeInteger(siteId) && siteId > 0);
   const adapters = Object.fromEntries(['content-acf.php', 'content-fields.php', 'content-records.php'].map(name => {
     const hash = providerSource?.[`child/${name}`]; assert.match(hash || '', /^[a-f0-9]{64}$/); return [name, hash];
   }));
   return String.raw`
 if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!defined('WP_CLI')||!WP_CLI||wp_get_environment_type()!=='local'||untrailingslashit(home_url())!=='https://child.fixture.example.invalid')throw new RuntimeException('Owned Child only');
+$same_stat=__MRN_PROFILE_STAT__;
 wp_set_current_user(1);$i=json_decode(file_get_contents('/fixture-private/child-info.json'),true);
 if(($i['url']??null)!==untrailingslashit(home_url())||!is_int($i['post_id']??null)||get_post_field('post_name',$i['post_id'])!=='native-child-fixture'||get_option('blogname')!=='MRN QA')throw new RuntimeException('Owned profile dataset required');
 foreach(json_decode(base64_decode('__MRN_ADAPTER_PINS__',true),true)as$name=>$sha){$path='/tmp/mrn-'.$name;if(!is_file($path)||is_link($path)||hash_file('sha256',$path)!==$sha)throw new RuntimeException('Exact provider adapter source required');}
@@ -274,11 +283,12 @@ if(($read['success']??false)!==true)throw new RuntimeException('Independent prof
 $pages=array();foreach(array('sample-page','native-child-fixture')as$slug){$p=get_page_by_path($slug,OBJECT,'page');if(!$p||$p->post_status!=='publish'||$p->post_password!==''||$p->post_excerpt!==''||strlen($p->post_title)>256||strlen($p->post_content)>32768)throw new RuntimeException('Unrepresentable fixture record');$meta=array();foreach(get_post_meta($p->ID)as$key=>$values){if(!preg_match('/^_?[A-Za-z0-9_]{1,128}$/D',$key)||preg_match('/password|secret|credential|token|license/i',$key)||count($values)!==1||count($meta)>=100)throw new RuntimeException('Unrepresentable fixture metadata');$meta[$key]=$values[0];}$pages[]=array('slug'=>$slug,'title'=>$p->post_title,'content'=>$p->post_content,'meta'=>(object)$meta);}
 $stylesheet=get_stylesheet();$template=get_template();$plugins=get_option('active_plugins',array());if(!preg_match('/^[a-z0-9_-]{1,64}$/D',$stylesheet)||!preg_match('/^[a-z0-9_-]{1,64}$/D',$template)||!is_array($plugins)||count($plugins)>25||count($plugins)!==count(array_unique($plugins)))throw new RuntimeException('Unrepresentable activation');
 $roots=array('wp-content/themes/'.$stylesheet.'/','wp-content/themes/'.$template.'/','wp-content/mu-plugins/');foreach($plugins as$plugin){if(!is_string($plugin)||!preg_match('/^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+\.php$/D',$plugin))throw new RuntimeException('Unrepresentable plugin');$roots[]='wp-content/plugins/'.explode('/',$plugin)[0].'/';}$roots=array_values(array_unique($roots));sort($roots,SORT_STRING);
-$files=array();$total=0;foreach($roots as$root){$directory=ABSPATH.$root;if(is_link($directory)||!is_dir($directory)||realpath($directory)!==rtrim($directory,'/'))throw new RuntimeException('Unsafe dependency root');foreach(new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST)as$entry){if($entry->isLink())throw new RuntimeException('Symlink dependency');if($entry->isDir())continue;if(!$entry->isFile()||$entry->getSize()>8388608||count($files)>=5000)throw new RuntimeException('Dependency bounds');$path=substr($entry->getPathname(),strlen(ABSPATH));if(!preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.\/@-]{0,511}$/D',$path)||strpos($path,'..')!==false||strpos($path,'//')!==false||preg_match('/\/(?:\.env(?:\.|$)|\.git(?:\/|$)|\.npmrc$)|\.(?:pem|key)$/i',$path))throw new RuntimeException('Unsafe dependency file');$s=lstat($entry->getPathname());if($s['nlink']!==1)throw new RuntimeException('Hardlinked dependency');$bytes=file_get_contents($entry->getPathname());clearstatcache(true,$entry->getPathname());$after=lstat($entry->getPathname());if($bytes===false||$s!==$after||strlen($bytes)>8388608||strlen($bytes)!==$s['size']||($total+=strlen($bytes))>33554432)throw new RuntimeException('Dependency changed or exceeded bounds');$files[$path]=array('path'=>$path,'content_base64'=>base64_encode($bytes));}}
+$files=array();$total=0;foreach($roots as$root){$directory=ABSPATH.$root;if(is_link($directory)||!is_dir($directory)||realpath($directory)!==rtrim($directory,'/'))throw new RuntimeException('Unsafe dependency root');foreach(new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST)as$entry){if($entry->isLink())throw new RuntimeException('Symlink dependency');if($entry->isDir())continue;if(!$entry->isFile()||$entry->getSize()>8388608||count($files)>=5000)throw new RuntimeException('Dependency bounds');$path=substr($entry->getPathname(),strlen(ABSPATH));if(!preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.\/@-]{0,511}$/D',$path)||strpos($path,'..')!==false||strpos($path,'//')!==false||preg_match('/\/(?:\.env(?:\.|$)|\.git(?:\/|$)|\.npmrc$)|\.(?:pem|key)$/i',$path))throw new RuntimeException('Unsafe dependency file');$s=lstat($entry->getPathname());if($s['nlink']!==1)throw new RuntimeException('Hardlinked dependency');$bytes=file_get_contents($entry->getPathname());clearstatcache(true,$entry->getPathname());$after=lstat($entry->getPathname());if(!$same_stat($s,$after)){$diff=array();foreach(array('dev','ino','mode','nlink','uid','gid','rdev','size','atime','mtime','ctime','blksize','blocks')as$key)if(($s[$key]??null)!==($after[$key]??null))$diff[]=$key;throw new RuntimeException('Dependency stat changed: '.implode(',',$diff));}if($bytes===false||strlen($bytes)>8388608||strlen($bytes)!==$s['size']||($total+=strlen($bytes))>33554432)throw new RuntimeException('Dependency changed or exceeded bounds');$files[$path]=array('path'=>$path,'content_base64'=>base64_encode($bytes));}}
 ksort($files,SORT_STRING);$edit='wp-content/themes/'.$stylesheet.'/';$dependencies=array_values(array_filter($roots,static function($r)use($edit){return$r!==$edit;}));
-$profile=array('schema'=>2,'active_theme'=>$stylesheet,'parent_theme'=>$template,'active_plugins'=>$plugins,'dependency_roots'=>$dependencies,'fixtures'=>array('options'=>array('blogdescription'=>get_option('blogdescription')),'pages'=>$pages),'covered_paths'=>array($i['qa_path'],$i['css_path']),'checks'=>array(array('path'=>'/','required_text'=>array('Skip to content')),array('path'=>'/sample-page/','required_text'=>array('Sample Page')),array('path'=>'/native-child-fixture/','required_text'=>array($read['snapshot']['core']['post_title']))),'files'=>array_values($files));
+$selected_options=array('blogdescription'=>get_option('blogdescription'));foreach(json_decode(base64_decode('__MRN_RENDER_OPTIONS__',true),true)as$name)$selected_options[$name]=get_option($name);
+$profile=array('schema'=>2,'active_theme'=>$stylesheet,'parent_theme'=>$template,'active_plugins'=>$plugins,'dependency_roots'=>$dependencies,'fixtures'=>array('options'=>$selected_options,'pages'=>$pages),'covered_paths'=>array($i['qa_path'],$i['css_path']),'checks'=>array(array('path'=>'/','required_text'=>array('Skip to content')),array('path'=>'/sample-page/','required_text'=>array('Sample Page')),array('path'=>'/native-child-fixture/','required_text'=>array($read['snapshot']['core']['post_title']))),'files'=>array_values($files));
 echo wp_json_encode(array('schema'=>1,'site_url'=>untrailingslashit(home_url()),'post_id'=>$i['post_id'],'qa_path'=>$i['qa_path'],'css_path'=>$i['css_path'],'read'=>$read,'profile'=>$profile));
-`.replace('__MRN_SITE_ID__', String(siteId)).replace('__MRN_ADAPTER_PINS__', Buffer.from(JSON.stringify(adapters)).toString('base64'));
+`.replace('__MRN_PROFILE_STAT__', nativeProfileStatPhp).replace('__MRN_SITE_ID__', String(siteId)).replace('__MRN_ADAPTER_PINS__', Buffer.from(JSON.stringify(adapters)).toString('base64')).replace('__MRN_RENDER_OPTIONS__', Buffer.from(JSON.stringify(renderOptions)).toString('base64'));
 }
 
 export function validateNativeProfileCapture(capture, input, request, kind) {
@@ -593,7 +603,8 @@ export async function nativeWriteFixture({ privateDirectory, certificate, runtim
           + `$key='mrn_write_recovery_used_'.hash('sha256','${site.site_id}:${retained.nonce}');$v=get_option($key);`
           + `if(!is_array($v)||($v['operation_id']??null)!=='${retained.operationId}')throw new RuntimeException('Recovery claim required');`
           + `echo wp_json_encode($v['recovery']??null);`));
-        nativeRecoveryProjection(projection);
+        nativeRecoveryProjection(projection, request.name === toolNames.contentExecute ? 'core-content-v1'
+          : request.name === toolNames.editExecute ? 'content-management-v1' : 'legacy-css-v1');
         assert.equal(retained.subject, client.actor.subject);
         recoveryClaims++;
         return result;
@@ -605,7 +616,7 @@ export async function nativeWriteFixture({ privateDirectory, certificate, runtim
         assert.equal(running.length, 1, 'NATIVE_RECOVERY_OPERATION_UNAVAILABLE');
         const p = running[0].plan.provider;
         assert.ok([origin, origin + '/'].includes(p.site_url), 'NATIVE_RECOVERY_EXACT_SITE_REQUIRED');
-        // Exercise the actual authenticated MainWP/Updraft start and status.
+        // Exercise the actual authenticated, provider-selected backup start/status.
         // The provider obtains operation-bound proof through the real Web
         // producer before execution; no handwritten receipt file is consumed.
         const result = await original(request, schema, options), started = nativeBackupStart(payload(result), site.site_id, backups);
@@ -765,6 +776,10 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   assert.throws(() => nativeBackupStart(start, 1, new Map([[start.nonce, true]])));
   const proof = { provider: 'updraftplus', evidence_sha256: 'a'.repeat(64), object_reference: 'b'.repeat(64), restore_reference: 'c'.repeat(64) };
   nativeRecoveryProjection(proof);
+  const nativeProof = { ...proof, provider: 'mainwp-native' };
+  for (const purpose of ['core-content-v1', 'content-management-v1']) nativeRecoveryProjection(nativeProof, purpose);
+  for (const purpose of ['legacy-css-v1', 'plugin-install', 'unknown']) assert.throws(() => nativeRecoveryProjection(nativeProof, purpose));
+  assert.throws(() => nativeRecoveryProjection(nativeProof));
   for (const change of [{ provider: 'fixture' }, { object_reference: 'not-a-hash' }, { restore_reference: null }, { secret: 'never-projected' }]) {
     assert.throws(() => nativeRecoveryProjection({ ...proof, ...change }));
   }

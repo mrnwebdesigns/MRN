@@ -86,7 +86,7 @@ test('consolidated MCP uses the exact individual for reads and receipts without 
   snapshots.snapshot_sha256 = delegationDigest(snapshots.snapshot);
   const update = { site_id: site.id, site_url: site.url, updates: [{ type: 'plugin', name: 'Fixture plugin', slug: 'fixture/fixture.php', current_version: '1.0', new_version: '1.1' }],
     summary: { core: 0, plugins: 1, themes: 0, translations: 0, total: 1 } };
-  let dropContent = false, wrongPerson = false, oversize = false, wrongRecord = false, wrongPaletteSite = false, denyDuringChecksum = false;
+  let dropContent = false, wrongPerson = false, oversize = false, wrongRecord = false, wrongPaletteSite = false, unsupportedPalette = false, denyDuringChecksum = false;
   const listed = f.client.listTools.bind(f.client);
   f.client.listTools = async () => ({ tools: [...(await listed()).tools,
     ...['get_site_v1', 'get_site_plugins_v1', 'get_site_themes_v1', 'get_site_updates_v1', 'get_site_security_v1',
@@ -98,7 +98,7 @@ test('consolidated MCP uses the exact individual for reads and receipts without 
       schema_version: 1, components: [{ slug: 'mrn-site-colors', version: '0.1.39', loaded: true, runtime_type: 'mu-component' }],
       private_file: 'must-not-return' } };
     else if (out.ability === 'mrn-mainwp/read-stack-brand-palette-v1') out.result = { site_id: site.id, site_url: wrongPaletteSite ? 'https://wrong.example.invalid' : site.url,
-      schema_version: 1, component_version: '0.1.39', source: 'site_styles_normalized_saved_palette',
+      schema_version: 1, component_version: unsupportedPalette ? '0.1.13' : '0.1.39', source: 'site_styles_normalized_saved_palette',
       colors: [{ slug: 'brand', hex: '#AABBCC', css_property: '--site-color-brand' }] };
     else if (out.ability === 'mrn-mainwp/list-content-records-v1') out.result = { site_id: site.id, site_url: site.url, success: true,
       page: args.page, per_page: args.per_page, total: 1, total_pages: 1, items: [{ post_id: 7, post_type: args.post_type,
@@ -181,6 +181,17 @@ test('consolidated MCP uses the exact individual for reads and receipts without 
   assert.equal(palette.data.frontend.status, 'mismatch');
   assert.equal(palette.data.frontend.computedHex, null);
   wrongPaletteSite = true; assert.ok((await call('read_website_details', { ...args, section: 'brand_palette' })).isError); wrongPaletteSite = false;
+  unsupportedPalette = true;
+  const unsupported = await call('read_website_details', { ...args, section: 'brand_palette' });
+  assert.equal(unsupported.isError, true);
+  assert.match(unsupported.content[0].text, /PALETTE_SCHEMA/);
+  // A version mismatch remains a strict palette refusal. It grants no partial
+  // palette and must not poison independent authenticated content/inventory.
+  assert.deepEqual(view(await call('read_website_details', { ...args, section: 'updates' })).data.updates, inventory.data.updates);
+  assert.equal(view(await call('search_website_content', { ...args, kind: 'pages' })).items[0].type, 'page');
+  assert.deepEqual(view(await call('read_website_content', { ...args, kind: 'pages', recordId: 7 })).acf.values, snapshots.snapshot.acf_values);
+  assert.equal((await wire('tools/call', { name: 'search_website_content', arguments: { ...args, kind: 'pages' } })).code, 401);
+  unsupportedPalette = false;
   assert.deepEqual(inventory.data.updates, inspection.evidence.find(x => x.source === 'mainwp:updates').updates);
   assert.equal(view(await call('get_operation', { operationId: inspection.id })).id, inspection.id);
   const hidden = local.store.create('operation', people.a, local.registry.resolve(people.a, 'example'), { workflow: 'code', plan: { content: 'retained-private-source' } });
