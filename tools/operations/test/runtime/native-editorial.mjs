@@ -27,7 +27,9 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   assert.ok(Number.isSafeInteger(hostedRunId) && hostedRunId > 0);
   const root = resolve(process.env.MRN_GATEWAY_RUNNER_SOURCE);
   const source = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url)));
-  assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), source.runner.commit);
+  const compatible = JSON.parse(readFileSync(new URL('./editorial-sources.json', import.meta.url)));
+  assert.equal(compatible.runner.repository, source.runner.repository);
+  assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), compatible.runner.commit);
   assert.equal(execFileSync('git', ['-C', root, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim(), '');
   const lock = JSON.parse(readFileSync(join(root, 'runtime/lock.json')));
   const contracts = await import(pathToFileURL(join(root, 'src/content-contracts.mjs')));
@@ -54,7 +56,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   assert.equal(capture.read.snapshot.runtime.php_minor, lock.php_minor);
   capture.profile.checks.find(x => x.path === '/native-child-fixture/').required_text = ['MRN isolated QA'];
   const profilePath = 'profiles/native-editorial-owned.json', profileFile = join(root, profilePath);
-  const profileBytes = Buffer.from(delegationCanonical(capture.profile));
+  const profileBytes = Buffer.from(delegationCanonical(editorialSeedProfile(capture.profile)));
   writeFileSync(profileFile, profileBytes, { flag: 'wx', mode: 0o600 });
   const parity = cli(`$s=MRN_MainWP_Operations_API::get_website(${site.site_id});$t=php_strip_whitespace(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/child/content-parity.php');$o=json_decode(base64_decode('${Buffer.from(JSON.stringify(options)).toString('base64')}',true),true);$code='$f=(static function(){'.substr($t,5).'})();$v=$f(${capture.post_id},'.var_export($o,true).');echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null));';$ref=wp_generate_uuid4();$r=MRN_MainWP_Code_Transport::fetch($s,array('action'=>'run_snippet_v2','request'=>wp_json_encode(array('protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_editorial_parity','type'=>'R','code'=>$code))));if(is_wp_error($r)||($r['request_ref']??null)!==$ref||($r['status']??null)!=='succeeded'||!empty($r['output_truncated']))throw new RuntimeException('Signed parity refused');$v=json_decode($r['output'],true);if(($v['success']??false)!==true)throw new RuntimeException('Parity unavailable');echo $v['sha256'];`).trim();
   assert.match(parity, /^[a-f0-9]{64}$/);
@@ -76,7 +78,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   assert.equal(Buffer.from(publicKeyBase64, 'base64').length, 32);
   const enrollment = { enabled: true, profiles, qa_keys: [{ id: keyId, public_key_base64: publicKeyBase64 }] };
   cli(`$p=json_decode(base64_decode('${Buffer.from(JSON.stringify(enrollment)).toString('base64')}',true),true);$p['signature']=hash_hmac('sha256',MRN_MainWP_Content::json($p),MRN_MainWP_Code_Identity::key('content-policy'));update_option('mrn_mainwp_content_policy',$p,false);if(count(MRN_MainWP_Content::policy()['profiles']??array())!==2)throw new RuntimeException('Closed fixture policy refused');`);
-  const qaPolicy = contentQaPolicySchema.parse({ version: 1, repository: 'mrnwebdesigns/mrn-code-qa-runner', workflowCommit: source.runner.commit,
+  const qaPolicy = contentQaPolicySchema.parse({ version: 1, repository: 'mrnwebdesigns/mrn-code-qa-runner', workflowCommit: compatible.runner.commit,
     actor: 'native-fixture[bot]', keyId, publicKeyBase64, engineCommit: lock.engine_commit,
     profiles: profiles.map(p => ({ siteUrl: origin, profile: p.descriptor, targets: [{ target: p.target, selector: p.selector }] })) });
   const qa = new ProtectedContentQa(null, qaPolicy), stats = { qa: 0, backups: 0, claims: 0, evidence: [] }, runs = new Map();
@@ -165,7 +167,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
       }); req.on('error', reject); req.setTimeout(20000, () => req.destroy(new Error('EDITORIAL_READ_TIMEOUT')));
     }); await authorize(); return result;
   };
-  return { site, profiles, stats, wrapClient, publicProbe, runtimeProvider,
+  return { site, profiles, stats, wrapClient, publicProbe, runtimeProvider, runtimeRunner: compatible.runner,
     auditRequests: requests => {
       assert.ok(requests.length > 0 && requests.length <= 1000);
       const input = requests.map(x => ({ requestId: x.requestId, ability: x.ability, subject: x.subject }));
@@ -179,6 +181,19 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     async close() { assert.equal(digest(readFileSync(profileFile)), digest(profileBytes)); unlinkSync(profileFile); } };
 }
 
+
+// Core settings are already installed by the pinned seed. Keep them in the
+// independently measured parity options; refuse any source value drift instead
+// of broadening the isolated seed's general options allowlist.
+export function editorialSeedProfile(input) {
+  const profile = structuredClone(input);
+  for (const [key, value] of Object.entries({ WPLANG: '', blog_charset: 'UTF-8', blogname: 'MRN QA',
+    html_type: 'text/html', permalink_structure: '/%postname%/', show_on_front: 'posts' })) {
+    assert.equal(profile.fixtures.options[key], value, `EDITORIAL_PINNED_DEFAULT_${key}`);
+    delete profile.fixtures.options[key];
+  }
+  return profile;
+}
 
 // Closed diagnostics: do not return command arguments, profiles, stdout or arbitrary PHP text.
 export function editorialFailure(error, stage) {
@@ -201,6 +216,7 @@ export async function checkNativeEditorial({ fixture, token, call, toolResult, p
   const invoke = async (name, args, bearer = alice) => toolResult(await call(bearer, 'tools/call', { name, arguments: args }));
   const settle = async id => { await service.jobs.get(id); return invoke('get_operation', { operationId: id }); };
   report.runtimeProvider = fixture.runtimeProvider;
+  report.runtimeRunner = fixture.runtimeRunner;
   report.qaEvidence = fixture.stats.evidence;
   const previewOnly = process.env.MRN_EDITORIAL_PREVIEW_ONLY === '1';
   assert.ok(['0', '1'].includes(process.env.MRN_EDITORIAL_PREVIEW_ONLY ?? '0'));

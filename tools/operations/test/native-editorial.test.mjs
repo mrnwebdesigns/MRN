@@ -2,7 +2,7 @@
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { checkNativeEditorial, editorialFailure } from './runtime/native-editorial.mjs';
+import { checkNativeEditorial, editorialFailure, editorialSeedProfile } from './runtime/native-editorial.mjs';
 import { nativeProfileCapturePhp, nativeProfileStatPhp } from './runtime/native-content.mjs';
 function fixture({ mutate = false } = {}) {
   const calls = []; let prepared = 0, fingerprints = 0;
@@ -59,4 +59,16 @@ $before=lstat($f);file_put_contents($f,'different fixture bytes');clearstatcache
 $before=lstat($f);link($f,$link);clearstatcache(true,$f);if($same($before,lstat($f)))throw new RuntimeException('Hardlink change accepted');
 echo 'PASS';}finally{if(file_exists($link))unlink($link);unlink($f);}`], { encoding: 'utf8' });
   assert.equal(result, 'PASS');
+});
+
+test('pinned core defaults need no seed override and cannot silently drift', () => {
+  const options = { WPLANG: '', blog_charset: 'UTF-8', blogname: 'MRN QA', html_type: 'text/html',
+    permalink_structure: '/%postname%/', show_on_front: 'posts', blogdescription: '',
+    mainwp_child_changes_logs_enabled: '0', mainwp_child_recent_custom_cpt_ids_limit: '100' };
+  const source = { fixtures: { options } };
+  const result = editorialSeedProfile(source);
+  assert.deepEqual(Object.keys(result.fixtures.options).sort(), ['blogdescription', 'mainwp_child_changes_logs_enabled', 'mainwp_child_recent_custom_cpt_ids_limit']);
+  assert.equal(Object.keys(source.fixtures.options).length, 9);
+  for (const key of ['WPLANG', 'blog_charset', 'blogname', 'html_type', 'permalink_structure', 'show_on_front'])
+    assert.throws(() => editorialSeedProfile({ fixtures: { options: { ...options, [key]: 'drift' } } }), /EDITORIAL_PINNED_DEFAULT/);
 });

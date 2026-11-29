@@ -786,7 +786,7 @@ jobs:
           const a = JSON.parse(readFileSync('tools/operations/test/runtime/editorial-sources.json'));
           const b = JSON.parse(readFileSync('tools/operations/test/runtime/sources.json'));
           assert.equal(a.schema, 1);
-          for (const [name, entry, repository] of [['provider', a.provider, 'mrnwebdesigns/mrn-mainwp-operations-api'], ['runner', b.runner, 'mrnwebdesigns/mrn-code-qa-runner'], ['transport', b.transport, 'mrnwebdesigns/mainwp-mcp']]) {
+          for (const [name, entry, repository] of [['provider', a.provider, 'mrnwebdesigns/mrn-mainwp-operations-api'], ['runner', a.runner, 'mrnwebdesigns/mrn-code-qa-runner'], ['transport', b.transport, 'mrnwebdesigns/mainwp-mcp']]) {
             assert.equal(entry.repository, repository); assert.match(entry.commit, /^[a-f0-9]{40}$/);
             appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${entry.commit}\n`);
           }

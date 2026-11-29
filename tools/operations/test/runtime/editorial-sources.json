@@ -3,5 +3,9 @@
   "provider": {
     "repository": "mrnwebdesigns/mrn-mainwp-operations-api",
     "commit": "0772c37716d47fed294fa060908c8ec2adccd278"
+  },
+  "runner": {
+    "repository": "mrnwebdesigns/mrn-code-qa-runner",
+    "commit": "59db7c6245786f581ad6532213414e7c2be02be4"
   }
 }

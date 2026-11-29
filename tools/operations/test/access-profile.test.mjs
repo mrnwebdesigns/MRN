@@ -72,7 +72,7 @@ test('ordinary integration workflow matches its reviewed checksum and profile st
   const ordinary = normal.toString().split('\n  native-editorial:\n')[0].replace(additions, '')
     .replace("    if: github.event_name != 'workflow_dispatch' || !inputs.native_editorial_acceptance\n", '');
   assert.equal(createHash('sha256').update(ordinary).digest('hex'), 'b021d2c56b55639d7b6317f43a38d3a6d10d34ca404d39d493ac689c03fea24d');
-  assert.equal(createHash('sha256').update(normal).digest('hex'), 'a65f0bcaf882512ee28e4db98b7d3825fd86bb6be7a3ec1ac98931978b7b2395');
+  assert.equal(createHash('sha256').update(normal).digest('hex'), '296ee340da2c8adca64f905eeb592ee1e0cf6c295a48bd00e5d3b2a822b67bf0');
   const source = readFileSync(new URL('./runtime/check-existing-binding.mjs', import.meta.url), 'utf8');
   assert.ok(source.indexOf('throw profileStop;') < source.indexOf("phase = 'private-capture-interruption'"));
   assert.ok(source.includes('(context.limits.hook_seconds - 10) * 1000'));
