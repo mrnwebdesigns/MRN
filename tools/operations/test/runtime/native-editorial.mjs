@@ -51,7 +51,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   const childCli = join(privateDirectory, 'wp-child-fixture-cli');
   assert.equal(lstatSync(childCli).mode & 0o077, 0);
   const capture = JSON.parse(privateExec(childCli, ['eval', nativeProfileCapturePhp(site.site_id, Object.fromEntries(Object.entries(providerSource)), options)],
-    { encoding: 'utf8', maxBuffer: 48 * 1048576, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }, 'capture-profile'));
+    { encoding: 'utf8', maxBuffer: 64 * 1048576, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }, 'capture-profile'));
   assert.equal(capture.site_url, origin); assert.equal(capture.read.success, true);
   assert.equal(capture.read.snapshot.runtime.wordpress, lock.wordpress_version);
   assert.equal(capture.read.snapshot.runtime.php_minor, lock.php_minor);
