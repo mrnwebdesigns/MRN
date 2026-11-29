@@ -58,9 +58,11 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
       ownership: 'wordpress-post', covered_fields: [field], requires_render_assertions: true };
     return p;
   });
-  const key = createPrivateKey({ key: readFileSync(join(privateDirectory, 'native-content-qa.der')), type: 'pkcs8', format: 'der' });
-  const keyId = 'disposable-editorial-only';
-  const publicKeyBase64 = createPublicKey(key).export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64');
+  const publicFile = join(privateDirectory, 'native-content-qa-public.json');
+  assert.equal(lstatSync(publicFile).mode & 0o077, 0);
+  const { id: keyId, public_key_base64: publicKeyBase64 } = JSON.parse(readFileSync(publicFile));
+  assert.equal(keyId, 'disposable-editorial-only');
+  assert.equal(Buffer.from(publicKeyBase64, 'base64').length, 32);
   const enrollment = { enabled: true, profiles, qa_keys: [{ id: keyId, public_key_base64: publicKeyBase64 }] };
   cli(`$p=json_decode(base64_decode('${Buffer.from(JSON.stringify(enrollment)).toString('base64')}',true),true);$p['signature']=hash_hmac('sha256',MRN_MainWP_Content::json($p),MRN_MainWP_Code_Identity::key('content-policy'));update_option('mrn_mainwp_content_policy',$p,false);if(count(MRN_MainWP_Content::policy()['profiles']??array())!==2)throw new RuntimeException('Closed fixture policy refused');`);
   const qaPolicy = contentQaPolicySchema.parse({ version: 1, repository: 'mrnwebdesigns/mrn-code-qa-runner', workflowCommit: source.runner.commit,
@@ -107,6 +109,11 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     const issued = Math.floor(Date.now() / 1000);
     const claims = { ...contracts.contentClaims(request, run.evidence, run.report, lock.engine_commit, run.p), issued_at: issued,
       expires_at: issued + 600, receipt_id: digest(`${run.runId}:1:${request.request_id}`).slice(0, 32) };
+    // Open the ephemeral fixture signer only after actual keyless QA and evidence validation.
+    const keyFile = join(privateDirectory, 'native-content-qa.der');
+    assert.equal(lstatSync(keyFile).mode & 0o077, 0);
+    const key = createPrivateKey({ key: readFileSync(keyFile), type: 'pkcs8', format: 'der' });
+    assert.equal(createPublicKey(key).export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64'), publicKeyBase64);
     const bytes = Buffer.from(delegationCanonical(claims));
     const envelope = { key_id: keyId, payload_base64: bytes.toString('base64'), signature_base64: sign(null, Buffer.concat([Buffer.from('mrn-content-qa-v1:'), bytes]), key).toString('base64') };
     return { status: 'qualified', ...qa.verifyReceipt(envelope, request, ticket.runId) };
