@@ -2,8 +2,11 @@
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { checkNativeEditorial, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure } from './runtime/native-editorial.mjs';
+import { checkNativeEditorial, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure, editorialParityFailure } from './runtime/native-editorial.mjs';
 import { nativeProfileCapturePhp, nativeProfileStatPhp } from './runtime/native-content.mjs';
+import { nativeEditorialParityProjectionPhp } from './runtime/native-editorial.mjs';
+import { digest } from '../src/contracts.mjs';
+import { delegationCanonical } from '../src/delegation.mjs';
 function fixture({ mutate = false } = {}) {
   const calls = []; let prepared = 0, fingerprints = 0;
   const snapshot = { post_title: 'Owned title', post_content: '<p>Owned body.</p>' };
@@ -84,4 +87,21 @@ test('worker supervisor diagnostics reject arbitrary payloads and stage names', 
   assert.deepEqual(editorialSupervisorFailure(row),row);
   for(const value of [{...row,stderr:'private'}, {...row,stage:'/private/path'}, {...row,reason:'credential=secret'}, {...row,exitCode:'255'}, {...row,processCode:'private'}, null])
     assert.equal(editorialSupervisorFailure(value),null);
+});
+
+test('parity diagnostic reports only changed sections of complete hashed inventories', () => {
+  const fields=['schema','wordpress_version','php_version','php_extensions','stylesheet','template','active_plugins','mu_plugins','core_php','roots','render_options','target_meta','render_dependencies',...['WPLANG','blog_charset','blogdescription','blogname','html_type','mainwp_child_changes_logs_enabled','mainwp_child_recent_custom_cpt_ids_limit','permalink_structure','show_on_front'].map(key=>'render_options:'+key)];
+  const source=Object.fromEntries(fields.map(key=>[key,'a'.repeat(64)]));
+  assert.deepEqual(editorialParityFailure(source,{...source,target_meta:'b'.repeat(64)}),{changedSections:['target_meta']});
+  for(const value of [{...source,extra:'private'}, {...source,target_meta:'raw private data'}, {}, null]) assert.equal(editorialParityFailure(source,value),null);
+});
+
+test('actual PHP parity projection preserves canonical hashes without returning values', () => {
+  const manifest={schema:1,render_options:[{key:'WPLANG',present:true,value:{z:'private-value',a:[]}}],target_meta:[{key:'owned',values:[{b:'second',a:'first'}]}]};
+  const input=Buffer.from(JSON.stringify({success:true,sha256:'c'.repeat(64),manifest})).toString('base64');
+  const php=`function wp_json_encode($x,$flags=0){return json_encode($x,$flags);}$v=json_decode(base64_decode('${input}'),true);`+nativeEditorialParityProjectionPhp;
+  const actual=JSON.parse(execFileSync('php',['-r',php],{encoding:'utf8'}));
+  const expected=Object.fromEntries([...Object.entries(manifest),...manifest.render_options.map(v=>['render_options:'+v.key,v])].map(([key,value])=>[key,digest(delegationCanonical(value))]));
+  assert.deepEqual(actual,{success:true,sha256:'c'.repeat(64),sections:expected});
+  assert.ok(!JSON.stringify(actual).includes('private-value'));
 });

@@ -15,6 +15,7 @@ import { ContentWorkflow } from '../../src/content-workflow.mjs';
 import { responseEvidence } from '../../src/probe.mjs';
 import { payload, toolNames } from '../../src/mainwp.mjs';
 import { nativeProfileCapturePhp } from './native-content.mjs';
+export const nativeEditorialParityProjectionPhp = `$c=static function($x)use(&$c){if(is_array($x)){if(array_keys($x)!==range(0,count($x)-1))ksort($x,SORT_STRING);foreach($x as&$y)$y=$c($y);}return $x;};$h=array();foreach(($v["manifest"]??array())as$k=>$x)$h[$k]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));foreach(($v["manifest"]["render_options"]??array())as$x)$h["render_options:".$x["key"]]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null,"sections"=>$h));`;
 const origin = 'https://child.fixture.example.invalid';
 const options = ['WPLANG', 'blog_charset', 'blogdescription', 'blogname', 'html_type', 'mainwp_child_changes_logs_enabled', 'mainwp_child_recent_custom_cpt_ids_limit', 'permalink_structure', 'show_on_front'];
 const guard = `if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!defined('WP_CLI')||!WP_CLI||wp_get_environment_type()!=='local'||home_url()!=='https://wpcontrol.mrndev.io')throw new RuntimeException('Owned Dashboard only');wp_set_current_user(1);`;
@@ -60,7 +61,9 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   const profilePath = 'profiles/native-editorial-owned.json', profileFile = join(root, profilePath);
   const profileBytes = Buffer.from(delegationCanonical(editorialSeedProfile(capture.profile)));
   writeFileSync(profileFile, profileBytes, { flag: 'wx', mode: 0o600 });
-  const parity = cli(`$s=MRN_MainWP_Operations_API::get_website(${site.site_id});$t=php_strip_whitespace(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/child/content-parity.php');$o=json_decode(base64_decode('${Buffer.from(JSON.stringify(options)).toString('base64')}',true),true);$code='$f=(static function(){'.substr($t,5).'})();$v=$f(${capture.post_id},'.var_export($o,true).');echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null));';$ref=wp_generate_uuid4();$r=MRN_MainWP_Code_Transport::fetch($s,array('action'=>'run_snippet_v2','request'=>wp_json_encode(array('protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_editorial_parity','type'=>'R','code'=>$code))));if(is_wp_error($r)||($r['request_ref']??null)!==$ref||($r['status']??null)!=='succeeded'||!empty($r['output_truncated']))throw new RuntimeException('Signed parity refused');$v=json_decode($r['output'],true);if(($v['success']??false)!==true)throw new RuntimeException('Parity unavailable');echo $v['sha256'];`).trim();
+  const parityMeasurement = JSON.parse(cli(`$s=MRN_MainWP_Operations_API::get_website(${site.site_id});$t=php_strip_whitespace(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/child/content-parity.php');$o=json_decode(base64_decode('${Buffer.from(JSON.stringify(options)).toString('base64')}',true),true);$code='$f=(static function(){'.substr($t,5).'})();$v=$f(${capture.post_id},'.var_export($o,true).');'.base64_decode('${Buffer.from(nativeEditorialParityProjectionPhp).toString('base64')}',true).'';$ref=wp_generate_uuid4();$r=MRN_MainWP_Code_Transport::fetch($s,array('action'=>'run_snippet_v2','request'=>wp_json_encode(array('protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_editorial_parity','type'=>'R','code'=>$code))));if(is_wp_error($r)||($r['request_ref']??null)!==$ref||($r['status']??null)!=='succeeded'||!empty($r['output_truncated']))throw new RuntimeException('Signed parity refused');$v=json_decode($r['output'],true);if(($v['success']??false)!==true)throw new RuntimeException('Parity unavailable');echo wp_json_encode($v);`).trim());
+  const parity = parityMeasurement.sha256;
+  assert.ok(editorialParityFailure(parityMeasurement.sections, parityMeasurement.sections));
   assert.match(parity, /^[a-f0-9]{64}$/);
   const profiles = ['post_title', 'post_content'].map(field => {
     const p = { site_id: site.site_id, site_url: origin, target: { kind: 'post', post_type: 'page', post_id: capture.post_id, field },
@@ -92,10 +95,10 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     const env = Object.fromEntries(['PATH', 'HOME', 'LANG', 'TMPDIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
     await new Promise((done, reject) => {
       let passed = false;
-      const worker = new Worker(`const{parentPort,workerData:d}=require('node:worker_threads');(async()=>{const m=await import(require('node:url').pathToFileURL(d.root+'/src/content-isolate.mjs'));const r=await m.contentQA({root:d.root,requestB64:d.request,policy:d.policy,output:d.output,fixture:true});if(r.result!=='Pass')throw Error('EDITORIAL_QA_FAILED');parentPort.postMessage({passed:true});})().catch(e=>{parentPort.postMessage({code:/^[A-Z0-9_]+$/.test(e.message)?e.message:'EDITORIAL_QA_FAILED',supervisor:e.supervisor});process.exitCode=1;});`,
+      const worker = new Worker(`const{parentPort,workerData:d}=require('node:worker_threads');(async()=>{const m=await import(require('node:url').pathToFileURL(d.root+'/src/content-isolate.mjs'));const r=await m.contentQA({root:d.root,requestB64:d.request,policy:d.policy,output:d.output,fixture:true});if(r.result!=='Pass')throw Error('EDITORIAL_QA_FAILED');parentPort.postMessage({passed:true});})().catch(e=>{parentPort.postMessage({code:/^[A-Z0-9_]+$/.test(e.message)?e.message:'EDITORIAL_QA_FAILED',supervisor:e.supervisor,parity:e.parity});process.exitCode=1;});`,
         { eval: true, env, workerData: { root, request: Buffer.from(JSON.stringify(request)).toString('base64'), policy: owner, output }, stdout: true, stderr: true });
       worker.stdout.resume(); worker.stderr.resume();
-      worker.on('message', m => { if (m.passed) passed = true; else process.stderr.write(JSON.stringify({ editorialQaFailure: m.code, supervisor: editorialSupervisorFailure(m.supervisor) }) + '\n'); });
+      worker.on('message', m => { if (m.passed) passed = true; else process.stderr.write(JSON.stringify({ editorialQaFailure: m.code, supervisor: editorialSupervisorFailure(m.supervisor), parity: editorialParityFailure(parityMeasurement.sections, m.parity) }) + '\n'); });
       worker.on('error', () => reject(new Error('EDITORIAL_QA_FAILED')));
       worker.on('exit', code => {
         if (code === 0 && passed) return done();
@@ -222,6 +225,13 @@ export function editorialSupervisorFailure(value) {
     || ![null,'ENOENT','EACCES','ETIMEDOUT','ENOBUFS'].includes(value.processCode)
     || !['disk-full','port-in-use','permission-denied','missing-input','php-fatal','build-failed','dns-failed','withheld'].includes(value.reason)) return null;
   return {stage:value.stage,exitCode:value.exitCode,processCode:value.processCode,reason:value.reason};
+}
+
+export function editorialParityFailure(expected,actual) {
+  const fields=['schema','wordpress_version','php_version','php_extensions','stylesheet','template','active_plugins','mu_plugins','core_php','roots','render_options','target_meta','render_dependencies',...options.map(key=>'render_options:'+key)].sort();
+  for(const value of [expected,actual]) if(!value || Object.keys(value).sort().join(',')!==fields.join(',')
+    || !Object.values(value).every(hash=>typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash))) return null;
+  return {changedSections:fields.filter(key=>expected[key]!==actual[key])};
 }
 
 // Closed diagnostics: do not return command arguments, profiles, stdout or arbitrary PHP text.
