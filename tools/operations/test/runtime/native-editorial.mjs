@@ -2,7 +2,7 @@
 // No production signer, Google identity, GitHub provenance or client is claimed.
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, sign } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync, unlinkSync, lstatSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, unlinkSync, lstatSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -55,6 +55,8 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   assert.equal(capture.read.snapshot.runtime.wordpress, lock.wordpress_version);
   assert.equal(capture.read.snapshot.runtime.php_minor, lock.php_minor);
   capture.profile.checks.find(x => x.path === '/native-child-fixture/').required_text = ['MRN isolated QA'];
+  // This composition qualifies core DB content, never legacy file mutation.
+  capture.profile.covered_paths = [capture.qa_path];
   const profilePath = 'profiles/native-editorial-owned.json', profileFile = join(root, profilePath);
   const profileBytes = Buffer.from(delegationCanonical(editorialSeedProfile(capture.profile)));
   writeFileSync(profileFile, profileBytes, { flag: 'wx', mode: 0o600 });
@@ -95,7 +97,16 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
       worker.stdout.resume(); worker.stderr.resume();
       worker.on('message', m => { if (m.passed) passed = true; else process.stderr.write(JSON.stringify({ editorialQaFailure: m.code }) + '\n'); });
       worker.on('error', () => reject(new Error('EDITORIAL_QA_FAILED')));
-      worker.on('exit', code => code === 0 && passed ? done() : reject(new Error('EDITORIAL_QA_FAILED')));
+      worker.on('exit', code => {
+        if (code === 0 && passed) return done();
+        const file = join(output, 'static-qa.md');
+        if (existsSync(file)) {
+          const stat = lstatSync(file);
+          if (stat.isFile() && !stat.isSymbolicLink() && stat.size <= 1048576)
+            process.stderr.write(JSON.stringify({ editorialStaticFailures: editorialStaticFailures(readFileSync(file, 'utf8')) }) + '\n');
+        }
+        reject(new Error('EDITORIAL_QA_FAILED'));
+      });
     });
     await authorize();
     const report = readFileSync(join(output, 'qa.md')), evidence = JSON.parse(readFileSync(join(output, 'qualification.json')));
@@ -193,6 +204,15 @@ export function editorialSeedProfile(input) {
     delete profile.fixtures.options[key];
   }
   return profile;
+}
+
+// Retain actual static gate classifications, never source snippets or raw notes.
+export function editorialStaticFailures(text) {
+  const allowed = ['PHP lint', 'PHPCS', 'WordPress best practices', 'PHP compatibility', 'PHPStan',
+    'Semgrep', 'Secrets scan', 'Debug artifact scan', 'qa-theme.sh', '**OVERALL**'];
+  return text.split('\n').filter(x => x.startsWith('|')).map(x => x.split('|').slice(1).map(v => v.trim()))
+    .filter(x => allowed.includes(x[0]) && x[2].startsWith('Fail')).slice(0, 10).map(x => ({ tool: x[0],
+      counts: /A total of (\d+) errors and (\d+) warnings/.exec(x[4] ?? '')?.slice(1).map(Number) ?? null }));
 }
 
 // Closed diagnostics: do not return command arguments, profiles, stdout or arbitrary PHP text.

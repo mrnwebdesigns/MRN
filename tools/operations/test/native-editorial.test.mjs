@@ -2,7 +2,7 @@
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { checkNativeEditorial, editorialFailure, editorialSeedProfile } from './runtime/native-editorial.mjs';
+import { checkNativeEditorial, editorialFailure, editorialSeedProfile, editorialStaticFailures } from './runtime/native-editorial.mjs';
 import { nativeProfileCapturePhp, nativeProfileStatPhp } from './runtime/native-content.mjs';
 function fixture({ mutate = false } = {}) {
   const calls = []; let prepared = 0, fingerprints = 0;
@@ -71,4 +71,10 @@ test('pinned core defaults need no seed override and cannot silently drift', () 
   assert.equal(Object.keys(source.fixtures.options).length, 9);
   for (const key of ['WPLANG', 'blog_charset', 'blogname', 'html_type', 'permalink_structure', 'show_on_front'])
     assert.throws(() => editorialSeedProfile({ fixtures: { options: { ...options, [key]: 'drift' } } }), /EDITORIAL_PINNED_DEFAULT/);
+});
+
+test('static failure diagnostics retain failed gate counts without raw notes', () => {
+  const rows = editorialStaticFailures('| WordPress best practices | Ran | Fail | /private/source.php | A total of 11 errors and 0 warnings; credential=must-never-appear |\n| PHPCS | Ran | Pass | private | private note |');
+  assert.deepEqual(rows, [{ tool: 'WordPress best practices', counts: [11, 0] }]);
+  assert.ok(!/must-never-appear|private|credential/.test(JSON.stringify(rows)));
 });
