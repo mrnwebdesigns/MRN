@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { checkNativeEditorial, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure, editorialParityFailure } from './runtime/native-editorial.mjs';
 import { nativeProfileCapturePhp, nativeProfileStatPhp } from './runtime/native-content.mjs';
-import { nativeEditorialParityProjectionPhp } from './runtime/native-editorial.mjs';
+import { nativeEditorialParityProjectionPhp, editorialRuntimeDifference } from './runtime/native-editorial.mjs';
 import { digest } from '../src/contracts.mjs';
 import { delegationCanonical } from '../src/delegation.mjs';
 function fixture({ mutate = false } = {}) {
@@ -97,11 +97,17 @@ test('parity diagnostic reports only changed sections of complete hashed invento
 });
 
 test('actual PHP parity projection preserves canonical hashes without returning values', () => {
-  const manifest={schema:1,render_options:[{key:'WPLANG',present:true,value:{z:'private-value',a:[]}}],target_meta:[{key:'owned',values:[{b:'second',a:'first'}]}]};
+  const manifest={schema:1,php_extensions:[{name:'Core',version:'8.2.0'}],render_options:[{key:'WPLANG',present:true,value:{z:'private-value',a:[]}}],target_meta:[{key:'owned',values:[{b:'second',a:'first'}]}]};
   const input=Buffer.from(JSON.stringify({success:true,sha256:'c'.repeat(64),manifest})).toString('base64');
   const php=`function wp_json_encode($x,$flags=0){return json_encode($x,$flags);}$v=json_decode(base64_decode('${input}'),true);`+nativeEditorialParityProjectionPhp;
   const actual=JSON.parse(execFileSync('php',['-r',php],{encoding:'utf8'}));
   const expected=Object.fromEntries([...Object.entries(manifest),...manifest.render_options.map(v=>['render_options:'+v.key,v])].map(([key,value])=>[key,digest(delegationCanonical(value))]));
-  assert.deepEqual(actual,{success:true,sha256:'c'.repeat(64),sections:expected});
+  assert.deepEqual(actual,{success:true,sha256:'c'.repeat(64),sections:expected,runtime:{extensions:['Core'],languagePresent:true}});
   assert.ok(!JSON.stringify(actual).includes('private-value'));
+});
+
+test('runtime difference diagnostics accept only bounded extension names and presence booleans',()=>{
+  const before={extensions:['Core','fixture-handler'],languagePresent:true},after={extensions:['Core'],languagePresent:false};
+  assert.deepEqual(editorialRuntimeDifference(before,after),{sourceOnlyExtensions:['fixture-handler'],isolatedOnlyExtensions:[],sourceLanguagePresent:true,isolatedLanguagePresent:false});
+  for(const value of [{...after,extra:'private'}, {...after,languagePresent:'private'}, {...after,extensions:['secret=value']}, null]) assert.equal(editorialRuntimeDifference(before,value),null);
 });

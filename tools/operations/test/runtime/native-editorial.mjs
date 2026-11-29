@@ -15,7 +15,7 @@ import { ContentWorkflow } from '../../src/content-workflow.mjs';
 import { responseEvidence } from '../../src/probe.mjs';
 import { payload, toolNames } from '../../src/mainwp.mjs';
 import { nativeProfileCapturePhp } from './native-content.mjs';
-export const nativeEditorialParityProjectionPhp = `$c=static function($x)use(&$c){if(is_array($x)){if(array_keys($x)!==range(0,count($x)-1))ksort($x,SORT_STRING);foreach($x as&$y)$y=$c($y);}return $x;};$h=array();foreach(($v["manifest"]??array())as$k=>$x)$h[$k]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));foreach(($v["manifest"]["render_options"]??array())as$x)$h["render_options:".$x["key"]]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null,"sections"=>$h));`;
+export const nativeEditorialParityProjectionPhp = `$c=static function($x)use(&$c){if(is_array($x)){if(array_keys($x)!==range(0,count($x)-1))ksort($x,SORT_STRING);foreach($x as&$y)$y=$c($y);}return $x;};$h=array();foreach(($v["manifest"]??array())as$k=>$x)$h[$k]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));foreach(($v["manifest"]["render_options"]??array())as$x)$h["render_options:".$x["key"]]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null,"sections"=>$h,"runtime"=>array("extensions"=>array_column($v["manifest"]["php_extensions"],"name"),"languagePresent"=>array_values(array_filter($v["manifest"]["render_options"],static function($x){return $x["key"]==="WPLANG";}))[0]["present"])));`;
 const origin = 'https://child.fixture.example.invalid';
 const options = ['WPLANG', 'blog_charset', 'blogdescription', 'blogname', 'html_type', 'mainwp_child_changes_logs_enabled', 'mainwp_child_recent_custom_cpt_ids_limit', 'permalink_structure', 'show_on_front'];
 const guard = `if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!defined('WP_CLI')||!WP_CLI||wp_get_environment_type()!=='local'||home_url()!=='https://wpcontrol.mrndev.io')throw new RuntimeException('Owned Dashboard only');wp_set_current_user(1);`;
@@ -95,10 +95,10 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     const env = Object.fromEntries(['PATH', 'HOME', 'LANG', 'TMPDIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
     await new Promise((done, reject) => {
       let passed = false;
-      const worker = new Worker(`const{parentPort,workerData:d}=require('node:worker_threads');(async()=>{const m=await import(require('node:url').pathToFileURL(d.root+'/src/content-isolate.mjs'));const r=await m.contentQA({root:d.root,requestB64:d.request,policy:d.policy,output:d.output,fixture:true});if(r.result!=='Pass')throw Error('EDITORIAL_QA_FAILED');parentPort.postMessage({passed:true});})().catch(e=>{parentPort.postMessage({code:/^[A-Z0-9_]+$/.test(e.message)?e.message:'EDITORIAL_QA_FAILED',supervisor:e.supervisor,parity:e.parity});process.exitCode=1;});`,
+      const worker = new Worker(`const{parentPort,workerData:d}=require('node:worker_threads');(async()=>{const m=await import(require('node:url').pathToFileURL(d.root+'/src/content-isolate.mjs'));const r=await m.contentQA({root:d.root,requestB64:d.request,policy:d.policy,output:d.output,fixture:true});if(r.result!=='Pass')throw Error('EDITORIAL_QA_FAILED');parentPort.postMessage({passed:true});})().catch(e=>{parentPort.postMessage({code:/^[A-Z0-9_]+$/.test(e.message)?e.message:'EDITORIAL_QA_FAILED',supervisor:e.supervisor,parity:e.parity,parityRuntime:e.parityRuntime});process.exitCode=1;});`,
         { eval: true, env, workerData: { root, request: Buffer.from(JSON.stringify(request)).toString('base64'), policy: owner, output }, stdout: true, stderr: true });
       worker.stdout.resume(); worker.stderr.resume();
-      worker.on('message', m => { if (m.passed) passed = true; else process.stderr.write(JSON.stringify({ editorialQaFailure: m.code, supervisor: editorialSupervisorFailure(m.supervisor), parity: editorialParityFailure(parityMeasurement.sections, m.parity) }) + '\n'); });
+      worker.on('message', m => { if (m.passed) passed = true; else process.stderr.write(JSON.stringify({ editorialQaFailure: m.code, supervisor: editorialSupervisorFailure(m.supervisor), parity: editorialParityFailure(parityMeasurement.sections, m.parity), runtime: editorialRuntimeDifference(parityMeasurement.runtime,m.parityRuntime) }) + '\n'); });
       worker.on('error', () => reject(new Error('EDITORIAL_QA_FAILED')));
       worker.on('exit', code => {
         if (code === 0 && passed) return done();
@@ -232,6 +232,14 @@ export function editorialParityFailure(expected,actual) {
   for(const value of [expected,actual]) if(!value || Object.keys(value).sort().join(',')!==fields.join(',')
     || !Object.values(value).every(hash=>typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash))) return null;
   return {changedSections:fields.filter(key=>expected[key]!==actual[key])};
+}
+
+export function editorialRuntimeDifference(expected,actual) {
+  for(const value of [expected,actual]) if(!value || Object.keys(value).sort().join(',')!=='extensions,languagePresent'
+    || !Array.isArray(value.extensions) || value.extensions.length>128 || value.extensions.some(x=>typeof x!=='string'||!/^[A-Za-z0-9_ -]{1,80}$/.test(x))
+    || typeof value.languagePresent!=='boolean') return null;
+  return {sourceOnlyExtensions:expected.extensions.filter(x=>!actual.extensions.includes(x)),isolatedOnlyExtensions:actual.extensions.filter(x=>!expected.extensions.includes(x)),
+    sourceLanguagePresent:expected.languagePresent,isolatedLanguagePresent:actual.languagePresent};
 }
 
 // Closed diagnostics: do not return command arguments, profiles, stdout or arbitrary PHP text.
