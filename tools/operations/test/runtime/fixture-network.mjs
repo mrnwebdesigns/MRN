@@ -50,7 +50,7 @@ globalThis.fetch = async (input, options = {}) => {
     const envelope = JSON.parse(options.body)?.input?.delegation;
     if (envelope) {
       const claims = JSON.parse(Buffer.from(envelope.payload_base64, 'base64').toString('utf8'));
-      person = { subject: claims.oauth_subject, ability: claims.ability };
+      person = { subject: claims.oauth_subject, ability: claims.ability, requestId: /^[a-f0-9-]{36}$/.test(claims.request_id ?? '') ? claims.request_id : undefined };
     }
   }
   appendFileSync(join(directory, 'gateway-network.jsonl'), `${JSON.stringify({ path: url.pathname, method, status: response.status, response_headers_ms, errorCode, ...person })}\n`, { mode: 0o600 });

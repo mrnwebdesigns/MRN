@@ -1,0 +1,207 @@
+// Owned disposable MCP composition: actual keyless QA and native MainWP recovery.
+// No production signer, Google identity, GitHub provenance or client is claimed.
+import assert from 'node:assert/strict';
+import { createPrivateKey, createPublicKey, sign } from 'node:crypto';
+import { readFileSync, writeFileSync, mkdirSync, unlinkSync, lstatSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { Worker } from 'node:worker_threads';
+import https from 'node:https';
+import { digest } from '../../src/contracts.mjs';
+import { delegationCanonical } from '../../src/delegation.mjs';
+import { ProtectedContentQa, contentQaPolicySchema } from '../../src/content-qa.mjs';
+import { ContentWorkflow } from '../../src/content-workflow.mjs';
+import { responseEvidence } from '../../src/probe.mjs';
+import { payload, toolNames } from '../../src/mainwp.mjs';
+import { nativeProfileCapturePhp } from './native-content.mjs';
+const origin = 'https://child.fixture.example.invalid';
+const options = ['WPLANG', 'blog_charset', 'blogdescription', 'blogname', 'html_type', 'mainwp_child_changes_logs_enabled', 'mainwp_child_recent_custom_cpt_ids_limit', 'permalink_structure', 'show_on_front'];
+const guard = `if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!defined('WP_CLI')||!WP_CLI||wp_get_environment_type()!=='local'||home_url()!=='https://wpcontrol.mrndev.io')throw new RuntimeException('Owned Dashboard only');wp_set_current_user(1);`;
+export async function nativeEditorialFixture({ privateDirectory, certificate, runtimeCli }) {
+  assert.equal(process.env.GITHUB_ACTIONS, 'true'); assert.equal(process.platform, 'linux');
+  const root = resolve(process.env.MRN_GATEWAY_RUNNER_SOURCE);
+  const source = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url)));
+  assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), source.runner.commit);
+  assert.equal(execFileSync('git', ['-C', root, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim(), '');
+  const lock = JSON.parse(readFileSync(join(root, 'runtime/lock.json')));
+  const contracts = await import(pathToFileURL(join(root, 'src/content-contracts.mjs')));
+  const site = JSON.parse(readFileSync(join(privateDirectory, 'native-site.json')));
+  assert.equal(site.site_url, origin);
+  const privateExec = (command, args, settings) => { try { return execFileSync(command, args, settings); } catch { throw new Error('EDITORIAL_PRIVATE_FIXTURE_COMMAND_FAILED'); } };
+  const cli = php => privateExec(runtimeCli, ['eval', guard + php], { encoding: 'utf8', maxBuffer: 1048576, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
+  const runtimeProvider = JSON.parse(cli(`$r=json_decode(file_get_contents(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json'),true);echo wp_json_encode(array('commit'=>$r['source_commit']));`));
+  const pinned = JSON.parse(readFileSync(new URL('./editorial-sources.json', import.meta.url)));
+  assert.equal(runtimeProvider.commit, pinned.provider.commit, 'EDITORIAL_PROVIDER_SOURCE_MISMATCH');
+  const providerSource = JSON.parse(cli(`$r=json_decode(file_get_contents(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json'),true);echo wp_json_encode($r['files']);`));
+  const childCli = join(privateDirectory, 'wp-child-fixture-cli');
+  assert.equal(lstatSync(childCli).mode & 0o077, 0);
+  const capture = JSON.parse(privateExec(childCli, ['eval', nativeProfileCapturePhp(site.site_id, Object.fromEntries(Object.entries(providerSource)), options)],
+    { encoding: 'utf8', maxBuffer: 48 * 1048576, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }));
+  assert.equal(capture.site_url, origin); assert.equal(capture.read.success, true);
+  assert.equal(capture.read.snapshot.runtime.wordpress, lock.wordpress_version);
+  assert.equal(capture.read.snapshot.runtime.php_minor, lock.php_minor);
+  capture.profile.checks.find(x => x.path === '/native-child-fixture/').required_text = ['MRN isolated QA'];
+  const profilePath = 'profiles/native-editorial-owned.json', profileFile = join(root, profilePath);
+  const profileBytes = Buffer.from(delegationCanonical(capture.profile));
+  writeFileSync(profileFile, profileBytes, { flag: 'wx', mode: 0o600 });
+  const parity = cli(`$s=MRN_MainWP_Operations_API::get_website(${site.site_id});$t=php_strip_whitespace(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/child/content-parity.php');$o=json_decode(base64_decode('${Buffer.from(JSON.stringify(options)).toString('base64')}',true),true);$code='$f=(static function(){'.substr($t,5).'})();echo wp_json_encode($f(${capture.post_id},'.var_export($o,true).'));';$ref=wp_generate_uuid4();$r=MRN_MainWP_Code_Transport::fetch($s,array('action'=>'run_snippet_v2','request'=>wp_json_encode(array('protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_editorial_parity','type'=>'R','code'=>$code))));if(is_wp_error($r)||($r['request_ref']??null)!==$ref||($r['status']??null)!=='succeeded'||!empty($r['output_truncated']))throw new RuntimeException('Signed parity refused');$v=json_decode($r['output'],true);if(($v['success']??false)!==true)throw new RuntimeException('Parity unavailable');echo $v['sha256'];`).trim();
+  assert.match(parity, /^[a-f0-9]{64}$/);
+  const profiles = ['post_title', 'post_content'].map(field => {
+    const p = { site_id: site.site_id, site_url: origin, target: { kind: 'post', post_type: 'page', post_id: capture.post_id, field },
+      stable_selector: { post_type: 'page', post_path: 'native-child-fixture' }, affected_paths: ['/native-child-fixture/'],
+      runtime_profile: profilePath, runtime_profile_sha256: digest(profileBytes), qa_path: capture.qa_path,
+      selector: field === 'post_title' ? '.qa-title' : '.qa-content', wordpress_version: lock.wordpress_version, php_minor: lock.php_minor,
+      parity_sha256: parity, render_options: options };
+    p.descriptor = { id: `native-editorial-${field}`, sha256: contracts.contentHash(contracts.profileContext(p)),
+      runtime_url: 'https://mrn-qa.internal:9443', runtime_context_sha256: contracts.contentHash(contracts.runtimeContext(p)),
+      ownership: 'wordpress-post', covered_fields: [field], requires_render_assertions: true };
+    return p;
+  });
+  const key = createPrivateKey({ key: readFileSync(join(privateDirectory, 'native-content-qa.der')), type: 'pkcs8', format: 'der' });
+  const keyId = 'disposable-editorial-only';
+  const publicKeyBase64 = createPublicKey(key).export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64');
+  const enrollment = { enabled: true, profiles, qa_keys: [{ id: keyId, public_key_base64: publicKeyBase64 }] };
+  cli(`$p=json_decode(base64_decode('${Buffer.from(JSON.stringify(enrollment)).toString('base64')}',true),true);$p['signature']=hash_hmac('sha256',MRN_MainWP_Content::json($p),MRN_MainWP_Code_Identity::key('content-policy'));update_option('mrn_mainwp_content_policy',$p,false);if(count(MRN_MainWP_Content::policy()['profiles']??array())!==2)throw new RuntimeException('Closed fixture policy refused');`);
+  const qaPolicy = contentQaPolicySchema.parse({ version: 1, repository: 'mrnwebdesigns/mrn-code-qa-runner', workflowCommit: source.runner.commit,
+    actor: 'native-fixture[bot]', keyId, publicKeyBase64, engineCommit: lock.engine_commit,
+    profiles: profiles.map(p => ({ siteUrl: origin, profile: p.descriptor, targets: [{ target: p.target, selector: p.selector }] })) });
+  const qa = new ProtectedContentQa(null, qaPolicy), stats = { qa: 0, backups: 0, claims: 0, evidence: [] }, runs = new Map();
+  const owner = { schema: 1, enabled: true, repository: 'mrnwebdesigns/mrn-code-qa-runner', repository_id: 1416143362,
+    actors: ['native-fixture[bot]'], profiles };
+  qa.dispatch = async (request, authorize) => {
+    await authorize(); qa.qualifyRequest(request);
+    const output = join(privateDirectory, `editorial-qa-${request.request_id}`);
+    const env = Object.fromEntries(['PATH', 'HOME', 'LANG', 'TMPDIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
+    await new Promise((done, reject) => {
+      let passed = false;
+      const worker = new Worker(`const{parentPort,workerData:d}=require('node:worker_threads');(async()=>{const m=await import(require('node:url').pathToFileURL(d.root+'/src/content-isolate.mjs'));const r=await m.contentQA({root:d.root,requestB64:d.request,policy:d.policy,output:d.output,fixture:true});if(r.result!=='Pass')throw Error('EDITORIAL_QA_FAILED');parentPort.postMessage({passed:true});})().catch(e=>{parentPort.postMessage({code:/^[A-Z0-9_]+$/.test(e.message)?e.message:'EDITORIAL_QA_FAILED'});process.exitCode=1;});`,
+        { eval: true, env, workerData: { root, request: Buffer.from(JSON.stringify(request)).toString('base64'), policy: owner, output }, stdout: true, stderr: true });
+      worker.stdout.resume(); worker.stderr.resume();
+      worker.on('message', m => { if (m.passed) passed = true; else process.stderr.write(JSON.stringify({ editorialQaFailure: m.code }) + '\n'); });
+      worker.on('error', () => reject(new Error('EDITORIAL_QA_FAILED')));
+      worker.on('exit', code => code === 0 && passed ? done() : reject(new Error('EDITORIAL_QA_FAILED')));
+    });
+    await authorize();
+    const report = readFileSync(join(output, 'qa.md')), evidence = JSON.parse(readFileSync(join(output, 'qualification.json')));
+    const p = profiles.find(x => digest(x.target) === digest(request.target));
+    contracts.contentClaims(request, evidence, report, lock.engine_commit, p);
+    const retainedRoot = resolve(process.env.MRN_GATEWAY_NATIVE_QA_EVIDENCE);
+    assert.ok(!retainedRoot.startsWith(resolve(privateDirectory) + '/'));
+    mkdirSync(retainedRoot, { recursive: true, mode: 0o700 });
+    assert.equal(lstatSync(retainedRoot).mode & 0o077, 0);
+    const label = `${request.target.field}-${request.rollback_operation_id ? 'inverse' : 'forward'}`;
+    const retained = join(retainedRoot, label); mkdirSync(retained, { mode: 0o700 });
+    const evidenceBytes = readFileSync(join(output, 'qualification.json'));
+    assert.ok(report.length <= 1048576 && evidenceBytes.length <= 16384);
+    writeFileSync(join(retained, 'qa.md'), report, { flag: 'wx', mode: 0o600 });
+    writeFileSync(join(retained, 'qualification.json'), evidenceBytes, { flag: 'wx', mode: 0o600 });
+    stats.evidence.push({ field: request.target.field, inverse: Boolean(request.rollback_operation_id), reportSha256: digest(report), lifecycleSha256: evidence.native_lifecycle.sha256 });
+    const runId = ++stats.qa; runs.set(request.request_id, { runId, output, report, evidence, evidenceSha: digest(evidenceBytes), p });
+    return { runId, url: `https://github.com/mrnwebdesigns/mrn-code-qa-runner/actions/runs/${runId}` };
+  };
+  qa.receipt = async (ticket, request, authorize) => {
+    await authorize(); const run = runs.get(request.request_id); assert.equal(run?.runId, ticket.runId);
+    assert.ok(readFileSync(join(run.output, 'qa.md')).equals(run.report));
+    assert.equal(digest(readFileSync(join(run.output, 'qualification.json'))), run.evidenceSha);
+    const issued = Math.floor(Date.now() / 1000);
+    const claims = { ...contracts.contentClaims(request, run.evidence, run.report, lock.engine_commit, run.p), issued_at: issued,
+      expires_at: issued + 600, receipt_id: digest(`${run.runId}:1:${request.request_id}`).slice(0, 32) };
+    const bytes = Buffer.from(delegationCanonical(claims));
+    const envelope = { key_id: keyId, payload_base64: bytes.toString('base64'), signature_base64: sign(null, Buffer.concat([Buffer.from('mrn-content-qa-v1:'), bytes]), key).toString('base64') };
+    return { status: 'qualified', ...qa.verifyReceipt(envelope, request, ticket.runId) };
+  };
+  const backups = new Map();
+  const wrapClient = client => {
+    const original = client.callTool.bind(client);
+    client.callTool = async (request, schema, settings) => {
+      if (request.name === toolNames.backupStatus) cli(`do_action('mainwp_cronbackups_continue_action');`);
+      const result = await original(request, schema, settings);
+      if (request.name === toolNames.backup) { const x = payload(result); assert.equal(x.provider, 'mainwp-native'); assert.equal(x.site_id, site.site_id); assert.ok(!backups.has(x.nonce)); assert.match(client.contentOperation?.id ?? '', /^[a-f0-9-]{36}$/); backups.set(x.nonce, { subject: client.actor.subject, operation: client.contentOperation.id, digest: client.contentOperation.digest }); stats.backups++; }
+      if (request.name === toolNames.backupStatus) { const x = payload(result); assert.equal(backups.get(x.nonce)?.subject, client.actor.subject); }
+      if (request.name === toolNames.contentExecute) {
+        const x = payload(result); assert.equal(x.state, 'completed');
+        const id = request.arguments.operation_id; assert.match(id, /^[a-f0-9-]{36}$/);
+        const selected = [...backups.entries()].filter(([, b]) => b.operation === id);
+        assert.equal(selected.length, 1);
+        const [nonce, binding] = selected[0]; assert.match(nonce, /^[a-f0-9]{12}$/);
+        const audit = JSON.parse(cli(`$m=new ReflectionMethod('MRN_MainWP_Content','record');$p=$m->invoke(null,'${id}');if(is_wp_error($p))throw new RuntimeException('Retained plan unavailable');$claim=get_option('mrn_write_recovery_used_'.hash('sha256','${site.site_id}:${nonce}'));if(!is_array($claim)||($claim['operation_id']??null)!=='${id}')throw new RuntimeException('Native claim missing');echo wp_json_encode(array('actor'=>$p['actor']['sub']??null,'digest'=>$p['review']['digest'],'recovery'=>$claim['recovery'],'state'=>get_option('mrn_content_audit_${id}')['state']??null));`));
+        assert.equal(audit.actor, client.actor.subject); assert.equal(audit.digest, binding.digest); assert.equal(audit.state, 'completed');
+        assert.equal(audit.recovery.provider, 'mainwp-native');
+        for (const name of ['evidence_sha256', 'object_reference', 'restore_reference']) assert.match(audit.recovery[name], /^[a-f0-9]{64}$/);
+        stats.claims++;
+      }
+      return result;
+    }; return client;
+  };
+  const address = readFileSync(join(privateDirectory, 'tls-ip'), 'utf8').trim();
+  const publicProbe = async (url, authorize, settings = {}) => {
+    await authorize(); const u = new URL(url); assert.equal(u.origin, origin); assert.ok(!u.search && !u.hash && ['/', '/native-child-fixture/', '/wp-json/'].includes(u.pathname));
+    const result = await new Promise((done, reject) => {
+      const req = https.get(u, { ca: readFileSync(certificate), rejectUnauthorized: true, agent: false,
+        lookup: (_h, o, cb) => o.all ? cb(null, [{ address, family: 4 }]) : cb(null, address, 4) }, res => {
+        let n = 0; const chunks = []; res.on('data', b => { n += b.length; if (n > 2097152) req.destroy(new Error('EDITORIAL_READ_SIZE')); else chunks.push(b); });
+        res.on('end', () => done(responseEvidence(url, res.statusCode, Buffer.concat(chunks), {}, settings))); res.on('error', reject);
+      }); req.on('error', reject); req.setTimeout(20000, () => req.destroy(new Error('EDITORIAL_READ_TIMEOUT')));
+    }); await authorize(); return result;
+  };
+  return { site, profiles, stats, wrapClient, publicProbe, runtimeProvider,
+    auditRequests: requests => {
+      assert.ok(requests.length > 0 && requests.length <= 1000);
+      const input = requests.map(x => ({ requestId: x.requestId, ability: x.ability, subject: x.subject }));
+      for (const x of input) assert.match(x.requestId ?? '', /^[a-f0-9-]{36}$/);
+      const result = JSON.parse(cli(`$rows=json_decode(base64_decode('${Buffer.from(JSON.stringify(input)).toString('base64')}',true),true);$n=0;foreach($rows as$r){$a=get_option('mrn_delegation_audit_'.$r['requestId']);if(!is_array($a)||($a['actor']['oauth_subject']??null)!==$r['subject']||($a['ability']??null)!==$r['ability']||($a['state']??null)!=='returned'||!isset($a['targets'][${site.site_id}]))throw new RuntimeException('Independent delegation audit mismatch');++$n;}echo wp_json_encode(array('matched'=>$n));`));
+      assert.equal(result.matched, input.length); return result.matched;
+    },
+    fingerprint: () => privateExec(childCli, ['eval', `if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||wp_get_environment_type()!=='local'||untrailingslashit(home_url())!=='${origin}')throw new RuntimeException('Owned Child only');global $wpdb;$p=$wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->posts} WHERE ID=%d",${capture.post_id}),ARRAY_A);$m=$wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->postmeta} WHERE post_id=%d ORDER BY meta_id",${capture.post_id}),ARRAY_A);echo hash('sha256',wp_json_encode(array($p,$m)));`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(),
+    registry: { version: 1, websites: [{ id: 'native-editorial-fixture', name: 'Owned editorial fixture', environments: [{ name: 'development', url: origin, management: 'mainwp', backup: 'updraft', sources: ['mainwp'], coordination: { exclusiveWriter: 'mrn-operations', evidenceRef: 'owned-disposable-network', validUntil: new Date(Date.now() + 3600000).toISOString() } }] }] },
+    configure(service) { service.contentWorkflow = new ContentWorkflow(service, { qa }); },
+    async close() { assert.equal(digest(readFileSync(profileFile)), digest(profileBytes)); unlinkSync(profileFile); } };
+}
+
+export async function checkNativeEditorial({ fixture, token, call, toolResult, pass, service, store, report, network }) {
+  const alice = await token('111111', { scope: 'mrn:operations mrn:operations:write' });
+  const bob = await token('222222'); // Approved member, deliberately lacking write scope.
+  const invoke = async (name, args, bearer = alice) => toolResult(await call(bearer, 'tools/call', { name, arguments: args }));
+  const settle = async id => { await service.jobs.get(id); return invoke('get_operation', { operationId: id }); };
+  report.runtimeProvider = fixture.runtimeProvider;
+  report.qaEvidence = fixture.stats.evidence;
+  const previewOnly = process.env.MRN_EDITORIAL_PREVIEW_ONLY === '1';
+  assert.ok(['0', '1'].includes(process.env.MRN_EDITORIAL_PREVIEW_ONLY ?? '0'));
+  for (const p of fixture.profiles) {
+    const protectedBefore = fixture.fingerprint();
+    const input = { website: origin, environment: 'development', target: p.target };
+    const before = await invoke('inspect_content_record', input);
+    const change = p.target.field === 'post_title' ? 'Reviewed native MCP title' : '<p>Reviewed native MCP <strong>body</strong>.</p>';
+    const pending = await invoke('prepare_content_edit', { ...input, expectedSnapshotSha256: before.snapshot_sha256, newValue: change, reason: 'Owned disposable MCP editorial acceptance', requestKey: `native-editorial-${p.target.field}` });
+    const prepared = await settle(pending.id); assert.equal(prepared.status, 'prepared', JSON.stringify(prepared.error));
+    const denied = await call(bob, 'tools/call', { name: 'approve_operation', arguments: { operationId: prepared.id, planDigest: prepared.planDigest } });
+    assert.equal(denied.body.result.isError, true);
+    if (previewOnly) {
+      assert.deepEqual((await invoke('inspect_content_record', input)).snapshot, before.snapshot);
+      assert.equal(fixture.fingerprint(), protectedBefore, 'EDITORIAL_PREVIEW_MUTATED_POST_OR_META');
+      pass(`Actual MCP ${p.target.field} preview with measured browser QA; exact target post and metadata unchanged`);
+      continue;
+    }
+    const execute = async op => { await invoke('approve_operation', { operationId: op.id, planDigest: op.planDigest }); await invoke('execute_operation', { operationId: op.id }); const result = await settle(op.id); assert.equal(result.status, 'verified', JSON.stringify(result.error)); assert.equal(result.result.contentSnapshotVerified, true); assert.equal(result.result.publicHtmlContentVerified, true); return result; };
+    const changed = await execute(prepared); const read = await invoke('inspect_content_record', input);
+    assert.equal(read.snapshot[p.target.field], prepared.preview.after);
+    const reverse = await invoke('prepare_rollback', { operationId: changed.id, requestKey: `native-editorial-inverse-${p.target.field}` });
+    const inverse = await settle(reverse.id); assert.equal(inverse.status, 'prepared', JSON.stringify(inverse.error)); await execute(inverse);
+    const restored = await invoke('inspect_content_record', input); assert.deepEqual(restored.snapshot, before.snapshot);
+    pass(`Actual MCP ${p.target.field}: exact approval, keyless browser QA, native backup/isolated recovery, signed execution, independent readback and approved inverse`);
+  }
+  const auditRequests = network().filter(x => x.requestId && x.status === 200 && /^mrn-mainwp\/(?:inspect|prepare|approve|execute|get)-content-/.test(x.ability ?? ''));
+  const matched = fixture.auditRequests(auditRequests);
+  report.independentProviderAuditRequests = matched;
+  if (previewOnly) {
+    assert.equal(fixture.stats.qa, 2); assert.equal(fixture.stats.backups, 0); assert.equal(fixture.stats.claims, 0);
+    Object.assign(report, { scope: 'owned-native-editorial-preview', actualQaRuns: 2, contentWriteVerified: false, protectedQaVerified: false, childPostAndMetadataUnchanged: true });
+    return;
+  }
+  assert.equal(fixture.stats.qa, 4); assert.equal(fixture.stats.backups, 4); assert.equal(fixture.stats.claims, 4);
+  const audit = store.db.prepare('SELECT subject,identity FROM audit WHERE event=? AND outcome=?').all('content:prepare', 'prepared');
+  assert.equal(audit.length, 4); assert.ok(audit.every(x => x.subject === 'google-oauth2|111111' && JSON.parse(x.identity).googleSubject === '111111'));
+  Object.assign(report, { scope: 'owned-native-editorial', contentWriteVerified: true, contentRollbackVerified: true, actualQaRuns: 4, nativeRecoveryVerified: true,
+    protectedQaVerified: false, liveGoogleVerified: false, syntheticInputs: ['OAuth/Directory identities', 'ephemeral fixture signer only'], productionCredentials: false });
+}
