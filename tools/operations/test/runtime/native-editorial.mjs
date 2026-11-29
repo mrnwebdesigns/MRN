@@ -14,6 +14,7 @@ import { ProtectedContentQa, contentQaPolicySchema } from '../../src/content-qa.
 import { ContentWorkflow } from '../../src/content-workflow.mjs';
 import { responseEvidence } from '../../src/probe.mjs';
 import { payload, toolNames } from '../../src/mainwp.mjs';
+import { acfScalar } from '../../src/content.mjs';
 import { nativeProfileCapturePhp } from './native-content.mjs';
 export const nativeEditorialParityProjectionPhp = `$c=static function($x)use(&$c){if(is_array($x)){if(array_keys($x)!==range(0,count($x)-1))ksort($x,SORT_STRING);foreach($x as&$y)$y=$c($y);}return $x;};$h=array();foreach(($v["manifest"]??array())as$k=>$x)$h[$k]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));foreach(($v["manifest"]["render_options"]??array())as$x)$h["render_options:".$x["key"]]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null,"sections"=>$h,"runtime"=>array("extensions"=>array_column($v["manifest"]["php_extensions"],"name"),"languagePresent"=>array_values(array_filter($v["manifest"]["render_options"],static function($x){return $x["key"]==="WPLANG";}))[0]["present"])));`;
 const origin = 'https://child.fixture.example.invalid';
@@ -26,6 +27,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
   const hostedRunId = Number(process.env.GITHUB_RUN_ID);
   assert.ok(Number.isSafeInteger(hostedRunId) && hostedRunId > 0);
+  const acf = process.env.MRN_DISPOSABLE_EDITORIAL_ACF === '1';
   const root = resolve(process.env.MRN_GATEWAY_RUNNER_SOURCE);
   const source = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url)));
   const compatible = JSON.parse(readFileSync(new URL('./editorial-sources.json', import.meta.url)));
@@ -47,11 +49,13 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   const runtimeProvider = JSON.parse(cli(`$r=json_decode(file_get_contents(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json'),true);echo wp_json_encode(array('commit'=>$r['source_commit']));`));
   const pinned = JSON.parse(readFileSync(new URL('./editorial-sources.json', import.meta.url)));
   assert.equal(runtimeProvider.commit, pinned.provider.commit, 'EDITORIAL_PROVIDER_SOURCE_MISMATCH');
-  const providerSource = JSON.parse(cli(`$r=json_decode(file_get_contents(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json'),true);echo wp_json_encode($r['files']);`));
+  const providerSource = JSON.parse(cli(`$r=json_decode(file_get_contents(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json'),true);$r['files']['release-source.json']=hash_file('sha256',WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json');echo wp_json_encode($r['files']);`));
   const childCli = join(privateDirectory, 'wp-child-fixture-cli');
   assert.equal(lstatSync(childCli).mode & 0o077, 0);
-  const capture = JSON.parse(privateExec(childCli, ['eval', nativeProfileCapturePhp(site.site_id, Object.fromEntries(Object.entries(providerSource)), options)],
+  const captureSource = () => JSON.parse(privateExec(childCli, ['eval', nativeProfileCapturePhp(site.site_id, providerSource, options)],
     { encoding: 'utf8', maxBuffer: 64 * 1048576, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }, 'capture-profile'));
+  const capture = captureSource();
+  if (acf) assert.equal(capture.read.snapshot.runtime.acf, '6.8.7');
   assert.equal(capture.site_url, origin); assert.equal(capture.read.success, true);
   assert.equal(capture.read.snapshot.runtime.wordpress, lock.wordpress_version);
   assert.equal(capture.read.snapshot.runtime.php_minor, lock.php_minor);
@@ -61,11 +65,12 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   const profilePath = 'profiles/native-editorial-owned.json', profileFile = join(root, profilePath);
   const profileBytes = Buffer.from(delegationCanonical(editorialSeedProfile(capture.profile)));
   writeFileSync(profileFile, profileBytes, { flag: 'wx', mode: 0o600 });
-  const parityMeasurement = JSON.parse(cli(`$s=MRN_MainWP_Operations_API::get_website(${site.site_id});$t=php_strip_whitespace(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/child/content-parity.php');$o=json_decode(base64_decode('${Buffer.from(JSON.stringify(options)).toString('base64')}',true),true);$code='$f=(static function(){'.substr($t,5).'})();$v=$f(${capture.post_id},'.var_export($o,true).');'.base64_decode('${Buffer.from(nativeEditorialParityProjectionPhp).toString('base64')}',true).'';$ref=wp_generate_uuid4();$r=MRN_MainWP_Code_Transport::fetch($s,array('action'=>'run_snippet_v2','request'=>wp_json_encode(array('protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_editorial_parity','type'=>'R','code'=>$code))));if(is_wp_error($r)||($r['request_ref']??null)!==$ref||($r['status']??null)!=='succeeded'||!empty($r['output_truncated']))throw new RuntimeException('Signed parity refused');$v=json_decode($r['output'],true);if(($v['success']??false)!==true)throw new RuntimeException('Parity unavailable');echo wp_json_encode($v);`).trim());
+  const measureParity = () => JSON.parse(cli(`$s=MRN_MainWP_Operations_API::get_website(${site.site_id});$t=php_strip_whitespace(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/child/content-parity.php');$o=json_decode(base64_decode('${Buffer.from(JSON.stringify(options)).toString('base64')}',true),true);$code='$f=(static function(){'.substr($t,5).'})();$v=$f(${capture.post_id},'.var_export($o,true).');'.base64_decode('${Buffer.from(nativeEditorialParityProjectionPhp).toString('base64')}',true).'';$ref=wp_generate_uuid4();$r=MRN_MainWP_Code_Transport::fetch($s,array('action'=>'run_snippet_v2','request'=>wp_json_encode(array('protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_editorial_parity','type'=>'R','code'=>$code))));if(is_wp_error($r)||($r['request_ref']??null)!==$ref||($r['status']??null)!=='succeeded'||!empty($r['output_truncated']))throw new RuntimeException('Signed parity refused');$v=json_decode($r['output'],true);if(($v['success']??false)!==true)throw new RuntimeException('Parity unavailable');echo wp_json_encode($v);`).trim());
+  let parityMeasurement = measureParity();
   const parity = parityMeasurement.sha256;
   assert.ok(editorialParityFailure(parityMeasurement.sections, parityMeasurement.sections));
   assert.match(parity, /^[a-f0-9]{64}$/);
-  const profiles = ['post_title', 'post_content'].map(field => {
+  const profiles = acf ? [editorialManagementProfile({ site, capture, providerSource, lock, profilePath, profileBytes, parity })] : ['post_title', 'post_content'].map(field => {
     const p = { site_id: site.site_id, site_url: origin, target: { kind: 'post', post_type: 'page', post_id: capture.post_id, field },
       stable_selector: { post_type: 'page', post_path: 'native-child-fixture' }, affected_paths: ['/native-child-fixture/'],
       runtime_profile: profilePath, runtime_profile_sha256: digest(profileBytes), qa_path: capture.qa_path,
@@ -81,16 +86,36 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   const { id: keyId, public_key_base64: publicKeyBase64 } = JSON.parse(readFileSync(publicFile));
   assert.equal(keyId, 'disposable-editorial-only');
   assert.equal(Buffer.from(publicKeyBase64, 'base64').length, 32);
-  const enrollment = { enabled: true, profiles, qa_keys: [{ id: keyId, public_key_base64: publicKeyBase64 }] };
-  cli(`$p=json_decode(base64_decode('${Buffer.from(JSON.stringify(enrollment)).toString('base64')}',true),true);$p['signature']=hash_hmac('sha256',MRN_MainWP_Content::json($p),MRN_MainWP_Code_Identity::key('content-policy'));update_option('mrn_mainwp_content_policy',$p,false);if(count(MRN_MainWP_Content::policy()['profiles']??array())!==2)throw new RuntimeException('Closed fixture policy refused');`);
+  const enrollment = { enabled: true, profiles: acf ? [] : profiles, qa_keys: [{ id: keyId, public_key_base64: publicKeyBase64 }] };
+  cli(`$p=json_decode(base64_decode('${Buffer.from(JSON.stringify(enrollment)).toString('base64')}',true),true);$p['signature']=hash_hmac('sha256',MRN_MainWP_Content::json($p),MRN_MainWP_Code_Identity::key('content-policy'));update_option('mrn_mainwp_content_policy',$p,false);if(count(MRN_MainWP_Content::policy()['profiles']??array())!==${acf ? 0 : 2})throw new RuntimeException('Closed fixture policy refused');`);
+  if (acf) {
+    const p = profiles[0];
+    const management = { enabled: true, profiles: [{ site_id: site.site_id, site_url: origin, target: p.target, runtime_context_sha256: p.descriptor.runtime_context_sha256, core_fields: [], acf_fields: [p.acf_path[0]] }] };
+    cli(`$p=json_decode(base64_decode('${Buffer.from(JSON.stringify(management)).toString('base64')}',true),true);$p['signature']=hash_hmac('sha256',MRN_MainWP_Content_Management::json($p),MRN_MainWP_Code_Identity::key('content-management-policy'));update_option('mrn_mainwp_content_management_policy',$p,false);`);
+  }
   const qaPolicy = contentQaPolicySchema.parse({ version: 1, repository: 'mrnwebdesigns/mrn-code-qa-runner', workflowCommit: compatible.runner.commit,
     actor: 'native-fixture[bot]', keyId, publicKeyBase64, engineCommit: lock.engine_commit,
-    profiles: profiles.map(p => ({ siteUrl: origin, profile: p.descriptor, targets: [{ target: p.target, selector: p.selector }] })) });
+    profiles: profiles.map(p => ({ siteUrl: origin, profile: p.descriptor, targets: [{ target: p.target, selector: p.selector, ...(acf ? { acfPath: p.acf_path, providerSource: p.provider_source } : {}) }] })) });
   const qa = new ProtectedContentQa(null, qaPolicy), stats = { qa: 0, backups: 0, claims: 0, evidence: [] }, runs = new Map();
   const owner = { schema: 1, enabled: true, repository: 'mrnwebdesigns/mrn-code-qa-runner', repository_id: 1416143362,
     actors: ['native-fixture[bot]'], profiles };
+  const privateProfiles = [{ path: profileFile, sha256: digest(profileBytes) }];
   qa.dispatch = async (request, authorize) => {
     await authorize(); qa.qualifyRequest(request);
+    if (acf) {
+      assert.equal(request.kind, 'content-management');
+      const measured = captureSource();
+      assert.equal(digest(measured.read), digest(request.read), 'ACF_SOURCE_BASELINE_MISMATCH');
+      parityMeasurement = measureParity();
+      const bytes = Buffer.from(delegationCanonical(editorialSeedProfile(measured.profile)));
+      assert.ok(bytes.length <= 64 * 1048576);
+      const path = `profiles/native-editorial-${request.request_id}.json`, file = join(root, path);
+      writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 });
+      privateProfiles.push({ path: file, sha256: digest(bytes) });
+      const fresh = editorialManagementProfile({ site, capture: measured, providerSource, lock, profilePath: path, profileBytes: bytes, parity: parityMeasurement.sha256 });
+      assert.equal(digest(fresh.descriptor), digest(profiles[0].descriptor));
+      Object.assign(profiles[0], fresh);
+    }
     const output = join(privateDirectory, `editorial-qa-${request.request_id}`);
     const env = Object.fromEntries(['PATH', 'HOME', 'LANG', 'TMPDIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
     await new Promise((done, reject) => {
@@ -115,19 +140,20 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     });
     await authorize();
     const report = readFileSync(join(output, 'qa.md')), evidence = JSON.parse(readFileSync(join(output, 'qualification.json')));
-    const p = profiles.find(x => digest(x.target) === digest(request.target));
+    const view = acf ? request.review : request;
+    const p = profiles.find(x => digest(x.target) === digest(view.target));
     contracts.contentClaims(request, evidence, report, lock.engine_commit, p);
     const retainedRoot = resolve(process.env.MRN_GATEWAY_NATIVE_QA_EVIDENCE);
     assert.ok(!retainedRoot.startsWith(resolve(privateDirectory) + '/'));
     mkdirSync(retainedRoot, { recursive: true, mode: 0o700 });
     assert.equal(lstatSync(retainedRoot).mode & 0o077, 0);
-    const label = `${request.target.field}-${request.rollback_operation_id ? 'inverse' : 'forward'}`;
+    const label = `${acf ? 'acf-text' : view.target.field}-${view.rollback_operation_id ? 'inverse' : 'forward'}`;
     const retained = join(retainedRoot, label); mkdirSync(retained, { mode: 0o700 });
     const evidenceBytes = readFileSync(join(output, 'qualification.json'));
     assert.ok(report.length <= 1048576 && evidenceBytes.length <= 16384);
     writeFileSync(join(retained, 'qa.md'), report, { flag: 'wx', mode: 0o600 });
     writeFileSync(join(retained, 'qualification.json'), evidenceBytes, { flag: 'wx', mode: 0o600 });
-    stats.evidence.push({ field: request.target.field, inverse: Boolean(request.rollback_operation_id), reportSha256: digest(report), lifecycleSha256: evidence.native_lifecycle.sha256 });
+    stats.evidence.push({ field: acf ? 'acf-text' : view.target.field, inverse: Boolean(view.rollback_operation_id), reportSha256: digest(report), lifecycleSha256: evidence.native_lifecycle.sha256 });
     stats.qa++;
     const runId = hostedRunId;
     runs.set(request.request_id, { runId, output, report, evidence, evidenceSha: digest(evidenceBytes), p });
@@ -146,8 +172,8 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     const key = createPrivateKey({ key: readFileSync(keyFile), type: 'pkcs8', format: 'der' });
     assert.equal(createPublicKey(key).export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64'), publicKeyBase64);
     const bytes = Buffer.from(delegationCanonical(claims));
-    const envelope = { key_id: keyId, payload_base64: bytes.toString('base64'), signature_base64: sign(null, Buffer.concat([Buffer.from('mrn-content-qa-v1:'), bytes]), key).toString('base64') };
-    return { status: 'qualified', ...qa.verifyReceipt(envelope, request, ticket.runId) };
+    const envelope = { key_id: keyId, payload_base64: bytes.toString('base64'), signature_base64: sign(null, Buffer.concat([Buffer.from(acf ? 'mrn-content-management-qa-v1:' : 'mrn-content-qa-v1:'), bytes]), key).toString('base64') };
+    return { status: 'qualified', ...qa.verifyReceipt(envelope, request, ticket.runId, digest(run.report)), ...(acf ? { reportSha256: digest(run.report) } : {}) };
   };
   const backups = new Map();
   const wrapClient = client => {
@@ -157,13 +183,14 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
       const result = await original(request, schema, settings);
       if (request.name === toolNames.backup) { const x = payload(result); assert.equal(x.provider, 'mainwp-native'); assert.equal(x.site_id, site.site_id); assert.ok(!backups.has(x.nonce)); assert.match(client.contentOperation?.id ?? '', /^[a-f0-9-]{36}$/); backups.set(x.nonce, { subject: client.actor.subject, operation: client.contentOperation.id, digest: client.contentOperation.digest }); stats.backups++; }
       if (request.name === toolNames.backupStatus) { const x = payload(result); assert.equal(backups.get(x.nonce)?.subject, client.actor.subject); }
-      if (request.name === toolNames.contentExecute) {
+      if (request.name === (acf ? toolNames.editExecute : toolNames.contentExecute)) {
         const x = payload(result); assert.equal(x.state, 'completed');
         const id = request.arguments.operation_id; assert.match(id, /^[a-f0-9-]{36}$/);
         const selected = [...backups.entries()].filter(([, b]) => b.operation === id);
         assert.equal(selected.length, 1);
         const [nonce, binding] = selected[0]; assert.match(nonce, /^[a-f0-9]{12}$/);
-        const audit = JSON.parse(cli(`$m=new ReflectionMethod('MRN_MainWP_Content','record');$p=$m->invoke(null,'${id}');if(is_wp_error($p))throw new RuntimeException('Retained plan unavailable');$claim=get_option('mrn_write_recovery_used_'.hash('sha256','${site.site_id}:${nonce}'));if(!is_array($claim)||($claim['operation_id']??null)!=='${id}')throw new RuntimeException('Native claim missing');echo wp_json_encode(array('actor'=>$p['actor']['oauth_subject']??null,'google_sub'=>$p['actor']['sub']??null,'digest'=>$p['review']['digest'],'recovery'=>$claim['recovery'],'state'=>get_option('mrn_content_audit_${id}')['state']??null));`));
+        const recordRead = acf ? `$p=MRN_MainWP_Content_Management::qualification_record('${id}');` : `$m=new ReflectionMethod('MRN_MainWP_Content','record');$p=$m->invoke(null,'${id}');`;
+        const audit = JSON.parse(cli(`${recordRead}if(is_wp_error($p))throw new RuntimeException('Retained plan unavailable');$claim=get_option('mrn_write_recovery_used_'.hash('sha256','${site.site_id}:${nonce}'));if(!is_array($claim)||($claim['operation_id']??null)!=='${id}')throw new RuntimeException('Native claim missing');echo wp_json_encode(array('actor'=>$p['actor']['oauth_subject']??null,'google_sub'=>$p['actor']['sub']??null,'digest'=>$p['review']['digest'],'recovery'=>$claim['recovery'],'state'=>get_option('${acf ? 'mrn_content_edit_state_' : 'mrn_content_audit_'}${id}')['state']??null));`));
         assert.equal(audit.actor, client.actor.subject); assert.equal(audit.google_sub, client.actor.googleSubject); assert.equal(audit.digest, binding.digest); assert.equal(audit.state, 'completed');
         assert.equal(audit.recovery.provider, 'mainwp-native');
         for (const name of ['evidence_sha256', 'object_reference', 'restore_reference']) assert.match(audit.recovery[name], /^[a-f0-9]{64}$/);
@@ -183,7 +210,8 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
       }); req.on('error', reject); req.setTimeout(20000, () => req.destroy(new Error('EDITORIAL_READ_TIMEOUT')));
     }); await authorize(); return result;
   };
-  return { site, profiles, stats, wrapClient, publicProbe, runtimeProvider, runtimeRunner: compatible.runner,
+  return { site, profiles, acf, stats, wrapClient, publicProbe, runtimeProvider, runtimeRunner: compatible.runner,
+    rawState: () => JSON.parse(privateExec(childCli, ['eval', `if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||wp_get_environment_type()!=='local'||untrailingslashit(home_url())!=='${origin}')throw new RuntimeException('Owned Child only');global $wpdb;$p=$wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->posts} WHERE ID=%d",${capture.post_id}),ARRAY_A);$m=$wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->postmeta} WHERE post_id=%d ORDER BY meta_id",${capture.post_id}),ARRAY_A);echo wp_json_encode(array('posts'=>$p,'metadata'=>$m));`], { encoding: 'utf8', maxBuffer: 1048576, stdio: ['ignore', 'pipe', 'pipe'] })),
     auditRequests: requests => {
       assert.ok(requests.length > 0 && requests.length <= 1000);
       const input = requests.map(x => ({ requestId: x.requestId, ability: x.ability, subject: x.subject }));
@@ -194,7 +222,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     fingerprint: () => privateExec(childCli, ['eval', `if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||wp_get_environment_type()!=='local'||untrailingslashit(home_url())!=='${origin}')throw new RuntimeException('Owned Child only');global $wpdb;$p=$wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->posts} WHERE ID=%d",${capture.post_id}),ARRAY_A);$m=$wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->postmeta} WHERE post_id=%d ORDER BY meta_id",${capture.post_id}),ARRAY_A);echo hash('sha256',wp_json_encode(array($p,$m)));`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(),
     registry: { version: 1, websites: [{ id: 'native-editorial-fixture', name: 'Owned editorial fixture', environments: [{ name: 'development', url: origin, management: 'mainwp', backup: 'updraft', sources: ['mainwp'], coordination: { exclusiveWriter: 'mrn-operations', evidenceRef: 'owned-disposable-network', validUntil: new Date(Date.now() + 3600000).toISOString() } }] }] },
     configure(service) { service.contentWorkflow = new ContentWorkflow(service, { qa }); },
-    async close() { assert.equal(digest(readFileSync(profileFile)), digest(profileBytes)); unlinkSync(profileFile); } };
+    async close() { for (const file of privateProfiles) { assert.equal(digest(readFileSync(file.path)), file.sha256); unlinkSync(file.path); } } };
 }
 
 
@@ -270,6 +298,7 @@ export async function checkNativeEditorial({ fixture, token, call, toolResult, p
   report.qaEvidence = fixture.stats.evidence;
   const previewOnly = process.env.MRN_EDITORIAL_PREVIEW_ONLY === '1';
   assert.ok(['0', '1'].includes(process.env.MRN_EDITORIAL_PREVIEW_ONLY ?? '0'));
+  if (fixture.acf) return checkNativeAcfEditorial({ fixture, bob, invoke, call, settle, pass, store, report, network, previewOnly });
   for (const p of fixture.profiles) {
     const protectedBefore = fixture.fingerprint();
     const input = { website: origin, environment: 'development', target: p.target };
@@ -306,4 +335,65 @@ export async function checkNativeEditorial({ fixture, token, call, toolResult, p
   assert.equal(audit.length, 4); assert.ok(audit.every(x => x.subject === 'google-oauth2|111111' && JSON.parse(x.identity).googleSubject === '111111'));
   Object.assign(report, { scope: 'owned-native-editorial', contentWriteVerified: true, contentRollbackVerified: true, actualQaRuns: 4, nativeRecoveryVerified: true,
     protectedQaVerified: false, liveGoogleVerified: false, syntheticInputs: ['OAuth/Directory identities', 'ephemeral fixture signer only'], productionCredentials: false });
+}
+
+// Same existing management adapter; exact licensed scalar leaf, no core alias.
+export function editorialManagementProfile({ site, capture, providerSource, lock, profilePath, profileBytes, parity }) {
+  assert.equal(site.site_url, origin); assert.equal(capture.read.snapshot.runtime.acf, '6.8.7');
+  const names = ['child/content-acf.php','child/content-fields.php','child/content-records.php','includes/class-mrn-mainwp-content-management.php','includes/class-mrn-mainwp-content-source.php','release-source.json'];
+  const source = Object.fromEntries(names.map(name => { assert.match(providerSource[name] ?? '', /^[a-f0-9]{64}$/); return [name, providerSource[name]]; }));
+  const context = { adapter: 'content-management-v1', runtime: capture.read.snapshot.runtime, acf_definitions: capture.read.snapshot.acf_definitions, source };
+  const path = ['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy'];
+  assert.equal(typeof acfScalar(capture.read.snapshot,path),'string');
+  const sha256 = digest(context);
+  return { site_id: site.site_id, site_url: origin, target: { kind: 'wordpress-content', post_type: 'page', post_id: capture.post_id },
+    descriptor: { sha256, runtime_context_sha256: sha256, runtime_url: 'https://mrn-qa.internal:9443' },
+    stable_selector: { post_type: 'page', post_path: 'native-child-fixture' }, affected_paths: ['/native-child-fixture/'],
+    runtime_profile: profilePath, runtime_profile_sha256: digest(profileBytes), qa_path: capture.qa_path, selector: '.mrn-native-acf-copy',
+    wordpress_version: lock.wordpress_version, php_minor: lock.php_minor, parity_sha256: parity, render_options: options,
+    adapter: 'content-management-v1', acf_path: path, provider_source: source };
+}
+
+async function checkNativeAcfEditorial({ fixture, bob, invoke, call, settle, pass, store, report, network, previewOnly }) {
+  assert.equal(fixture.profiles.length,1);
+  const p=fixture.profiles[0], input={ website:origin, environment:'development', target:p.target };
+  const fingerprint=fixture.fingerprint(), before=await invoke('inspect_content_record',input);
+  const rawBefore=fixture.rawState();
+  assert.equal(before.snapshot.runtime.acf,'6.8.7');
+  const original=acfScalar(before.snapshot,p.acf_path);
+  assert.equal(original,'Original native ACF copy é雪');
+  assert.equal(before.snapshot.acf_values.field_mrn_native_rows[1].acf_fc_layout_disabled,true);
+  assert.equal(before.snapshot.acf_values.field_mrn_native_rows[1].acf_fc_layout_custom_label,'Hidden native row');
+  const prepare=await invoke('prepare_content_edit',{ ...input, expectedSnapshotSha256:before.snapshot_sha256,
+    acfPatch:{path:p.acf_path,value:'Reviewed native ACF copy é雪'},reason:'Owned licensed Flexible Content text edit',requestKey:'native-editorial-acf-text' });
+  const prepared=await settle(prepare.id);assert.equal(prepared.status,'prepared',JSON.stringify(prepared.error));
+  const denied=await call(bob,'tools/call',{name:'approve_operation',arguments:{operationId:prepared.id,planDigest:prepared.planDigest}});
+  assert.equal(denied.body.result.isError,true);
+  if(previewOnly){
+    assert.deepEqual((await invoke('inspect_content_record',input)).snapshot,before.snapshot);
+    assert.equal(fixture.fingerprint(),fingerprint,'ACF_PREVIEW_MUTATED_POST_OR_META');
+  }else{
+    const execute=async op=>{await invoke('approve_operation',{operationId:op.id,planDigest:op.planDigest});await invoke('execute_operation',{operationId:op.id});
+      const result=await settle(op.id);assert.equal(result.status,'verified',JSON.stringify(result.error));
+      assert.equal(result.result.contentSnapshotVerified,true);assert.equal(result.result.publicHtmlContentVerified,true);return result;};
+    await execute(prepared);const changed=await invoke('inspect_content_record',input);
+    assert.equal(acfScalar(changed.snapshot,p.acf_path),'Reviewed native ACF copy é雪');
+    const expected=structuredClone(before.snapshot.acf_values);expected.field_mrn_native_rows[0].field_mrn_native_group.field_mrn_native_copy='Reviewed native ACF copy é雪';
+    assert.deepEqual(changed.snapshot.acf_values,expected);assert.deepEqual(changed.snapshot.core,before.snapshot.core);assert.deepEqual(changed.snapshot.acf_definitions,before.snapshot.acf_definitions);
+    const expectedRaw=structuredClone(rawBefore), leaves=expectedRaw.metadata.filter(x=>x.meta_key==='native_rows_0_native_group_copy');
+    assert.equal(leaves.length,1);assert.equal(leaves[0].meta_value,original);leaves[0].meta_value='Reviewed native ACF copy é雪';
+    assert.deepEqual(fixture.rawState(),expectedRaw,'ACF_UNAPPROVED_RAW_POST_META_DELTA');
+    const inverse=await invoke('prepare_rollback',{operationId:prepared.id,requestKey:'native-editorial-acf-text-inverse'});
+    const ready=await settle(inverse.id);assert.equal(ready.status,'prepared',JSON.stringify(ready.error));await execute(ready);
+    assert.deepEqual((await invoke('inspect_content_record',input)).snapshot,before.snapshot);assert.equal(fixture.fingerprint(),fingerprint,'ACF_INVERSE_RAW_POST_META_MISMATCH');
+  }
+  const requests=network().filter(x=>x.requestId&&x.status===200&&/^mrn-mainwp\/(?:read|preview|approve|execute|prepare|get)-content-/.test(x.ability??''));
+  report.independentProviderAuditRequests=fixture.auditRequests(requests);
+  assert.equal(fixture.stats.qa,previewOnly?1:2);assert.equal(fixture.stats.backups,previewOnly?0:2);assert.equal(fixture.stats.claims,previewOnly?0:2);
+  const audit=store.db.prepare('SELECT subject,identity FROM audit WHERE event=? AND outcome=?').all('content:prepare','prepared');
+  assert.equal(audit.length,previewOnly?1:2);assert.ok(audit.every(x=>x.subject==='google-oauth2|111111'&&JSON.parse(x.identity).googleSubject==='111111'));
+  Object.assign(report,{scope:previewOnly?'owned-native-acf-preview':'owned-native-acf-edit',actualQaRuns:fixture.stats.qa,contentWriteVerified:!previewOnly,
+    contentRollbackVerified:!previewOnly,nativeRecoveryVerified:!previewOnly,protectedQaVerified:false,liveGoogleVerified:false,
+    syntheticInputs:['OAuth/Directory identities','ephemeral fixture signer only'],productionCredentials:false,acfVersion:'6.8.7',completeAcfStateVerified:true});
+  pass(previewOnly?'Actual MCP licensed Flexible Content preview with real isolated QA; exact post/meta unchanged':'Actual MCP licensed Flexible Content text forward/inverse with native operation-bound DB recovery and complete raw restoration');
 }

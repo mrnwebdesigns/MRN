@@ -16,6 +16,14 @@ on:
         description: Execute disposable editorial changes only after the existing independent environment review
         type: boolean
         default: false
+      editorial_acf:
+        description: Use the approved licensed Flexible Content fixture instead of core title/body
+        type: boolean
+        default: false
+      acf_pro_asset_id:
+        description: Numeric asset ID in the existing private provider repository; never a URL or key
+        type: string
+        default: ''
       phase3_fixture_preflight:
         description: Verify private fixture retrieval on the Phase 3 branch without running WordPress
         type: boolean
@@ -831,13 +839,33 @@ jobs:
           php .runtime/runner/tooling/vendor/bin/phpcs --config-set installed_paths "$PWD/.runtime/runner/tooling/vendor/wp-coding-standards/wpcs,$PWD/.runtime/runner/tooling/vendor/phpcompatibility/php-compatibility,$PWD/.runtime/runner/tooling/vendor/phpcompatibility/phpcompatibility-paragonie,$PWD/.runtime/runner/tooling/vendor/phpcompatibility/phpcompatibility-wp,$PWD/.runtime/runner/tooling/vendor/phpcsstandards/phpcsextra,$PWD/.runtime/runner/tooling/vendor/phpcsstandards/phpcsutils"
           ln -s "$PWD/.runtime/runner/tooling/vendor" .runtime/runner/vendor/qa-tools/vendor
           npm ci --ignore-scripts --prefix .runtime/runner/vendor/qa-engine
+      - name: Retrieve only the approved job-private ACF fixture
+        id: acf-fixture
+        if: inputs.editorial_acf
+        env:
+          GH_TOKEN: ${{ steps.source-token.outputs.token }}
+          GH_DEBUG: ''
+          MRN_DISPOSABLE_EDITORIAL_ACF: '1'
+          MRN_ACF_PRO_ASSET_ID: ${{ inputs.acf_pro_asset_id }}
+        run: python3 tools/operations/test/runtime/stage-acf-private-fixture.py
       - name: Exercise MCP previews or independently approved disposable edits
         env:
           EDITORIAL_EXECUTE: ${{ inputs.editorial_execute }}
+          EDITORIAL_ACF: ${{ inputs.editorial_acf }}
+          MRN_DISPOSABLE_ACF_PRO_ARCHIVE: ${{ steps.acf-fixture.outputs.archive }}
         run: |
           set -euo pipefail
           umask 077
           [[ "$EDITORIAL_EXECUTE" == true || "$EDITORIAL_EXECUTE" == false ]]
+          [[ "$EDITORIAL_ACF" == true || "$EDITORIAL_ACF" == false ]]
+          if [[ "$EDITORIAL_ACF" == true ]]; then
+            [[ -n "$MRN_DISPOSABLE_ACF_PRO_ARCHIVE" ]]
+            export MRN_DISPOSABLE_EDITORIAL_ACF=1 MRN_DISPOSABLE_ACF_REQUIRE_PRO=1
+            export MRN_DISPOSABLE_ACF_PRO_VERSION=6.8.7
+            export MRN_DISPOSABLE_ACF_PRO_SHA256=5eeb3d73df64c12e2929782906e5c33aaf584899619ee93227319be070d9e315
+          else
+            [[ -z "$MRN_DISPOSABLE_ACF_PRO_ARCHIVE" ]]
+          fi
           cat > "$RUNNER_TEMP/editorial-hook" <<'SH'
           #!/usr/bin/env bash
           set -euo pipefail
@@ -866,4 +894,24 @@ jobs:
           retention-days: 7
       - name: Remove owned private renderer profile
         if: always()
-        run: rm -f .runtime/runner/profiles/native-editorial-owned.json
+        run: |
+          python3 - <<'PY_CLEAN'
+          import hashlib, pathlib
+          root = pathlib.Path('.runtime/runner/profiles')
+          for p in root.glob('native-editorial-*.json'):
+              assert p.is_file() and not p.is_symlink() and p.stat().st_nlink == 1
+              p.unlink()
+          PY_CLEAN
+      - name: Remove this job's private licensed archive
+        if: always() && steps.acf-fixture.outputs.private_dir != ''
+        env:
+          MRN_PRIVATE_FIXTURE_DIR: ${{ steps.acf-fixture.outputs.private_dir }}
+        run: |
+          python3 - <<'PY_CLEAN'
+          import os, pathlib, re, shutil
+          p = pathlib.Path(os.environ['MRN_PRIVATE_FIXTURE_DIR'])
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          assert p.parent == root and re.fullmatch(r'mrn-private-fixtures\.[A-Za-z0-9_]{8}', p.name)
+          assert p.is_dir() and not p.is_symlink()
+          shutil.rmtree(p)
+          PY_CLEAN

@@ -1,0 +1,62 @@
+"""Synthetic custody vectors only; no licensed archive or real GitHub access."""
+import hashlib
+import importlib.util
+import io
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+spec = importlib.util.spec_from_file_location('delivery', Path(__file__).with_name('stage-acf-private-fixture.py'))
+delivery = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(delivery)
+
+
+class Delivery(unittest.TestCase):
+    def test_absent_or_invalid_authority_is_refused_before_gh(self):
+        env = dict(GITHUB_ACTIONS='true', GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REPOSITORY='mrnwebdesigns/MRN',
+                   GITHUB_REF='refs/heads/codex/enhanced-mcp-workflows', MRN_DISPOSABLE_EDITORIAL_ACF='1',
+                   GH_TOKEN='synthetic-noncredential', MRN_ACF_PRO_ASSET_ID='123')
+        for change in (dict(GITHUB_ACTIONS='false'), dict(GITHUB_EVENT_NAME='push'), dict(GITHUB_REPOSITORY='another/repo'),
+                       dict(GITHUB_REF='refs/heads/main'), dict(MRN_DISPOSABLE_EDITORIAL_ACF='0'), dict(GH_TOKEN=''),
+                       dict(MRN_ACF_PRO_ASSET_ID='https://untrusted.invalid/asset')):
+            with self.subTest(change=list(change)), patch.dict(os.environ, dict(env, **change), clear=True), patch.object(delivery.subprocess, 'check_output') as gh:
+                with self.assertRaises(ValueError):
+                    delivery.main()
+                gh.assert_not_called()
+
+    def test_fixed_content_integrity_permissions_links_and_version_remain_mandatory(self):
+        def archive(version):
+            result = io.BytesIO()
+            with zipfile.ZipFile(result, 'w') as z:
+                z.writestr('advanced-custom-fields-pro/acf.php', '<?php\n/*\nPlugin Name: Advanced Custom Fields PRO\nVersion: ' + version + '\n*/')
+            return result.getvalue()
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw).resolve() / 'synthetic.zip'
+            blob = archive('6.8.7')
+            path.write_bytes(blob)
+            path.chmod(0o600)
+            with patch.object(delivery, 'SIZE', len(blob)), patch.object(delivery, 'EXPECTED', hashlib.sha256(blob).hexdigest()):
+                delivery.validate(path)
+                path.chmod(0o644)
+                with self.assertRaises(ValueError): delivery.validate(path)
+                path.chmod(0o600)
+                alias = path.with_name('hardlink.zip')
+                os.link(path, alias)
+                with self.assertRaises(ValueError): delivery.validate(path)
+                alias.unlink()
+                alias.symlink_to(path)
+                with self.assertRaises(ValueError): delivery.validate(alias)
+                alias.unlink()
+                path.write_bytes(blob[:-1] + b'x')
+                with self.assertRaises(ValueError): delivery.validate(path)
+            blob = archive('6.8.6')
+            path.write_bytes(blob)
+            with patch.object(delivery, 'SIZE', len(blob)), patch.object(delivery, 'EXPECTED', hashlib.sha256(blob).hexdigest()):
+                with self.assertRaises(ValueError): delivery.validate(path)
+
+
+if __name__ == '__main__':
+    unittest.main()

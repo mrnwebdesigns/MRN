@@ -1,8 +1,9 @@
 // Offline composition boundaries only; this is never native acceptance evidence.
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { checkNativeEditorial, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure, editorialParityFailure } from './runtime/native-editorial.mjs';
+import { checkNativeEditorial, editorialManagementProfile, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure, editorialParityFailure } from './runtime/native-editorial.mjs';
 import { nativeProfileCapturePhp, nativeProfileStatPhp } from './runtime/native-content.mjs';
 import { nativeEditorialParityProjectionPhp, editorialRuntimeDifference } from './runtime/native-editorial.mjs';
 import { digest } from '../src/contracts.mjs';
@@ -111,3 +112,36 @@ test('runtime difference diagnostics accept only bounded extension names and pre
   assert.deepEqual(editorialRuntimeDifference(before,after),{sourceOnlyExtensions:['fixture-handler'],isolatedOnlyExtensions:[],sourceLanguagePresent:true,isolatedLanguagePresent:false});
   for(const value of [{...after,extra:'private'}, {...after,languagePresent:'private'}, {...after,extensions:['secret=value']}, null]) assert.equal(editorialRuntimeDifference(before,value),null);
 });
+
+
+test('licensed management profile binds the exact six provider sources, version, record, definitions and scalar path', () => {
+  const source=Object.fromEntries(['child/content-acf.php','child/content-fields.php','child/content-records.php','includes/class-mrn-mainwp-content-management.php','includes/class-mrn-mainwp-content-source.php','release-source.json'].map(n=>[n,'a'.repeat(64)]));
+  const input={site:{site_id:731,site_url:'https://child.fixture.example.invalid'},capture:{post_id:7,qa_path:'wp-content/themes/mrn-qa-fixture/index.php',read:{snapshot:{runtime:{acf:'6.8.7'},acf_definitions:[{key:'field_mrn_native_rows',type:'flexible_content',layouts:[{name:'mrn_native_row',sub_fields:[{key:'field_mrn_native_group',type:'group',sub_fields:[{key:'field_mrn_native_copy',type:'textarea'}]}]}]}],acf_values:{field_mrn_native_rows:[{acf_fc_layout:'mrn_native_row',field_mrn_native_group:{field_mrn_native_copy:'Original'}}]}}}},providerSource:source,
+    lock:{wordpress_version:'7.1.3',php_minor:'8.2'},profilePath:'profiles/owned.json',profileBytes:Buffer.from('owned'),parity:'b'.repeat(64)};
+  const p=editorialManagementProfile(input);assert.equal(p.target.kind,'wordpress-content');assert.equal(p.target.post_id,7);assert.equal(p.adapter,'content-management-v1');assert.equal(Object.keys(p.provider_source).length,6);
+  assert.equal(p.runtime_profile_sha256,digest(input.profileBytes));assert.deepEqual(p.acf_path,['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy']);
+  assert.equal(p.descriptor.sha256,digest({adapter:'content-management-v1',runtime:input.capture.read.snapshot.runtime,acf_definitions:input.capture.read.snapshot.acf_definitions,source}));
+  for(const name of Object.keys(source)){const changed=structuredClone(input);delete changed.providerSource[name];assert.throws(()=>editorialManagementProfile(changed));}
+  for(const version of [null,'6.8.6','free']){const changed=structuredClone(input);changed.capture.read.snapshot.runtime.acf=version;assert.throws(()=>editorialManagementProfile(changed));}
+  const other=structuredClone(input);other.site.site_url='https://deployment-test.mrndev.io';assert.throws(()=>editorialManagementProfile(other));
+});
+
+test('private licensed delivery preflights reject foreign authorization and insecure custody using synthetic archives only', () => {
+  execFileSync('python3', [fileURLToPath(new URL('./runtime/test-stage-acf-private-fixture.py', import.meta.url))],
+    { timeout: 30000, maxBuffer: 65536, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+});
+
+test('licensed ACF preview composition refuses source drift and never approves or mutates', async () => preview(async () => {
+  for (const mutate of [false,true]) {
+    const f=fixture({mutate}), prior=f.input.call;
+    const snapshot={runtime:{acf:'6.8.7'},acf_definitions:[{key:'field_mrn_native_rows',type:'flexible_content',layouts:[{name:'mrn_native_row',sub_fields:[{key:'field_mrn_native_group',type:'group',sub_fields:[{key:'field_mrn_native_copy',type:'textarea'}]}]}]}],
+      acf_values:{field_mrn_native_rows:[{acf_fc_layout:'mrn_native_row',field_mrn_native_group:{field_mrn_native_copy:'Original native ACF copy é雪'}},{acf_fc_layout:'mrn_native_row',acf_fc_layout_disabled:true,acf_fc_layout_custom_label:'Hidden native row'}]}};
+    Object.assign(f.input.fixture,{acf:true,profiles:[{target:{kind:'wordpress-content',post_type:'page',post_id:7},acf_path:['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy']}],rawState:()=>({fixtureOnly:true})});
+    f.input.fixture.stats.qa=1;
+    f.input.store={db:{prepare:()=>({all:()=>[{subject:'google-oauth2|111111',identity:JSON.stringify({googleSubject:'111111'})}]})}};
+    f.input.call=async(person,method,params)=>params.name==='inspect_content_record'?{snapshot,snapshot_sha256:'a'.repeat(64)}:prior(person,method,params);
+    if(mutate)await assert.rejects(checkNativeEditorial(f.input),/ACF_PREVIEW_MUTATED_POST_OR_META/);
+    else {await checkNativeEditorial(f.input);assert.equal(f.input.report.actualQaRuns,1);assert.equal(f.input.report.contentWriteVerified,false);}
+    assert.ok(f.calls.every(x=>x.name!=='execute_operation'&&(x.name!=='approve_operation'||x.person==='222222')));
+  }
+}));
