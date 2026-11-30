@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { checkNativeEditorial, editorialManagementProfile, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure, editorialParityFailure } from './runtime/native-editorial.mjs';
 import { nativeProfileCapturePhp, nativeProfileStatPhp } from './runtime/native-content.mjs';
-import { nativeEditorialParityProjectionPhp, editorialRuntimeDifference } from './runtime/native-editorial.mjs';
+import { nativeEditorialParityProjectionPhp, editorialRuntimeDifference, editorialMetadataDifference } from './runtime/native-editorial.mjs';
 import { digest } from '../src/contracts.mjs';
 import { delegationCanonical } from '../src/delegation.mjs';
 function fixture({ mutate = false } = {}) {
@@ -98,12 +98,12 @@ test('parity diagnostic reports only changed sections of complete hashed invento
 });
 
 test('actual PHP parity projection preserves canonical hashes without returning values', () => {
-  const manifest={schema:1,php_extensions:[{name:'Core',version:'8.2.0'}],render_options:[{key:'WPLANG',present:true,value:{z:'private-value',a:[]}}],target_meta:[{key:'owned',values:[{b:'second',a:'first'}]}]};
+  const manifest={schema:1,php_extensions:[{name:'Core',version:'8.2.0'}],render_options:[{key:'WPLANG',present:true,value:{z:'private-value',a:[]}}],target_meta:[{key:'owned',values:[{type:'object',sha256:'a'.repeat(64)}]}]};
   const input=Buffer.from(JSON.stringify({success:true,sha256:'c'.repeat(64),manifest})).toString('base64');
   const php=`function wp_json_encode($x,$flags=0){return json_encode($x,$flags);}$v=json_decode(base64_decode('${input}'),true);`+nativeEditorialParityProjectionPhp;
   const actual=JSON.parse(execFileSync('php',['-r',php],{encoding:'utf8'}));
   const expected=Object.fromEntries([...Object.entries(manifest),...manifest.render_options.map(v=>['render_options:'+v.key,v])].map(([key,value])=>[key,digest(delegationCanonical(value))]));
-  assert.deepEqual(actual,{success:true,sha256:'c'.repeat(64),sections:expected,runtime:{extensions:['Core'],languagePresent:true}});
+  assert.deepEqual(actual,{success:true,sha256:'c'.repeat(64),sections:expected,metadata:Object.fromEntries(manifest.target_meta.map(x=>[digest(delegationCanonical(x.key)),{sha256:digest(delegationCanonical(x)),types:x.values.map(v=>v.type)}])),runtime:{extensions:['Core'],languagePresent:true}});
   assert.ok(!JSON.stringify(actual).includes('private-value'));
 });
 
@@ -163,3 +163,12 @@ test('licensed ACF preview composition refuses source drift and never approves o
     assert.ok(f.calls.every(x=>x.name!=='execute_operation'&&(x.name!=='approve_operation'||x.person==='222222')));
   }
 }));
+
+
+test('metadata parity diagnostics reveal only changed key identities, presence and descriptor types',()=>{
+ const key=digest(delegationCanonical('_wp_page_template')),safe=digest(delegationCanonical('native_rows'));
+ const expected={[safe]:{sha256:'a'.repeat(64),types:['array']}};const actual={...expected,[key]:{sha256:'b'.repeat(64),types:['string']}};
+ assert.deepEqual(editorialMetadataDifference(expected,actual),{changedCount:1,changed:[{key:'_wp_page_template',sourcePresent:false,isolatedPresent:true,sourceTypes:[],isolatedTypes:['string']}]});
+ for(const bad of [{...actual,extra:'private'},{[key]:{sha256:'private-value',types:['string']}},{[key]:{sha256:'a'.repeat(64),types:['private-value']}}])assert.equal(editorialMetadataDifference(expected,bad),null);
+ assert.ok(!JSON.stringify(editorialMetadataDifference(expected,actual,['credential=must-never-appear'])).includes('must-never-appear'));
+});
