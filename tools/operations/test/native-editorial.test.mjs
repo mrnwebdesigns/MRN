@@ -107,6 +107,24 @@ test('actual PHP parity projection preserves canonical hashes without returning 
   assert.ok(!JSON.stringify(actual).includes('private-value'));
 });
 
+test('parity failure projection retains the closed stage without dereferencing a missing manifest', () => {
+  for (const stage of ['metadata','encoding','credential=must-never-appear']) {
+    const input=Buffer.from(JSON.stringify({success:false,stage})).toString('base64');
+    const php=`function wp_json_encode($x,$flags=0){return json_encode($x,$flags);}$v=json_decode(base64_decode('${input}'),true);`+nativeEditorialParityProjectionPhp;
+    const actual=JSON.parse(execFileSync('php',['-r',php],{encoding:'utf8'}));
+    assert.deepEqual(actual,{success:false,stage:stage==='credential=must-never-appear'?'withheld':stage});
+  }
+});
+
+test('private parity transport diagnostics retain only fixed states, counts and provider codes', () => {
+  const row={status:'failed',reference_matches:true,truncated:false,output_bytes:0,provider_error:null};
+  assert.deepEqual(editorialFailure({stderr:JSON.stringify({editorialParityTransport:row})}).parityTransport,row);
+  for(const bad of [{...row,provider_error:'credential=must-never-appear'},{...row,output_bytes:1048577},{...row,extra:'private'}, {...row,status:'private'}]) {
+    const actual=editorialFailure({stderr:JSON.stringify({editorialParityTransport:bad})});
+    assert.equal(actual.parityTransport,undefined);assert.ok(!JSON.stringify(actual).includes('must-never-appear'));
+  }
+});
+
 test('runtime difference diagnostics accept only bounded extension names and presence booleans',()=>{
   const before={extensions:['Core','fixture-handler'],languagePresent:true},after={extensions:['Core'],languagePresent:false};
   assert.deepEqual(editorialRuntimeDifference(before,after),{sourceOnlyExtensions:['fixture-handler'],isolatedOnlyExtensions:[],sourceLanguagePresent:true,isolatedLanguagePresent:false});
