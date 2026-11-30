@@ -55,7 +55,7 @@ def validate(path):
         for entry in entries:
             parts = entry.filename.rstrip('/').split('/')
             need(parts[0] == 'advanced-custom-fields-pro' and not any(p in ('', '.', '..', '.git') for p in parts))
-            need(re.fullmatch(r'[A-Za-z0-9._/-]+', entry.filename.rstrip('/')))
+            need(re.fullmatch(r'[A-Za-z0-9._/@-]+', entry.filename.rstrip('/')))
             need(entry.filename.casefold() not in names and not entry.flag_bits & 1)
             need(stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFREG, stat.S_IFDIR) and entry.file_size <= 16 * 1048576)
             names.add(entry.filename.casefold())

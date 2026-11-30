@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 import subprocess
+import stat
 
 spec = importlib.util.spec_from_file_location('delivery', Path(__file__).with_name('stage-acf-private-fixture.py'))
 delivery = importlib.util.module_from_spec(spec)
@@ -16,6 +17,23 @@ spec.loader.exec_module(delivery)
 
 
 class Delivery(unittest.TestCase):
+    def test_ordinary_at_filename_does_not_admit_traversal_foreign_roots_aliases_or_links(self):
+        for name, mode in (('../outside.txt', 0), ('another-plugin/file.php', 0),
+                           ('advanced-custom-fields-pro/../outside.txt', 0), ('advanced-custom-fields-pro/a//b.txt', 0),
+                           ('advanced-custom-fields-pro/unsafe name.txt', 0), ('advanced-custom-fields-pro/.git/config', 0),
+                           ('advanced-custom-fields-pro/ACF.PHP', 0), ('advanced-custom-fields-pro/link', stat.S_IFLNK | 0o777)):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as raw:
+                path = Path(raw).resolve() / 'synthetic.zip'
+                with zipfile.ZipFile(path, 'w') as z:
+                    z.writestr('advanced-custom-fields-pro/acf.php', '<?php\n/*\nPlugin Name: Advanced Custom Fields PRO\nVersion: 6.8.7\n*/')
+                    entry = zipfile.ZipInfo(name)
+                    entry.external_attr = mode << 16
+                    z.writestr(entry, 'synthetic unsafe member')
+                path.chmod(0o600)
+                blob = path.read_bytes()
+                with patch.object(delivery, 'SIZE', len(blob)), patch.object(delivery, 'EXPECTED', hashlib.sha256(blob).hexdigest()):
+                    with self.assertRaises(ValueError): delivery.validate(path)
+
     def test_diagnostic_retains_closed_stage_and_status_without_private_payloads(self):
         delivery.mark('asset-metadata')
         error = subprocess.CalledProcessError(1, ['private-command'], output=b'private-response', stderr=b'HTTP 403; credential=must-never-appear')
@@ -39,6 +57,7 @@ class Delivery(unittest.TestCase):
         def archive(version):
             result = io.BytesIO()
             with zipfile.ZipFile(result, 'w') as z:
+                z.writestr('advanced-custom-fields-pro/assets/icon@2x.png', 'synthetic asset with ordinary @ filename')
                 z.writestr('advanced-custom-fields-pro/acf.php', '<?php\n/*\nPlugin Name: Advanced Custom Fields PRO\nVersion: ' + version + '\n*/')
             return result.getvalue()
         with tempfile.TemporaryDirectory() as raw:
