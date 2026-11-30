@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { checkNativeEditorial, editorialManagementProfile, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure, editorialParityFailure } from './runtime/native-editorial.mjs';
-import { nativeProfileCapturePhp, nativeProfileStatPhp } from './runtime/native-content.mjs';
+import { nativeProfileCapturePhp, nativeProfileStatPhp, nativeProfileMetadataPhp } from './runtime/native-content.mjs';
 import { nativeEditorialParityProjectionPhp, editorialRuntimeDifference, editorialMetadataDifference } from './runtime/native-editorial.mjs';
 import { digest } from '../src/contracts.mjs';
 import { delegationCanonical } from '../src/delegation.mjs';
@@ -171,4 +171,26 @@ test('metadata parity diagnostics reveal only changed key identities, presence a
  assert.deepEqual(editorialMetadataDifference(expected,actual),{changedCount:1,changed:[{key:'_wp_page_template',sourcePresent:false,isolatedPresent:true,sourceTypes:[],isolatedTypes:['string']}]});
  for(const bad of [{...actual,extra:'private'},{[key]:{sha256:'private-value',types:['string']}},{[key]:{sha256:'a'.repeat(64),types:['private-value']}}])assert.equal(editorialMetadataDifference(expected,bad),null);
  assert.ok(!JSON.stringify(editorialMetadataDifference(expected,actual,['credential=must-never-appear'])).includes('must-never-appear'));
+});
+
+
+test('captured raw metadata seeds once, preserving nested layouts, labels, Unicode and slash data',()=>{
+ // PHP native serialization with WordPress API dependency facades only. The
+ // separately signed disposable run uses unchanged real WordPress functions.
+ const api=String.raw`function is_serialized($x,$strict=true){return is_string($x)&&preg_match('/^(?:a|s|b|i|d|O|C|E|R|r):[0-9+.-]/',$x);}
+ function wp_slash($x){return is_array($x)?array_map('wp_slash',$x):(is_string($x)?addslashes($x):$x);}
+ function wp_unslash($x){return is_array($x)?array_map('wp_unslash',$x):(is_string($x)?stripslashes($x):$x);}
+ function maybe_serialize($x){return is_array($x)||is_object($x)||is_serialized($x,false)?serialize($x):$x;}`;
+ const program=api+`$prepare=${nativeProfileMetadataPhp};
+ $rows=array('mrn_native_row','mrn_native_row');$raw=serialize($rows);
+ $old=maybe_serialize(wp_unslash($raw));if(unserialize($old,array('allowed_classes'=>false))!==$raw)throw new RuntimeException('Old double serialization not reproduced');
+ $layout=array(1=>array('disabled'=>true,'custom_label'=>'Hidden row'));
+ $values=array($rows,$layout,array('nested'=>array('path'=>'C:\\owned','quote'=>'a"b','unicode'=>'é雪')));
+ foreach($values as$value){$raw=serialize($value);$prepared=$prepare($raw);if(!is_array($prepared)||maybe_serialize(wp_unslash($prepared))!==$raw)throw new RuntimeException('Exact metadata round trip failed');}
+ foreach(array('plain','C:\\owned','é雪')as$value)if(maybe_serialize(wp_unslash($prepare($value)))!==$value)throw new RuntimeException('Literal metadata changed');
+ $GLOBALS['awoke']=false;class NeverWakeFixture{function __wakeup(){$GLOBALS['awoke']=true;}}
+ $ref='same';$references=array(&$ref,&$ref);
+ foreach(array(serialize(new NeverWakeFixture()),serialize($references),'E:10:"Fake:Value";',serialize(true),serialize(1.25),'a:1:{}')as$raw){$rejected=false;try{$prepare($raw);}catch(RuntimeException$e){$rejected=true;}if(!$rejected)throw new RuntimeException('Unsafe/unrepresentable metadata accepted');}
+ if($GLOBALS['awoke'])throw new RuntimeException('Object wakeup executed');echo 'PASS';`;
+ assert.equal(execFileSync('php',['-r',program],{encoding:'utf8'}),'PASS');
 });
