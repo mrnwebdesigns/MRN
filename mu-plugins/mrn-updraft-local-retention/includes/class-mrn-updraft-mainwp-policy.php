@@ -252,10 +252,9 @@ final class MRN_Updraft_MainWP_Policy {
 
 	/** @return array|string The exact Updraft remote-destination list. */
 	private static function active_services() {
-		$services = mrn_updraft_backup_policy_get_option( 'updraft_service', array() );
-		if ( ! is_array( $services ) ) {
-			return 'invalid';
-		}
+		// UpdraftPlus stores one destination as a scalar and multiple destinations
+		// as an array. Normalize both representations before validating them.
+		$services = array_values( (array) mrn_updraft_backup_policy_get_option( 'updraft_service', array() ) );
 		$normalized = array();
 		foreach ( $services as $service ) {
 			if ( ! is_string( $service ) || '' === sanitize_key( $service ) ) {
