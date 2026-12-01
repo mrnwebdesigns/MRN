@@ -3,12 +3,12 @@
  * Plugin Name: MRN Updraft Backup Policy
  * Description: Enforces the MRN Updraft backup policy, limits local backup sets, and repairs missing scheduled events.
  * Author: MRN Web Designs
- * Version: 0.8.11
+ * Version: 0.8.12
  */
 
 defined('ABSPATH') || exit;
 
-const MRN_UPDRAFT_LOCAL_RETENTION_VERSION = '0.8.11';
+const MRN_UPDRAFT_LOCAL_RETENTION_VERSION = '0.8.12';
 
 require_once __DIR__ . '/includes/class-mrn-updraft-mainwp-policy.php';
 MRN_Updraft_MainWP_Policy::init();
@@ -191,10 +191,41 @@ function mrn_updraft_backup_policy_is_excluded(): bool {
 }
 
 /**
+ * Determine whether an UpdraftPlus version is a Premium distribution.
+ *
+ * UpdraftPlus reserves the leading major version `2` (with an additional
+ * version component) for its paid distribution. This is deliberately kept
+ * separate from the runtime hook check below so it can be regression tested
+ * without a loaded UpdraftPlus installation.
+ */
+function mrn_updraft_backup_policy_is_premium_version(string $version): bool {
+	return 1 === preg_match('/^2\\.\\d+\\.\\d+\\.\\d+$/', $version);
+}
+
+/**
  * Determine whether UpdraftPlus Premium's advanced-retention engine is active.
+ *
+ * Premium registers its pruning-group hook lazily in some request contexts.
+ * The distribution version is therefore the capability signal, while the hook
+ * remains the preferred runtime signal when it has been registered.
  */
 function mrn_updraft_backup_policy_has_advanced_retention(): bool {
-	return false !== has_filter('updraftplus_group_backups_for_pruning');
+	if (false !== has_filter('updraftplus_group_backups_for_pruning')) {
+		return true;
+	}
+
+	if (!defined('UPDRAFTPLUS_DIR') || !function_exists('get_file_data')) {
+		return false;
+	}
+
+	$headers = get_file_data(
+		trailingslashit(UPDRAFTPLUS_DIR) . 'updraftplus.php',
+		array('version' => 'Version'),
+		'plugin'
+	);
+	$version = isset($headers['version']) && is_string($headers['version']) ? $headers['version'] : '';
+
+	return mrn_updraft_backup_policy_is_premium_version($version);
 }
 
 /**

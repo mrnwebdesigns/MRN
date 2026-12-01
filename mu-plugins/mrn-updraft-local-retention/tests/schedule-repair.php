@@ -8,6 +8,7 @@ declare(strict_types=1);
 define('ABSPATH', __DIR__ . '/');
 define('WP_CONTENT_DIR', __DIR__);
 define('HOUR_IN_SECONDS', 3600);
+define('UPDRAFTPLUS_DIR', __DIR__);
 
 $mrn_test_actions   = array();
 $mrn_test_events    = array();
@@ -25,6 +26,7 @@ $mrn_test_environment = 'production';
 $mrn_test_host_signal = 'production';
 $mrn_test_backup_hostname = getenv('MRN_TEST_BACKUP_HOSTNAME');
 $mrn_test_history = array();
+$mrn_test_updraft_version = '2.26.16.0';
 $mrn_test_s3_filename = '';
 $mrn_test_s3_delete_calls = 0;
 $mrn_test_transients = array();
@@ -98,6 +100,13 @@ function wp_unslash(string $value): string {
 
 function wp_json_encode($value, int $flags = 0) {
 	return json_encode($value, $flags);
+}
+
+function get_file_data(string $file, array $default_headers, string $context = ''): array {
+	global $mrn_test_updraft_version;
+	unset($file, $context);
+
+	return array_fill_keys(array_keys($default_headers), $mrn_test_updraft_version);
 }
 
 final class WP_Error {
@@ -280,6 +289,21 @@ if (empty($report['backup_policy']['compliant'])) {
 	exit(1);
 }
 
+$mrn_test_filters['updraftplus_group_backups_for_pruning'] = false;
+if (!mrn_updraft_backup_policy_has_advanced_retention()) {
+	fwrite(STDERR, "Premium UpdraftPlus was not recognized when its pruning hook was loaded lazily.\n");
+	exit(1);
+}
+if (
+	mrn_updraft_backup_policy_is_premium_version('1.26.16') ||
+	mrn_updraft_backup_policy_is_premium_version('2.26.16') ||
+	!mrn_updraft_backup_policy_is_premium_version('2.26.16.0')
+) {
+	fwrite(STDERR, "The UpdraftPlus Premium version guard did not distinguish the supported distribution format.\n");
+	exit(1);
+}
+$mrn_test_filters['updraftplus_group_backups_for_pruning'] = true;
+
 $valid_storage = $mrn_test_intervals['updraft_s3'];
 $mrn_test_intervals['updraft_s3']['settings']['instance']['instance_enabled'] = '0';
 $mrn_test_intervals['updraft_s3']['settings']['legacy'] = array('path' => 'mrn-backups', 'instance_enabled' => '1');
@@ -298,13 +322,6 @@ if (!mrn_updraft_backup_policy_get_remote_status()['isolated']) {
 	exit(1);
 }
 $mrn_test_intervals['updraft_s3'] = $valid_storage;
-$mrn_test_filters['updraftplus_group_backups_for_pruning'] = false;
-if (mrn_updraft_backup_policy_get_retention_status()['compliant']) {
-	fwrite(STDERR, "Missing Premium retention was reported compliant.\n");
-	exit(1);
-}
-$mrn_test_filters['updraftplus_group_backups_for_pruning'] = true;
-
 $expired_timestamp = time() - ((MRN_UPDRAFT_ROUTINE_RETENTION_MAX_DAYS + 1) * 86400);
 if (!mrn_updraft_backup_policy_prune_expired_routine_backup(false, 'files', $expired_timestamp, 'plugins', 0, array(), 1)) {
 	fwrite(STDERR, "Routine backups older than the policy boundary were not pruned.\n");
