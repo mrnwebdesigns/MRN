@@ -98,14 +98,16 @@ def plugin_payload(row, repo, standalone):
         receipt = read(archive.with_suffix('.manifest.json'))
         files = package_files(archive, slug)
         required = {slug + '.php', 'child/code-files.php', 'child/code-storage.php',
-                    'child/code-storage-qualify.php', 'vendor/mrn-jwt/JWT.php', 'vendor/mrn-jwt/LICENSE'}
+                    'child/code-storage-qualify.php', 'contracts/content-management-v1.json',
+                    'contracts/content-core-read-v1.json', 'vendor/mrn-jwt/JWT.php', 'vendor/mrn-jwt/LICENSE'}
         if (receipt.get('source_commit') != commit or receipt.get('version') != version
                 or receipt.get('package') != archive.name
                 or receipt.get('plugin_main_file') != slug + '/' + slug + '.php'
                 or receipt.get('sha256') != file_hash(archive)
                 or receipt.get('files') != {name: digest(data) for name, data in files.items()}
                 or not required <= files.keys()
-                or any(name not in {slug + '.php', 'README.md', 'LICENSE', 'LICENSE.md'}
+                or any(name not in {slug + '.php', 'README.md', 'LICENSE', 'LICENSE.md',
+                                    'contracts/content-management-v1.json', 'contracts/content-core-read-v1.json'}
                        and not name.startswith(('includes/', 'assets/', 'child/', 'vendor/mrn-jwt/'))
                        for name in files)
                 or any((root / str(relative(name))).read_bytes() != data for name, data in files.items())):
