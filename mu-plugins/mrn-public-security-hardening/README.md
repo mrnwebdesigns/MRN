@@ -11,7 +11,8 @@ Shared MU plugin for public-facing security hardening on normal MRN brochure and
 - Serves `/.well-known/security.txt` from WordPress/plugin logic.
 - Protects the stack-owned `/uptimerobot-check/` health page with `noindex`, `nofollow`, `noarchive`, an `X-Robots-Tag` response header, a `robots.txt` disallow rule in the first wildcard crawler block for Cloudflare compatibility, and core sitemap exclusion.
 - Adds configurable login URL protection with a site-specific slug that defaults to `site-login`.
-- Adds a native WordPress `Advanced > Public Security` admin menu and read-only status page.
+- Supports opt-in REST authentication with per-route public exceptions and a maximum lifetime for new administrator sessions.
+- Adds a native WordPress `Advanced > Public Security` admin menu with status and per-site settings.
 
 ## Admin Status Page
 
@@ -25,7 +26,7 @@ The status page shows the current filtered state for:
 - UptimeRobot check-page slug and page presence
 - the current login URL path and saved slug source
 
-It also includes a copy button for the per-site rollout prompt and a Login URL section that saves the site-specific login slug. Other site-specific changes should still be handled with filters or site-local configuration.
+It also includes a copy button for the per-site rollout prompt, a Login URL section, and the REST Access and Sessions settings.
 
 The MU plugin registers the native WordPress `Advanced` top-level menu and its `Public Security` submenu. Both entries open the stable `admin.php?page=mrn-public-security-hardening` route, with no generated menu slug required. Once Admin Menu Editor has finalized the menu, the plugin preserves its visibility, access, labels, and placement decisions instead of recreating hidden entries. Without AME's completed replacement, the late `submenu_file` filter retains the native-menu compatibility behavior. Page and save-handler capability checks remain in place; cosmetic hiding does not change authorization.
 
@@ -73,6 +74,17 @@ That command restores the default `site-login` slug safely. The UI also falls ba
 - `/wpmudev-dashboard/v1/plugins/action`
 
 The REST guard runs on `rest_authentication_errors` so it can return a `401` before route required-parameter validation runs. Users with `manage_options` or `manage_network_options` are allowed through.
+
+## REST Access and Sessions
+
+Sites can enable each control under **Advanced → Public Security → REST Access and Sessions**. Both are off by default.
+
+- **Require REST authentication** returns HTTP 401 on anonymous HTTP REST requests by default. Enter public exceptions as one `METHOD /route` per line. A route ending in `/*` matches its subroutes. For example, `GET /wp/v2/types` permits reads and `HEAD` on that route. Use explicit exceptions for public forms and integrations. WordPress authentication, endpoint permissions, and the separate admin-only REST guard continue to apply.
+- **Administrator session limit** caps the lifetime of new browser sessions for accounts with `manage_options` or `manage_network_options`. A value of `0` uses the site's existing session policy. The cap takes effect on the next login and applies even when Remember Me is selected. Application Passwords keep their normal lifecycle.
+
+Before replacing another security plugin, verify the real public routes and methods and exclude protected REST responses from host or edge caching. Test the site’s forms, admin login, password reset, and management integrations with both anonymous and authenticated requests. Verify that the intended administrator session limit takes effect on a fresh login. The firewall stays with Wordfence or the hosting provider.
+
+Site code can override `rest_auth_required`, `rest_public_rules`, and `admin_session_minutes` through the `mrn_public_security_access_policy` filter. The option of the same name stores the values entered by the site administrator.
 
 ## QA Engine
 

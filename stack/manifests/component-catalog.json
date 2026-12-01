@@ -273,7 +273,9 @@
       "data": {
         "cron": [],
         "external_services": [],
-        "options": [],
+        "options": [
+          "mrn_public_security_access_policy"
+        ],
         "routes": [
           "WordPress REST access policy",
           "security.txt"
@@ -291,7 +293,7 @@
       },
       "lifecycle": "supported",
       "name": "MRN Public Security Hardening",
-      "purpose": "Applies shared public REST, author, oEmbed and security disclosure hardening.",
+      "purpose": "Applies public REST, author, oEmbed, and disclosure hardening and offers per-site REST and administrator session policies.",
       "runtime_type": "mu-component",
       "slug": "mrn-public-security-hardening",
       "source": {
@@ -300,7 +302,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "0.4.4"
+      "version": "0.5.0"
     },
     {
       "classification": "platform",
@@ -532,7 +534,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "0.4.4"
+      "version": "0.5.0"
     },
     {
       "classification": "platform-loader",

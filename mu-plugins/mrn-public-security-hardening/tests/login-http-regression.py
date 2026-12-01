@@ -8,6 +8,7 @@ response bodies, reset URLs, cookies, or account addresses are printed.
 """
 
 import argparse
+import base64
 import http.cookiejar
 import json
 import os
@@ -36,10 +37,10 @@ def check(condition, label):
     print("PASS:", label, flush=True)
 
 
-def request(opener, url, data=None):
+def request(opener, url, data=None, *, method=None, headers=None):
     encoded = None if data is None else urllib.parse.urlencode(data).encode()
     try:
-        response = opener.open(url, encoded, timeout=20)
+        response = opener.open(urllib.request.Request(url, encoded, headers or {}, method=method), timeout=20)
     except urllib.error.HTTPError as error:
         response = error
     return response.code, response.headers, response.read().decode(errors="replace")
@@ -47,6 +48,89 @@ def request(opener, url, data=None):
 
 def php_string(value):
     return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def check_access_policy(base, canonical, admin, admin_password, wp, root):
+    ajax = base + "/wp-admin/admin-ajax.php?action=mrn_policy_test_session"
+    page = base + "/wp-admin/admin.php?page=mrn-public-security-hardening"
+    api = base + "/wp-json"
+    guest = urllib.request.build_opener(NoRedirect())
+    option = "mrn_public_security_access_policy"
+
+    def save_policy(require_rest, rules, minutes, *, nonce_valid=True):
+        status, _, body = request(admin, page)
+        check(status == 200, "administrator can open Public Security")
+        form = re.search(r'<form[^>]+action="[^"]*/options\.php"[^>]*>(.*?)</form>', body, re.S)
+        check(form is not None, "administrator sees the access policy form")
+        nonce = re.search(r'<input[^>]+name="_wpnonce"[^>]+value="([^"]+)"', form.group(1))
+        check(nonce is not None, "the settings form has a WordPress nonce")
+        fields = {
+            "action": "update",
+            "option_page": option,
+            "_wpnonce": nonce.group(1) if nonce_valid else "invalid",
+            "_wp_http_referer": "/wp-admin/admin.php?page=mrn-public-security-hardening",
+            f"{option}[rest_public_rules]": rules,
+            f"{option}[admin_session_minutes]": str(minutes),
+        }
+        if require_rest:
+            fields[f"{option}[rest_auth_required]"] = "1"
+        return request(admin, base + "/wp-admin/options.php", fields, headers={"Referer": page})
+
+    def session(opener):
+        status, _, body = request(opener, ajax)
+        check(status == 200, "authenticated test session can be inspected")
+        return json.loads(body)
+
+    def sign_in(username, password):
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), NoRedirect())
+        request(opener, canonical)
+        status, _, _ = request(opener, canonical, {"log": username, "pwd": password, "rememberme": "forever", "testcookie": "1"})
+        check(status == 302, "a fresh Remember Me sign-in succeeds")
+        return opener
+
+    check(request(guest, api + "/wp/v2/posts")[0] == 200, "anonymous REST remains open by default")
+    check(request(guest, api + "/smartcrawl/v1/instant-indexing", {})[0] == 401, "the existing privileged REST guard remains active")
+    check(session(admin)["seconds"] > 900, "administrator sessions keep their default lifetime without opt-in")
+    rules = "POST /mrn-policy-test/v1/submit\nGET /mrn-policy-test/v1/public/*"
+    check(save_policy(True, rules, 15, nonce_valid=False)[0] == 403, "settings save rejects an invalid nonce")
+    check(request(guest, api + "/wp/v2/posts")[0] == 200, "invalid nonce leaves the policy inactive")
+    check(save_policy(True, rules, 15)[0] == 302, "administrator can save a valid per-site policy")
+    check(request(guest, api + "/wp/v2/posts")[0] == 401, "policy blocks anonymous REST reads")
+    check(request(guest, base + "/?rest_route=/wp/v2/posts")[0] == 401, "policy covers query-string REST routing")
+    check(request(guest, api + "/mrn-policy-test/v1/submit", {"confirmation": "fixture"})[0] == 200, "allowlisted anonymous form POST succeeds")
+    check(request(guest, api + "/mrn-policy-test/v1/submit")[0] == 401, "allowlisted POST does not expose the same route to GET")
+    check(request(guest, api + "/mrn-policy-test/v1/public/child", method="HEAD")[0] == 200, "GET exception allows HEAD on a matching subroute")
+    check(request(guest, api + "/mrn-policy-test/v1/public-sibling/child")[0] == 401, "subroute exception preserves path segment boundaries")
+    check(request(guest, base + "/?mrn_policy_test_internal=1")[0] == 200, "internal REST calls from public pages remain available")
+    invalid_status, headers, _ = save_policy(False, "GET /*", 15)
+    check(invalid_status == 302 and "settings-updated=true" in headers.get("Location", ""), "malformed policy submission returns to settings")
+    check(request(guest, api + "/wp/v2/posts")[0] == 401, "malformed exceptions leave the prior policy in force")
+    check(session(admin)["seconds"] > 900, "existing administrator sessions keep their issued expiration")
+    fresh_admin = sign_in("mrn_login_test", admin_password)
+    admin_session = session(fresh_admin)
+    check(admin_session["seconds"] == 900, "new administrator session is capped at fifteen minutes")
+    check(request(fresh_admin, api + "/wp/v2/users/me", headers={"X-WP-Nonce": admin_session["rest_nonce"]})[0] == 200, "authenticated cookie REST request is preserved")
+
+    credentials_path = root / "policy-test-credentials.json"
+    credentials_path.touch(mode=0o600)
+    setup = root / "policy-test-user.php"
+    setup.write_text("<?php\n$password = wp_generate_password(24);\n"
+                     "$id = wp_create_user('mrn_policy_subscriber', $password);\n"
+                     "if (is_wp_error($id)) { WP_CLI::error('Test account creation failed'); }\n"
+                     "(new WP_User($id))->set_role('subscriber');\n"
+                     "$app = WP_Application_Passwords::create_new_application_password($id, array('name' => 'Local regression'));\n"
+                     "if (is_wp_error($app)) { WP_CLI::error('Test application password creation failed'); }\n"
+                     f"file_put_contents({php_string(credentials_path)}, wp_json_encode(array($password, $app[0])));\n")
+    wp("eval-file", str(setup))
+    password, application_password = json.loads(credentials_path.read_text())
+    subscriber = sign_in("mrn_policy_subscriber", password)
+    check(session(subscriber)["seconds"] > 900, "subscriber sessions keep their full lifetime")
+    token = base64.b64encode(f"mrn_policy_subscriber:{application_password}".encode()).decode()
+    auth_headers = {"Authorization": "Basic " + token}
+    check(request(guest, api + "/wp/v2/users/me", headers=auth_headers)[0] == 200, "Application Password authentication still works")
+    check(request(guest, api + "/wp/v2/settings", headers=auth_headers)[0] == 403, "WordPress REST permissions still protect admin-only routes")
+    check(save_policy(False, "", 0)[0] == 302, "administrator can turn both policies off")
+    check(request(guest, api + "/wp/v2/posts")[0] == 200, "disabling the policy restores public REST access")
 
 
 def run_case(args, db, subdir, slug, split_home=False):
@@ -94,7 +178,9 @@ def run_case(args, db, subdir, slug, split_home=False):
     (mu / "test-fixtures.php").write_text("<?php\nadd_filter('pre_wp_mail', static function($result, $mail) { file_put_contents(" + php_string(mail_file) + ", json_encode($mail) . PHP_EOL, FILE_APPEND); return true; }, 10, 2);\n"
         # This is a dedicated login fixture, so MRN QA's homepage probe also
         # exercises the login screen, without testing an unrelated theme menu.
-        "add_action('template_redirect', static function() { if (is_front_page()) { wp_safe_redirect(wp_login_url()); exit; } });\n")
+        "add_action('template_redirect', static function() { if (isset($_GET['mrn_policy_test_internal'])) { $response = rest_do_request('/wp/v2/posts'); wp_send_json(null, $response->get_status()); } if (is_front_page()) { wp_safe_redirect(wp_login_url()); exit; } });\n"
+        "add_action('rest_api_init', static function() { foreach (array('/submit' => 'POST', '/public/child' => 'GET') as $route => $method) { register_rest_route('mrn-policy-test/v1', $route, array('methods' => $method, 'permission_callback' => '__return_true', 'callback' => static function() { return true; })); } });\n"
+        "add_action('wp_ajax_mrn_policy_test_session', static function() { $session = WP_Session_Tokens::get_instance(get_current_user_id())->get(wp_get_session_token()); wp_send_json(array('seconds' => $session['expiration'] - $session['login'], 'rest_nonce' => wp_create_nonce('wp_rest'))); });\n")
     setup = root / "setup.php"
     setup.write_text("<?php\n$c=json_decode(file_get_contents(" + json.dumps(str(credentials)) + "),true);\nupdate_option('siteurl',$c['base']); update_option('home',$c['home']); update_option('mrn_public_security_login_slug',$c['slug']); update_option('users_can_register',1); update_option('permalink_structure','/%postname%/');\n")
     router = root / "router.php"
@@ -180,6 +266,8 @@ def run_case(args, db, subdir, slug, split_home=False):
         check(request(guest, headers["Location"])[0] == 200, "registration confirmation returns HTTP 200")
         status, headers, _ = request(guest, canonical + "?action=lostpassword", {"user_login": "mrn_login_test", "redirect_to": base + "/?return=1&flow=reset"})
         check(status == 302 and headers.get("Location") == base + "/?return=1&flow=reset", "explicit non-login reset destination remains unchanged")
+        if not subdir:
+            check_access_policy(base, canonical, opener, new_password, wp, root)
         if args.mrn_qa_report and not subdir:
             qa_env = dict(env, MRN_QA_CODE_ANALYSIS_SCOPE="all", MRN_QA_SAMPLE_PATH="/" + slug + "/")
             result = subprocess.run(["mrn-qa", "run", "--project-root", str(Path(__file__).resolve().parents[1]), "--site-path", str(wp_root), "--site-url", base, "--mode", args.qa_mode, "--smoke-strict", "1", "--run-smoke", "always", "--run-accessibility", "always", "--run-performance", "always", "--run-api", "always", "--output-file", str(args.mrn_qa_report)], env=qa_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

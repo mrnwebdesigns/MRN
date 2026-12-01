@@ -2,14 +2,14 @@
 /**
  * Plugin Name: MRN Public Security Hardening
  * Description: Shared public hardening for MRN brochure/client sites.
- * Version: 0.4.4
+ * Version: 0.5.0
  * Author: MRN
  */
 
 defined( 'ABSPATH' ) || exit;
 
 if ( ! defined( 'MRN_PUBLIC_SECURITY_HARDENING_VERSION' ) ) {
-	define( 'MRN_PUBLIC_SECURITY_HARDENING_VERSION', '0.4.4' );
+	define( 'MRN_PUBLIC_SECURITY_HARDENING_VERSION', '0.5.0' );
 }
 
 /**
@@ -587,6 +587,163 @@ function mrn_public_security_guard_rest_routes_before_validation( $result ) {
 	);
 }
 add_filter( 'rest_authentication_errors', 'mrn_public_security_guard_rest_routes_before_validation', 101 );
+
+/**
+ * Read the site's optional REST and session policies.
+ *
+ * @param bool $filtered Whether to apply site code's overrides.
+ * @return array
+ */
+function mrn_public_security_get_access_policy( $filtered = true ) {
+	$defaults = array(
+		'rest_auth_required'    => false,
+		'rest_public_rules'     => '',
+		'admin_session_minutes' => 0,
+	);
+	$saved    = get_option( 'mrn_public_security_access_policy', array() );
+	$policy   = is_array( $saved ) ? array_replace( $defaults, $saved ) : $defaults;
+	if ( $filtered ) {
+		$override = apply_filters( 'mrn_public_security_access_policy', $policy );
+		if ( is_array( $override ) ) {
+			$policy = array_replace( $policy, $override );
+		}
+	}
+
+	return $policy;
+}
+
+/**
+ * Parse public exceptions as one HTTP method and route per line.
+ *
+ * @param mixed $text Rules to parse.
+ * @return array|null Parsed rules, or null if any line is invalid.
+ */
+function mrn_public_security_parse_public_rest_rules( $text ) {
+	if ( ! is_string( $text ) ) {
+		return null;
+	}
+
+	$rules = array();
+	foreach ( explode( "\n", $text ) as $line ) {
+		$line = trim( $line );
+		if ( '' === $line ) {
+			continue;
+		}
+		if ( ! preg_match( '#\A(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)[ \t]+(/|/(?:[a-z0-9_.~-]+/)*[a-z0-9_.~-]+(?:/\*)?)\z#i', $line, $parts ) ) {
+			return null;
+		}
+		$rules[] = strtoupper( $parts[1] ) . ' ' . strtolower( $parts[2] );
+	}
+
+	return array_values( array_unique( $rules ) );
+}
+
+/**
+ * Validate the optional session limit without overflowing the seconds conversion.
+ *
+ * @param mixed $value Submitted or configured duration in minutes.
+ * @return int|null The limit, or null for invalid input.
+ */
+function mrn_public_security_parse_session_minutes( $value ) {
+	if ( ! is_int( $value ) && ! is_string( $value ) ) {
+		return null;
+	}
+	$minutes = filter_var( $value, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0, 'max_range' => intdiv( PHP_INT_MAX, MINUTE_IN_SECONDS ) ) ) );
+
+	return false === $minutes ? null : $minutes;
+}
+
+/**
+ * Check a stored or overridden setting for an explicit opt-in.
+ *
+ * @param mixed $value Option or filter value.
+ * @return bool
+ */
+function mrn_public_security_access_policy_enabled( $value ) {
+	return in_array( $value, array( true, 1, '1' ), true );
+}
+
+/**
+ * Validate settings atomically so a malformed exception cannot close a public route.
+ *
+ * @param mixed $input Settings API submission.
+ * @return array
+ */
+function mrn_public_security_sanitize_access_policy( $input ) {
+	$input   = is_array( $input ) ? $input : array();
+	$rules   = mrn_public_security_parse_public_rest_rules( $input['rest_public_rules'] ?? null );
+	$minutes = mrn_public_security_parse_session_minutes( $input['admin_session_minutes'] ?? null );
+	if ( null === $rules || null === $minutes ) {
+		add_settings_error( 'mrn_public_security_access_policy', 'mrn_public_security_invalid_access_policy', __( 'Settings were kept. Enter public REST exceptions as one method and route per line, and use a whole number of minutes for the session limit.', 'mrn-public-security-hardening' ) );
+		return mrn_public_security_get_access_policy( false );
+	}
+
+	return array(
+		'rest_auth_required'    => mrn_public_security_access_policy_enabled( $input['rest_auth_required'] ?? false ),
+		'rest_public_rules'     => implode( "\n", $rules ),
+		'admin_session_minutes' => $minutes,
+	);
+}
+
+/**
+ * Register the access policy with WordPress's administrator-only Settings API.
+ */
+function mrn_public_security_register_access_policy() {
+	register_setting( 'mrn_public_security_access_policy', 'mrn_public_security_access_policy', array( 'sanitize_callback' => 'mrn_public_security_sanitize_access_policy' ) );
+}
+add_action( 'admin_init', 'mrn_public_security_register_access_policy' );
+
+/**
+ * Require a WordPress identity on external REST requests outside public exceptions.
+ *
+ * @param mixed           $result  Earlier dispatch result.
+ * @param WP_REST_Server  $server  REST server instance.
+ * @param WP_REST_Request $request Current request after WordPress authentication.
+ * @return mixed
+ */
+function mrn_public_security_restrict_anonymous_rest( $result, $server, $request ) {
+	if ( ! defined( 'REST_REQUEST' ) || ! REST_REQUEST || is_wp_error( $result ) || is_user_logged_in() ) {
+		return $result;
+	}
+
+	$policy = mrn_public_security_get_access_policy();
+	if ( ! mrn_public_security_access_policy_enabled( $policy['rest_auth_required'] ) ) {
+		return $result;
+	}
+
+	$route  = strtolower( rtrim( $request->get_route(), '/' ) ) ?: '/';
+	$method = $request->get_method();
+	foreach ( mrn_public_security_parse_public_rest_rules( $policy['rest_public_rules'] ) ?? array() as $rule ) {
+		list( $allowed_method, $allowed_route ) = explode( ' ', $rule, 2 );
+		if ( $method !== $allowed_method && ! ( 'HEAD' === $method && 'GET' === $allowed_method ) ) {
+			continue;
+		}
+		if ( $route === $allowed_route || ( '/*' === substr( $allowed_route, -2 ) && 0 === strpos( $route, substr( $allowed_route, 0, -1 ) ) ) ) {
+			return $result;
+		}
+	}
+
+	return new WP_Error( 'mrn_rest_authentication_required', __( 'Sign in to access this REST endpoint.', 'mrn-public-security-hardening' ), array( 'status' => 401 ) );
+}
+add_filter( 'rest_pre_dispatch', 'mrn_public_security_restrict_anonymous_rest', 100, 3 );
+
+/**
+ * Cap the duration of newly issued administrator browser sessions.
+ *
+ * @param int $length  Existing cookie lifetime in seconds.
+ * @param int $user_id User receiving the cookie.
+ * @return int
+ */
+function mrn_public_security_limit_admin_session( $length, $user_id ) {
+	$policy  = mrn_public_security_get_access_policy();
+	$minutes = mrn_public_security_parse_session_minutes( $policy['admin_session_minutes'] );
+	if ( null === $minutes || 0 === $minutes || ( ! user_can( $user_id, 'manage_options' ) && ! user_can( $user_id, 'manage_network_options' ) ) ) {
+		return $length;
+	}
+
+	return min( $length, $minutes * MINUTE_IN_SECONDS );
+}
+add_filter( 'auth_cookie_expiration', 'mrn_public_security_limit_admin_session', 100, 2 );
 
 /**
  * Check whether security.txt handling is enabled.
@@ -2074,7 +2231,53 @@ PROMPT;
 }
 
 /**
- * Render the read-only admin status page.
+ * Render per-site REST and administrator session settings.
+ */
+function mrn_public_security_render_access_policy_form() {
+	$policy  = mrn_public_security_get_access_policy( false );
+	$rules   = mrn_public_security_parse_public_rest_rules( $policy['rest_public_rules'] ) ?? array();
+	$minutes = mrn_public_security_parse_session_minutes( $policy['admin_session_minutes'] ) ?? 0;
+	?>
+	<div class="mrn-public-security-panel">
+		<div class="mrn-public-security-panel__header">
+			<h2><?php esc_html_e( 'REST Access and Sessions', 'mrn-public-security-hardening' ); ?></h2>
+		</div>
+		<div class="mrn-public-security-prompt-panel">
+			<?php settings_errors( 'mrn_public_security_access_policy' ); ?>
+			<?php if ( $policy !== mrn_public_security_get_access_policy() ) : ?>
+				<p class="description"><?php esc_html_e( 'Site code overrides one or more of these saved values.', 'mrn-public-security-hardening' ); ?></p>
+			<?php endif; ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'options.php' ) ); ?>">
+				<?php settings_fields( 'mrn_public_security_access_policy' ); ?>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><label for="mrn-rest-auth-required"><?php esc_html_e( 'Require REST authentication', 'mrn-public-security-hardening' ); ?></label></th>
+						<td><input type="checkbox" id="mrn-rest-auth-required" name="mrn_public_security_access_policy[rest_auth_required]" value="1" <?php checked( mrn_public_security_access_policy_enabled( $policy['rest_auth_required'] ) ); ?> /></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="mrn-rest-public-rules"><?php esc_html_e( 'Public REST exceptions', 'mrn-public-security-hardening' ); ?></label></th>
+						<td>
+							<textarea id="mrn-rest-public-rules" name="mrn_public_security_access_policy[rest_public_rules]" class="large-text code" rows="4" spellcheck="false" aria-describedby="mrn-rest-public-rules-help"><?php echo esc_textarea( implode( "\n", $rules ) ); ?></textarea>
+							<p id="mrn-rest-public-rules-help" class="description"><?php esc_html_e( 'Enter one method and route per line, for example GET /wp/v2/types. End a route with /* to allow its subroutes. List public form and integration routes before enabling the restriction.', 'mrn-public-security-hardening' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="mrn-admin-session-minutes"><?php esc_html_e( 'Administrator session limit (minutes)', 'mrn-public-security-hardening' ); ?></label></th>
+						<td>
+							<input type="number" id="mrn-admin-session-minutes" name="mrn_public_security_access_policy[admin_session_minutes]" min="0" step="1" required value="<?php echo esc_attr( (string) $minutes ); ?>" aria-describedby="mrn-admin-session-minutes-help" />
+							<p id="mrn-admin-session-minutes-help" class="description"><?php esc_html_e( 'Applies to new administrator browser sessions. Enter 0 to use the existing session lifetime.', 'mrn-public-security-hardening' ); ?></p>
+						</td>
+					</tr>
+				</table>
+				<?php submit_button( __( 'Save Access Policy', 'mrn-public-security-hardening' ) ); ?>
+			</form>
+		</div>
+	</div>
+	<?php
+}
+
+/**
+ * Render the admin status and settings page.
  */
 function mrn_public_security_render_admin_page() {
 	if ( ! current_user_can( mrn_public_security_admin_capability() ) ) {
@@ -2219,7 +2422,7 @@ function mrn_public_security_render_admin_page() {
 		<div class="wrap mrn-public-security-wrap">
 			<h1><?php echo esc_html( mrn_public_security_admin_page_title() ); ?></h1>
 			<p class="mrn-public-security-intro">
-				<?php esc_html_e( 'Status for shared public hardening behavior and the site-specific login URL setting.', 'mrn-public-security-hardening' ); ?>
+				<?php esc_html_e( 'Review public hardening and configure login, REST access, and sessions for this site.', 'mrn-public-security-hardening' ); ?>
 			</p>
 
 		<div class="mrn-public-security-panel">
@@ -2334,6 +2537,12 @@ function mrn_public_security_render_admin_page() {
 					</form>
 				</div>
 			</div>
+
+			<?php
+			if ( current_user_can( 'manage_options' ) ) {
+				mrn_public_security_render_access_policy_form();
+			}
+			?>
 
 				<div class="mrn-public-security-panel">
 					<div class="mrn-public-security-panel__header">
