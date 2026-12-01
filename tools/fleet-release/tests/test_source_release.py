@@ -366,6 +366,7 @@ class QualificationContracts(unittest.TestCase):
             (source / 'artifacts').mkdir(parents=True)
             names = ('mrn-mainwp-operations-api.php', 'README.md', 'child/code-files.php',
                      'child/code-storage.php', 'child/code-storage-qualify.php',
+                     'contracts/content-management-v1.json', 'contracts/content-core-read-v1.json',
                      'vendor/mrn-jwt/JWT.php', 'vendor/mrn-jwt/LICENSE')
             files = {name: b'accepted runtime' for name in names}
             for name, data in {**files, 'tools/build-jwt.php': b'development tool'}.items():
