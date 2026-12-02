@@ -144,6 +144,14 @@ class EnrollmentTest(unittest.TestCase):
         vault.run = Mock(side_effect=[[{"title": title, "id": item_id}], item])
         self.assertEqual(vault.get_or_create(self.owner, attempt), (item_id, self.private))
 
+    def test_live_service_account_id_format(self):
+        identifier = "A" * 26
+        config = {"op_vault_id": "v" * 26, "op_service_account_id": identifier}
+        with patch.object(ssh.RecoveryVault, "run", return_value={
+            "url": "https://" + ssh.OP_ACCOUNT + "/", "user_uuid": identifier,
+        }):
+            ssh.RecoveryVault(config, "fixture")
+
     def test_baseline_prevents_existing_sites_from_being_piloted(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(ssh.run(Mock(plan=False, baseline=True)), 0)

@@ -169,7 +169,7 @@ class RecoveryVault:
     def __init__(self, config, token):
         self.vault = config["op_vault_id"]
         identity = config["op_service_account_id"]
-        if not OP_ID.fullmatch(self.vault) or not OP_ID.fullmatch(identity):
+        if not OP_ID.fullmatch(self.vault) or not re.fullmatch(r"[A-Za-z0-9]{26}", identity):
             raise EnrollmentError("explicit 1Password vault and service account IDs required")
         self.env = {
             "PATH": "/usr/local/bin:/usr/bin:/bin",
