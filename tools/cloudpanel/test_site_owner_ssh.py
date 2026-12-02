@@ -31,9 +31,13 @@ class EnrollmentTest(unittest.TestCase):
         state.mkdir()
         self.db = directory / "db.sqlite"
         with contextlib.closing(sqlite3.connect(self.db)) as db, db:
-            db.execute("CREATE TABLE site (id INTEGER PRIMARY KEY, domain_name TEXT, user TEXT)")
-            db.execute("INSERT INTO site VALUES (7, 'pilot.example.com', 'pilot-owner')")
-        self.site = ssh.Site(7, "pilot.example.com", "pilot-owner")
+            db.execute(
+                "CREATE TABLE site (id INTEGER PRIMARY KEY, domain_name TEXT, user TEXT, created_at TEXT)"
+            )
+            db.execute(
+                "INSERT INTO site VALUES (7, 'pilot.example.com', 'pilot-owner', '2026-12-02 12:00:00')"
+            )
+        self.site = ssh.Site(7, "pilot.example.com", "pilot-owner", "2026-12-02 12:00:00")
         self.owner = ssh.Owner(self.site, 1234, 5, 6)
         self.enterContext(patch.multiple(ssh, DATABASE=self.db, PUBLIC_KEYS=keys, STATE=state))
         self.resolve = self.enterContext(patch.object(ssh, "resolve_owner", return_value=self.owner))
@@ -70,7 +74,9 @@ class EnrollmentTest(unittest.TestCase):
             ssh.enroll(self.resolve.return_value, self.recovery, self.secrets)
         self.resolve.return_value = self.owner
         with contextlib.closing(sqlite3.connect(self.db)) as db, db:
-            db.execute("INSERT INTO site VALUES (8, 'also.example.com', 'pilot-owner')")
+            db.execute(
+                "INSERT INTO site VALUES (8, 'also.example.com', 'pilot-owner', '2026-12-02 12:01:00')"
+            )
         self.assertEqual(self.authorized(self.site.user), "")
 
     def test_revocation_survives_scans(self):
@@ -142,7 +148,7 @@ class EnrollmentTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(ssh.run(Mock(plan=False, baseline=True)), 0)
         state = json.loads((ssh.STATE / "baseline.json").read_text())
-        self.assertEqual(state, [{"id": 7, "domain": self.site.domain, "user": self.site.user}])
+        self.assertEqual(state, [ssh.asdict(self.site)])
         with self.assertRaisesRegex(ssh.EnrollmentError, "created after baseline"):
             ssh.run(Mock(plan=False, baseline=False, pilot=self.site.domain))
 

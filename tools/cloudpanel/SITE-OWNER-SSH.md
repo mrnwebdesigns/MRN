@@ -27,7 +27,7 @@ root-private enrollment state across reinstall and restore.
    corresponding SSH access. Use separate projects and vaults for other hosts.
 2. Install the reviewed checkout's `site_owner_ssh.py` as
    `/usr/local/sbin/mrn-cloudpanel-site-ssh` (root:root, mode 0755). Make
-   `op` available in `/usr/local/bin` or `/usr/bin`. Back up the installed
+   `op` available at its configured root-owned absolute path. Back up the installed
    AuthorizedKeysCommand and sshd drop-in, retain an established admin session,
    and run the repo's `stack/server-config/mrndev/install-site-owner-authorized-keys-command.sh`
    through the host change workflow. Check `sshd -t` and test a second admin
@@ -40,7 +40,8 @@ root-private enrollment state across reinstall and restore.
      "automatic": false,
      "infisical_project_id": "<project UUID>",
      "op_vault_id": "<recovery vault UUID>",
-     "op_service_account_id": "<recovery service account UUID>"
+     "op_service_account_id": "<recovery service account UUID>",
+     "op_binary": "/opt/mrn-site-deploy/bin/op"
    }
    ```
 

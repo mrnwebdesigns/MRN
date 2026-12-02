@@ -48,6 +48,7 @@ class Site:
     id: int
     domain: str
     user: str
+    created_at: str
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,7 @@ def inventory():
     with closing(sqlite3.connect(DATABASE.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
         return [
             Site(*row) for row in db.execute(
-                "SELECT rowid, domain_name, user FROM site ORDER BY rowid"
+                "SELECT id, domain_name, user, created_at FROM site ORDER BY id"
             )
         ]
 
@@ -79,6 +80,7 @@ def unique_sites(sites):
         site for site in sites if isinstance(site.user, str)
         and USER.fullmatch(site.user) and site.user not in RESERVED
         and isinstance(site.domain, str) and len(site.domain) <= 253
+        and isinstance(site.created_at, str) and bool(site.created_at)
         and DOMAIN.fullmatch(site.domain)
         and by_user[site.user] == by_domain[site.domain] == 1
     ]
@@ -175,6 +177,10 @@ class RecoveryVault:
             "OP_ACCOUNT": OP_ACCOUNT,
             "OP_SERVICE_ACCOUNT_TOKEN": token,
         }
+        binary = Path(config.get("op_binary", "/usr/local/bin/op"))
+        if not binary.is_absolute():
+            raise EnrollmentError("1Password CLI requires an absolute path")
+        self.binary = str(trusted(binary.resolve()))
         who = self.run("whoami")
         if (who.get("url", "").removeprefix("https://").rstrip("/") != OP_ACCOUNT
                 or who.get("user_uuid") != identity):
@@ -182,7 +188,7 @@ class RecoveryVault:
 
     def run(self, *args):
         result = subprocess.run(
-            ["op", *args, "--format=json"], env=self.env,
+            [self.binary, *args, "--format=json"], env=self.env,
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=40,
         )
         if result.returncode:
