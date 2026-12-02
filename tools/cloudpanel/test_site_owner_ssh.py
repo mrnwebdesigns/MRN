@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -39,7 +40,10 @@ class EnrollmentTest(unittest.TestCase):
             )
         self.site = ssh.Site(7, "pilot.example.com", "pilot-owner", "2026-12-02 12:00:00")
         self.owner = ssh.Owner(self.site, 1234, 5, 6)
-        self.enterContext(patch.multiple(ssh, DATABASE=self.db, PUBLIC_KEYS=keys, STATE=state))
+        self.config = directory / "config.json"
+        self.enterContext(patch.multiple(
+            ssh, DATABASE=self.db, PUBLIC_KEYS=keys, STATE=state, CONFIG=self.config,
+        ))
         self.resolve = self.enterContext(patch.object(ssh, "resolve_owner", return_value=self.owner))
         self.enterContext(patch.object(ssh, "trusted", side_effect=lambda path, **_: path))
         self.recovery = Mock()
@@ -56,6 +60,10 @@ class EnrollmentTest(unittest.TestCase):
     def enroll(self):
         with contextlib.redirect_stdout(io.StringIO()):
             ssh.enroll(self.owner, self.recovery, self.secrets)
+
+    def invoke(self, **kwargs):
+        arguments = {"plan": False, "baseline": False, "pilot": None, "adopt": None, "scan": False}
+        return ssh.run(SimpleNamespace(**(arguments | kwargs)))
 
     def test_same_public_key_and_exact_owner_only(self):
         self.assertEqual(self.authorized(self.site.user), "")
@@ -154,11 +162,23 @@ class EnrollmentTest(unittest.TestCase):
 
     def test_baseline_prevents_existing_sites_from_being_piloted(self):
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(ssh.run(Mock(plan=False, baseline=True)), 0)
+            self.assertEqual(self.invoke(baseline=True), 0)
         state = json.loads((ssh.STATE / "baseline.json").read_text())
         self.assertEqual(state, [ssh.asdict(self.site)])
         with self.assertRaisesRegex(ssh.EnrollmentError, "created after baseline"):
-            ssh.run(Mock(plan=False, baseline=False, pilot=self.site.domain))
+            self.invoke(pilot=self.site.domain)
+
+    def test_baseline_adoption_requires_pilot_acceptance_and_exact_unchanged_site(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.invoke(baseline=True)
+        self.config.write_text('{"automatic": false}')
+        with self.assertRaisesRegex(ssh.EnrollmentError, "disabled until pilot acceptance"):
+            self.invoke(adopt=self.site.domain)
+        self.config.write_text('{"automatic": true}')
+        with contextlib.closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE site SET created_at = '2026-12-02 12:15:00'")
+        with self.assertRaisesRegex(ssh.EnrollmentError, "unchanged, unambiguous baseline"):
+            self.invoke(adopt=self.site.domain)
 
 
 if __name__ == "__main__":

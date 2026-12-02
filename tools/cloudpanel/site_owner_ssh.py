@@ -331,18 +331,23 @@ def run(args):
         previous_ids = {site.id for site in previous}
         previous_users = {site.user for site in previous}
         previous_domains = {site.domain for site in previous}
-        unprocessed = [
-            site for site in sites if site.id not in previous_ids
-            and site.user not in previous_users and site.domain not in previous_domains
-            and (not args.pilot or site.domain == args.pilot)
-        ]
         eligible = set(unique_sites(sites))
+        if args.adopt:
+            unprocessed = [site for site in sites if site.domain == args.adopt and site in previous]
+        else:
+            unprocessed = [
+                site for site in sites if site.id not in previous_ids
+                and site.user not in previous_users and site.domain not in previous_domains
+                and (not args.pilot or site.domain == args.pilot)
+            ]
         candidates = [site for site in unprocessed if site in eligible]
         if args.pilot and len(candidates) != 1:
             raise EnrollmentError("pilot must be one unambiguous site created after baseline")
+        if args.adopt and len(candidates) != 1:
+            raise EnrollmentError("adoption requires one unchanged, unambiguous baseline site")
         config = json.loads(trusted(CONFIG, private=True).read_text())
-        if args.scan and config.get("automatic") is not True:
-            raise EnrollmentError("automatic enrollment is disabled")
+        if (args.scan or args.adopt) and config.get("automatic") is not True:
+            raise EnrollmentError("automatic enrollment and baseline adoption are disabled until pilot acceptance")
         trusted(PUBLIC_KEYS, directory=True)
         failures = 0
         for site in unprocessed:
@@ -389,6 +394,7 @@ def main():
     mode.add_argument("--plan", action="store_true")
     mode.add_argument("--baseline", action="store_true")
     mode.add_argument("--pilot", metavar="DOMAIN")
+    mode.add_argument("--adopt", metavar="DOMAIN")
     mode.add_argument("--scan", action="store_true")
     args = parser.parse_args()
     try:

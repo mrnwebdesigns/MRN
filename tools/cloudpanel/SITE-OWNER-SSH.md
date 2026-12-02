@@ -80,6 +80,11 @@ root-private enrollment state across reinstall and restore.
    and the full enrollment path through the normal timer. Review the journal
    for enrollment, skipped records and pending errors.
 
+For an approved existing site, run the same credential-bound systemd command
+with `--adopt EXACT_DOMAIN` after pilot acceptance. Adoption requires the same
+CloudPanel record and owner as the initial baseline. Prove login through the
+site's new key before changing its operator alias or retiring the shared key.
+
 ## Recovery and operations
 
 - When Infisical is unavailable, a previously synced 1Password desktop app
