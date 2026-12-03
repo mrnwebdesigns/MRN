@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { checkNativeEditorial, nativeEditorialSshAuditPhp, editorialManagementProfile, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure, editorialParityFailure } from './runtime/native-editorial.mjs';
 import { nativeProfileCapturePhp, nativeProfileStatPhp, nativeProfileMetadataPhp } from './runtime/native-content.mjs';
-import { nativeEditorialParityProjectionPhp, editorialRuntimeDifference, editorialMetadataDifference } from './runtime/native-editorial.mjs';
+import { nativeEditorialParityProjectionPhp, editorialRuntimeDifference, editorialMetadataDifference, nativeEditorialProviderFailure, editorialTransportRevision } from './runtime/native-editorial.mjs';
 import { digest } from '../src/contracts.mjs';
 import { delegationCanonical } from '../src/delegation.mjs';
 function fixture({ mutate = false } = {}) {
@@ -220,4 +220,20 @@ ${nativeEditorialSshAuditPhp(9)}
 `});
   assert.deepEqual(JSON.parse(run(1)),[{requestId:'request',mode:'inspect',slice:0}]);
   for(const wrong of [0,2])assert.throws(()=>run(wrong),error=>error.status!==0&&error.stdout===''&&/SSH audit correlation refused/.test(error.stderr));
+});
+
+test('fixture provider diagnostics return only an exact known error code',()=>{
+  const packet=error=>({isError:true,content:[{type:'text',text:JSON.stringify({error})}]});
+  assert.deepEqual(nativeEditorialProviderFailure(packet({message:'Ability execution failed: mrn_content_ssh_policy - PRIVATE-SENTINEL'})),{providerCode:'mrn_content_ssh_policy'});
+  assert.deepEqual(nativeEditorialProviderFailure(packet({data:{upstream_code:'mrn_content_ssh_scope'},message:'PRIVATE-SENTINEL'})),{providerCode:'mrn_content_ssh_scope'});
+  for(const value of [null,{isError:true,content:[null]},packet({message:'PRIVATE-SENTINEL mrn_content_ssh_policy'}),packet({data:{upstream_code:'PRIVATE-SENTINEL'}}),packet({message:'x'.repeat(20000)})])assert.equal(nativeEditorialProviderFailure(value),null);
+});
+
+test('compatible transport pin preserves the frozen baseline and rejects application or lock substitutions',()=>{
+  const original={repository:'mrnwebdesigns/mainwp-mcp',commit:'a'.repeat(40)};
+  const candidate={repository:original.repository,baselineCommit:original.commit,commit:'b'.repeat(40),packageLockSha256:'c'.repeat(64)};
+  const observed={commit:candidate.commit,parent:original.commit,packageLockSha256:candidate.packageLockSha256,changedFiles:['package-lock.json']};
+  assert.deepEqual(editorialTransportRevision(original,candidate,observed),candidate);
+  for(const mutation of [{commit:'d'.repeat(40)},{parent:'d'.repeat(40)},{packageLockSha256:'d'.repeat(64)},{changedFiles:['package-lock.json','src/index.ts']}])assert.throws(()=>editorialTransportRevision(original,candidate,{...observed,...mutation}));
+  for(const mutation of [{repository:'other/transport'},{baselineCommit:'d'.repeat(40)},{extra:true}])assert.throws(()=>editorialTransportRevision(original,{...candidate,...mutation},observed));
 });

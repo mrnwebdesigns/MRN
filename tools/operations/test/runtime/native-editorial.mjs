@@ -439,3 +439,31 @@ export function nativeEditorialSshAuditPhp(siteId) {
   assert.ok(Number.isSafeInteger(siteId)&&siteId>0);
   return `global $wpdb;$wpuser=MRN_MAINWP_CONTENT_SSH_SITES[${siteId}]['wordpress_user_id']??null;if(!is_int($wpuser)||$wpuser<1)throw new RuntimeException('SSH execution identity missing');$keys=$wpdb->get_col("SELECT option_name FROM {$wpdb->options} WHERE LEFT(option_name,22)='mrn_content_ssh_audit_'");$out=array();foreach($keys as$key){$a=get_option($key);$original=get_option('mrn_delegation_audit_'.$a['request_id']);if(!is_array($original)||($original['actor']['google_sub']??null)!=='111111'||($original['actor']['oauth_subject']??null)!=='google-oauth2|111111'||($original['state']??null)!=='returned'||($a['actor_sha256']??null)!==hash('sha256',MRN_MainWP_Delegation::canonical($original['actor']))||($a['wordpress_user_id']??null)!==$wpuser||$a['site_id']!==${siteId}||$a['site_url']!=='https://child.fixture.example.invalid'||($a['state']??null)!=='returned')throw new RuntimeException('SSH audit correlation refused');$out[]=array('requestId'=>$a['request_id'],'mode'=>$a['mode'],'slice'=>$a['slice']);}echo wp_json_encode($out);`;
 }
+
+// Fixture-only closed failure evidence; never print arbitrary upstream prose.
+export function nativeEditorialProviderFailure(result) {
+  if(result?.isError!==true||!Array.isArray(result.content)||result.content.length>20)return null;
+  const allowed=new Set(['mrn_content_ssh_policy','mrn_content_ssh_scope','mrn_content_ssh_audit','mrn_content_uncertain','mrn_content_profile','mrn_content_source','mrn_content_permission','mrn_delegation_required','internal_server_error']);
+  for(const item of result.content){
+    if(!item||item.type!=='text'||typeof item.text!=='string'||Buffer.byteLength(item.text)>16384)continue;
+    let error;try{error=JSON.parse(item.text).error;}catch{continue;}
+    const code=error?.data?.upstream_code??/^(?:MainWP failed: )?Ability execution failed: ([a-z_]+)(?: - | \(HTTP [45][0-9]{2}\)\.)/.exec(error?.message??'')?.[1];
+    if(allowed.has(code))return {providerCode:code};
+  }
+  return null;
+}
+
+export function editorialTransportRevision(original,candidate,observed) {
+  assert.equal(original.repository,'mrnwebdesigns/mainwp-mcp');
+  assert.deepEqual(Object.keys(candidate).sort(),['baselineCommit','commit','packageLockSha256','repository']);
+  assert.equal(candidate.repository,original.repository);
+  assert.equal(candidate.baselineCommit,original.commit);
+  assert.match(candidate.commit,/^[a-f0-9]{40}$/);
+  assert.match(candidate.packageLockSha256,/^[a-f0-9]{64}$/);
+  assert.notEqual(candidate.commit,candidate.baselineCommit);
+  assert.equal(observed.commit,candidate.commit);
+  assert.equal(observed.parent,candidate.baselineCommit);
+  assert.equal(observed.packageLockSha256,candidate.packageLockSha256);
+  assert.deepEqual(observed.changedFiles,['package-lock.json']);
+  return candidate;
+}
