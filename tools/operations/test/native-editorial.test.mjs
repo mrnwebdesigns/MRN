@@ -208,10 +208,12 @@ test('SSH audit collector compiles and refuses unbound target selectors',()=>{
 test('SSH audit correlation keeps the WordPress executor separate from the Google requester',()=>{
   const run = user => execFileSync('php',['-d','display_errors=stderr'],{encoding:'utf8',stdio:['pipe','pipe','pipe'],input:`<?php
 define('MRN_MAINWP_CONTENT_SSH_SITES',array(9=>array('wordpress_user_id'=>1)));
-class MRN_MainWP_Delegation {public static function canonical($v){return json_encode($v);}}
+class WP_Error {}
+class MRN_MainWP_Delegation {public static function canonical($v){if(is_array($v)&&$v&&array_keys($v)!==range(0,count($v)-1))return new WP_Error;if($v instanceof stdClass){$a=get_object_vars($v);ksort($a,SORT_STRING);$v=(object)$a;}return json_encode($v);}}
+class MRN_MainWP_Content {public static function json($v){return MRN_MainWP_Delegation::canonical(json_decode(json_encode($v)));}}
 $actor=array('oauth_subject'=>'google-oauth2|111111','google_sub'=>'111111','email'=>'fixture@example.invalid');
 $GLOBALS['fixtureOptions']=array('mrn_delegation_audit_request'=>array('actor'=>$actor,'state'=>'returned'),
-  'mrn_content_ssh_audit_fixture'=>array('request_id'=>'request','actor_sha256'=>hash('sha256',MRN_MainWP_Delegation::canonical($actor)),
+  'mrn_content_ssh_audit_fixture'=>array('request_id'=>'request','actor_sha256'=>hash('sha256',MRN_MainWP_Content::json($actor)),
   'wordpress_user_id'=>${user},'site_id'=>9,'site_url'=>'https://child.fixture.example.invalid','state'=>'returned','mode'=>'inspect','slice'=>0));
 function get_option($k){return $GLOBALS['fixtureOptions'][$k]??null;}
 function wp_json_encode($v){return json_encode($v);}
