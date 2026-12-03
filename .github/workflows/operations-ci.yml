@@ -20,6 +20,10 @@ on:
         description: Use the approved licensed Flexible Content fixture instead of core title/body
         type: boolean
         default: false
+      editorial_ssh:
+        description: Use the private owned SSH content transport; existing execution review still applies
+        type: boolean
+        default: false
       acf_pro_asset_id:
         description: Numeric asset ID in the existing private provider repository; never a URL or key
         type: string
@@ -852,12 +856,15 @@ jobs:
         env:
           EDITORIAL_EXECUTE: ${{ inputs.editorial_execute }}
           EDITORIAL_ACF: ${{ inputs.editorial_acf }}
+          EDITORIAL_SSH: ${{ inputs.editorial_ssh }}
           MRN_DISPOSABLE_ACF_PRO_ARCHIVE: ${{ steps.acf-fixture.outputs.archive }}
         run: |
           set -euo pipefail
           umask 077
           [[ "$EDITORIAL_EXECUTE" == true || "$EDITORIAL_EXECUTE" == false ]]
           [[ "$EDITORIAL_ACF" == true || "$EDITORIAL_ACF" == false ]]
+          [[ "$EDITORIAL_SSH" == true || "$EDITORIAL_SSH" == false ]]
+          if [[ "$EDITORIAL_SSH" == true ]]; then export MRN_DISPOSABLE_CONTENT_SSH=1; fi
           if [[ "$EDITORIAL_ACF" == true ]]; then
             [[ -n "$MRN_DISPOSABLE_ACF_PRO_ARCHIVE" ]]
             export MRN_DISPOSABLE_EDITORIAL_ACF=1 MRN_DISPOSABLE_ACF_REQUIRE_PRO=1

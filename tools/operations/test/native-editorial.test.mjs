@@ -3,7 +3,7 @@ import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { checkNativeEditorial, editorialManagementProfile, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure, editorialParityFailure } from './runtime/native-editorial.mjs';
+import { checkNativeEditorial, nativeEditorialSshAuditPhp, editorialManagementProfile, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure, editorialParityFailure } from './runtime/native-editorial.mjs';
 import { nativeProfileCapturePhp, nativeProfileStatPhp, nativeProfileMetadataPhp } from './runtime/native-content.mjs';
 import { nativeEditorialParityProjectionPhp, editorialRuntimeDifference, editorialMetadataDifference } from './runtime/native-editorial.mjs';
 import { digest } from '../src/contracts.mjs';
@@ -193,4 +193,14 @@ test('captured raw metadata seeds once, preserving nested layouts, labels, Unico
  foreach(array(serialize(new NeverWakeFixture()),serialize($references),'E:10:"Fake:Value";',serialize(true),serialize(1.25),'a:1:{}')as$raw){$rejected=false;try{$prepare($raw);}catch(RuntimeException$e){$rejected=true;}if(!$rejected)throw new RuntimeException('Unsafe/unrepresentable metadata accepted');}
  if($GLOBALS['awoke'])throw new RuntimeException('Object wakeup executed');echo 'PASS';`;
  assert.equal(execFileSync('php',['-r',program],{encoding:'utf8'}),'PASS');
+});
+
+
+test('SSH audit collector compiles and refuses unbound target selectors',()=>{
+  assert.throws(()=>nativeEditorialSshAuditPhp('9'));
+  assert.throws(()=>nativeEditorialSshAuditPhp(0));
+  const code=nativeEditorialSshAuditPhp(9);
+  assert.match(execFileSync('php',['-l'],{input:'<?php '+code,encoding:'utf8'}),/No syntax errors/);
+  assert.ok(code.includes("'mrn_content_ssh_audit_'"));
+  assert.ok(code.includes("'google-oauth2|111111'"));
 });
