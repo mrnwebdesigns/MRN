@@ -2,7 +2,7 @@
   "schema": 1,
   "provider": {
     "repository": "mrnwebdesigns/mrn-mainwp-operations-api",
-    "commit": "ef26c502bf47a158ae93981219311dd755663529"
+    "commit": "ba3b2f90c10088849751d9d7282e1ad754231635"
   },
   "runner": {
     "repository": "mrnwebdesigns/mrn-code-qa-runner",
