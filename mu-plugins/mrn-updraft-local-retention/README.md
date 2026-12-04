@@ -53,6 +53,41 @@ Updraft's automatic retention. Never scan a shared bucket root. Correct the site
 prefix first, then remove stale imported history without deleting another site's
 remote objects.
 
+## Contact form testing
+
+A WPForms test pass lets a browser submit one contact form without completing
+CAPTCHA. It is off by default and is managed only from WP-CLI:
+
+```bash
+wp mrn form-test enable
+wp mrn form-test forms
+wp mrn form-test grant <form-id> --recipient=<name>@mrnwebdesigns.com
+wp mrn form-test result <pass-id>
+wp mrn form-test cleanup <pass-id>
+wp mrn form-test disable
+```
+
+The browser adds the returned pass as a hidden `mrn_form_test` field. To render
+the page without the CAPTCHA widget it also sends the pass in an
+`X-MRN-Form-Test` header and adds a unique `mrnformtest` query value, so no
+cached visitor page is affected.
+
+Guarantees:
+
+- any submission carrying `mrn_form_test` is refused unless the pass is valid,
+  unused, unexpired (five minutes) and issued for that form;
+- notification mail goes only to the test address, with carbon copies,
+  extra recipients and attachments removed, and is sent in the same request;
+- completion integrations (CRM, mailing lists, webhooks, accounts) do not run;
+- payment, password and account forms are never testable;
+- cleanup deletes only the recorded entry, and only when it belongs to that form
+  and contains the test marker.
+
+Limits: WPForms only. Custom code hooked before completion (for example on
+`wpforms_process`) still runs, and scheduled add-ons that read stored entries
+can see the test entry until it is removed. Ordinary visitor submissions are
+not changed.
+
 ## QA Engine
 
 Run plugin-scoped QA with full static analysis:

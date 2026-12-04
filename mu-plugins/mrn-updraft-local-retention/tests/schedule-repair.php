@@ -304,6 +304,24 @@ if (
 }
 $mrn_test_filters['updraftplus_group_backups_for_pruning'] = true;
 
+$mrn_test_intervals['updraft_service'] = 's3';
+$scalar_service_report = mrn_updraft_backup_policy_add_runtime_report(array('ok' => true));
+$scalar_inspection_request = $inspection_request;
+$scalar_inspection_request['expected_host'] = wp_parse_url(home_url('/'), PHP_URL_HOST);
+$scalar_inspection = MRN_Updraft_MainWP_Policy::dispatch(array(), array(
+	'function' => 'extra_execution',
+	MRN_Updraft_MainWP_Policy::REQUEST_KEY => wp_json_encode($scalar_inspection_request, JSON_UNESCAPED_SLASHES),
+));
+if (
+	empty($scalar_service_report['backup_policy']['compliant']) ||
+	array('s3') !== ($scalar_inspection['data']['remote_services'] ?? null) ||
+	empty($scalar_inspection['data']['storage'][0]['active'])
+) {
+	fwrite(STDERR, "A valid scalar UpdraftPlus S3 service was not reported as active and compliant.\n");
+	exit(1);
+}
+$mrn_test_intervals['updraft_service'] = array('s3');
+
 $valid_storage = $mrn_test_intervals['updraft_s3'];
 $mrn_test_intervals['updraft_s3']['settings']['instance']['instance_enabled'] = '0';
 $mrn_test_intervals['updraft_s3']['settings']['legacy'] = array('path' => 'mrn-backups', 'instance_enabled' => '1');

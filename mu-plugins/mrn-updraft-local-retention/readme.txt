@@ -1,6 +1,6 @@
 === MRN Updraft Backup Policy ===
 Contributors: mrnwebdesigns
-Stable tag: 0.8.11
+Stable tag: 0.8.14
 Tested up to: 7.1
 Requires PHP: 7.4
 
@@ -14,6 +14,12 @@ Supports the shared Stack loader or the standalone MU bootstrap. See README.md
 for configuration, prerequisites, domain cutover, and verification details.
 
 == Changelog ==
+
+= 0.8.14 =
+* Add an off-by-default, WP-CLI-issued one-time WPForms test pass: CAPTCHA is skipped for one submission, mail goes only to an MRN test address, integrations do not run and the test entry can be verified and removed.
+
+= 0.8.13 =
+* Accept UpdraftPlus storing a single remote service as a scalar value.
 
 = 0.8.11 =
 * Pin the exact inspected maintenance ZIP in bounded private temporary storage; reuse its raw checksum across preview and execution.
