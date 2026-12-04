@@ -2,10 +2,16 @@
   "schema": 1,
   "provider": {
     "repository": "mrnwebdesigns/mrn-mainwp-operations-api",
-    "commit": "46fd9803b03abba5aefbf50779517cf8280bf40d"
+    "commit": "5e5e621759bd4bb596f1c9903ab77936fe087969"
   },
   "runner": {
     "repository": "mrnwebdesigns/mrn-code-qa-runner",
-    "commit": "446095ba392c9bc8c3b3091aef7dd6699062d185"
+    "commit": "82782c9df6f982af9daadb1248b3a1c6877b71ed"
+  },
+  "transport": {
+    "repository": "mrnwebdesigns/mainwp-mcp",
+    "commit": "6c6248615453d72b9de97221c3778df58dda9ad8",
+    "baselineCommit": "bc3ede0e0765141653f4303c5237e5041d01141e",
+    "packageLockSha256": "733a59c763cc9f87c05f354d3e89db9be5d0cbacb760ec1131a70fdf6e63b99a"
   }
 }

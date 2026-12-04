@@ -1,7 +1,7 @@
 // Invoked ONLY by the provider's disposable runtime hook, before its cleanup.
 // Real gateway/MCP/WordPress transport; ephemeral OAuth and Google Directory.
 import assert from 'node:assert/strict';
-import { createPrivateKey } from 'node:crypto';
+import { createHash, createPrivateKey } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -17,7 +17,7 @@ import { connectMainwp, payload } from '../../src/mainwp.mjs';
 import { Operations } from '../../src/service.mjs';
 import { Store } from '../../src/store.mjs';
 import { nativeFixture, checkNativeContent, nativeWriteFixture, checkNativeWriteWorkflows } from './native-content.mjs';
-import { nativeEditorialFixture, checkNativeEditorial } from './native-editorial.mjs';
+import { nativeEditorialFixture, checkNativeEditorial, nativeEditorialProviderFailure, editorialTransportRevision } from './native-editorial.mjs';
 
 process.umask(0o077);
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'This hook requires the disposable CI runtime');
@@ -30,10 +30,18 @@ assert.equal(certificate, join(privateDirectory, 'tls.crt'));
 assert.equal(runtimeCli, join(privateDirectory, 'wp-fixture-cli'));
 const transportRoot = resolve(process.env.MRN_GATEWAY_MCP_SOURCE);
 const lock = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url), 'utf8'));
-assert.equal(execFileSync('git', ['-C', transportRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.transport.commit);
+const transportGit=(...args)=>execFileSync('git',['-C',transportRoot,...args],{encoding:'utf8'}).trim();
+let runtimeTransport=lock.transport;
+if(editorial){
+  const candidate=JSON.parse(readFileSync(new URL('./editorial-sources.json',import.meta.url))).transport;
+  runtimeTransport=editorialTransportRevision(lock.transport,candidate,{commit:transportGit('rev-parse','HEAD'),parent:transportGit('rev-parse','HEAD^'),
+    packageLockSha256:createHash('sha256').update(readFileSync(join(transportRoot,'package-lock.json'))).digest('hex'),
+    changedFiles:transportGit('diff','--name-only',candidate.baselineCommit,candidate.commit).split('\n')});
+}else assert.equal(transportGit('rev-parse','HEAD'),lock.transport.commit);
 const report = { schema: 1, passed: [], source: lock, productionCredentials: false, liveGoogleVerified: false,
   chatgptAcceptanceVerified: false, managedSites: native ? 1 : 0, contentWriteVerified: false, codeWriteVerified: false,
   remoteBackupVerified: false, protectedQaVerified: false };
+if(editorial)report.runtimeTransport=runtimeTransport;
 const pass = label => { report.passed.push(label); process.stdout.write(`PASS ${label}\n`); };
 const fixtureOption = value => execFileSync(runtimeCli, ['option', 'update', 'mrn_fixture_suspended', value], { stdio: 'ignore', timeout: 30000 });
 const credentials = JSON.parse(readFileSync(join(privateDirectory, 'credentials.json'), 'utf8'));
@@ -50,6 +58,7 @@ let fixture;
 try {
   fixture = editorial ? await nativeEditorialFixture({ privateDirectory, certificate, runtimeCli }) : writeWorkflows ? await nativeWriteFixture({ privateDirectory, certificate, runtimeCli }) : native ? nativeFixture({ privateDirectory, certificate, runtimeCli }) : null;
 } catch (error) {
+  if(editorial&&process.env.MRN_GATEWAY_NATIVE_REPORT)writeFileSync(process.env.MRN_GATEWAY_NATIVE_REPORT,JSON.stringify({...report,result:'FAIL',blocker:'NATIVE_EDITORIAL_FAILED'})+'\n');
   if (writeWorkflows) writeFileSync(writeReport, JSON.stringify({ ...report, result: 'BLOCKED',
     blocker: /\bNATIVE_[A-Z_]+\b/.exec(String(error.message))?.[0] || 'NATIVE_FIXTURE_PREFLIGHT_FAILED' }) + '\n');
   throw error;
@@ -63,6 +72,10 @@ const signer = new IdentitySigner({ keyId: 'disposable-identity-only', connectio
 const clients = new Set();
 const connect = async actor => {
   const raw = await connectMainwp(transportConfig, transportEnvironment); clients.add(raw);
+  if(editorial&&process.env.MRN_DISPOSABLE_CONTENT_SSH==='1'){
+    const original=raw.callTool.bind(raw);
+    raw.callTool=async(...args)=>{const result=await original(...args);const failure=nativeEditorialProviderFailure(result);if(failure)process.stderr.write(JSON.stringify({editorialProviderRefusal:failure})+'\n');return result;};
+  }
   const delegated = new DelegatedMainwpClient(raw, actor, signer);
   return fixture ? fixture.wrapClient(delegated) : delegated;
 };
@@ -164,6 +177,7 @@ try {
     : native ? process.env.MRN_GATEWAY_NATIVE_REPORT : process.env.MRN_GATEWAY_REPORT;
   assert.ok(output); writeFileSync(output, `${JSON.stringify({ ...report, result: 'PASS' }, null, 2)}\n`);
 } catch (error) {
+  if(editorial&&process.env.MRN_GATEWAY_NATIVE_REPORT)writeFileSync(process.env.MRN_GATEWAY_NATIVE_REPORT,JSON.stringify({...report,result:'FAIL',blocker:'NATIVE_EDITORIAL_FAILED'})+'\n');
   if (writeWorkflows) writeFileSync(writeReport, JSON.stringify({ ...report, result: 'BLOCKED',
     blocker: /\bNATIVE_[A-Z_]+\b/.exec(String(error.message))?.[0] || 'NATIVE_WRITE_WORKFLOW_FAILED' }) + '\n');
   // Test-only bounded diagnostics: known paths, status, symbolic error codes

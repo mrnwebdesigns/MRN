@@ -20,6 +20,10 @@ on:
         description: Use the approved licensed Flexible Content fixture instead of core title/body
         type: boolean
         default: false
+      editorial_ssh:
+        description: Use the private owned SSH content transport; existing execution review still applies
+        type: boolean
+        default: false
       acf_pro_asset_id:
         description: Numeric asset ID in the existing private provider repository; never a URL or key
         type: string
@@ -793,8 +797,10 @@ jobs:
           import assert from 'node:assert/strict';
           const a = JSON.parse(readFileSync('tools/operations/test/runtime/editorial-sources.json'));
           const b = JSON.parse(readFileSync('tools/operations/test/runtime/sources.json'));
+          assert.equal(a.transport.baselineCommit,b.transport.commit);
+          assert.match(a.transport.packageLockSha256,/^[a-f0-9]{64}$/);
           assert.equal(a.schema, 1);
-          for (const [name, entry, repository] of [['provider', a.provider, 'mrnwebdesigns/mrn-mainwp-operations-api'], ['runner', a.runner, 'mrnwebdesigns/mrn-code-qa-runner'], ['transport', b.transport, 'mrnwebdesigns/mainwp-mcp']]) {
+          for (const [name, entry, repository] of [['provider', a.provider, 'mrnwebdesigns/mrn-mainwp-operations-api'], ['runner', a.runner, 'mrnwebdesigns/mrn-code-qa-runner'], ['transport', a.transport, 'mrnwebdesigns/mainwp-mcp']]) {
             assert.equal(entry.repository, repository); assert.match(entry.commit, /^[a-f0-9]{40}$/);
             appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${entry.commit}\n`);
           }
@@ -829,11 +835,13 @@ jobs:
           repository: mrnwebdesigns/mainwp-mcp
           ref: ${{ steps.sources.outputs.transport }}
           path: .runtime/transport
+          fetch-depth: 2
           persist-credentials: false
       - name: Install pinned keyless QA and MCP dependencies
         run: |
           npm ci --ignore-scripts --prefix tools/operations
           npm ci --ignore-scripts --prefix .runtime/transport
+          npm audit --omit=dev --audit-level=high --prefix .runtime/transport
           npm run build --prefix .runtime/transport
           composer install --working-dir=.runtime/runner/tooling --no-interaction --no-scripts --no-plugins --prefer-dist
           php .runtime/runner/tooling/vendor/bin/phpcs --config-set installed_paths "$PWD/.runtime/runner/tooling/vendor/wp-coding-standards/wpcs,$PWD/.runtime/runner/tooling/vendor/phpcompatibility/php-compatibility,$PWD/.runtime/runner/tooling/vendor/phpcompatibility/phpcompatibility-paragonie,$PWD/.runtime/runner/tooling/vendor/phpcompatibility/phpcompatibility-wp,$PWD/.runtime/runner/tooling/vendor/phpcsstandards/phpcsextra,$PWD/.runtime/runner/tooling/vendor/phpcsstandards/phpcsutils"
@@ -852,12 +860,15 @@ jobs:
         env:
           EDITORIAL_EXECUTE: ${{ inputs.editorial_execute }}
           EDITORIAL_ACF: ${{ inputs.editorial_acf }}
+          EDITORIAL_SSH: ${{ inputs.editorial_ssh }}
           MRN_DISPOSABLE_ACF_PRO_ARCHIVE: ${{ steps.acf-fixture.outputs.archive }}
         run: |
           set -euo pipefail
           umask 077
           [[ "$EDITORIAL_EXECUTE" == true || "$EDITORIAL_EXECUTE" == false ]]
           [[ "$EDITORIAL_ACF" == true || "$EDITORIAL_ACF" == false ]]
+          [[ "$EDITORIAL_SSH" == true || "$EDITORIAL_SSH" == false ]]
+          if [[ "$EDITORIAL_SSH" == true ]]; then export MRN_DISPOSABLE_CONTENT_SSH=1; fi
           if [[ "$EDITORIAL_ACF" == true ]]; then
             [[ -n "$MRN_DISPOSABLE_ACF_PRO_ARCHIVE" ]]
             export MRN_DISPOSABLE_EDITORIAL_ACF=1 MRN_DISPOSABLE_ACF_REQUIRE_PRO=1

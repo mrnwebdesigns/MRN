@@ -3,11 +3,14 @@ import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { checkNativeEditorial, editorialManagementProfile, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure, editorialParityFailure } from './runtime/native-editorial.mjs';
+import { checkNativeEditorial, nativeEditorialSshAuditPhp, editorialManagementProfile, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure, editorialParityFailure } from './runtime/native-editorial.mjs';
 import { nativeProfileCapturePhp, nativeProfileStatPhp, nativeProfileMetadataPhp } from './runtime/native-content.mjs';
-import { nativeEditorialParityProjectionPhp, editorialRuntimeDifference, editorialMetadataDifference } from './runtime/native-editorial.mjs';
+import { nativeEditorialParityProjectionPhp, editorialRuntimeDifference, editorialMetadataDifference, nativeEditorialProviderFailure, editorialTransportRevision } from './runtime/native-editorial.mjs';
 import { digest } from '../src/contracts.mjs';
 import { delegationCanonical } from '../src/delegation.mjs';
+import { MainwpSession, toolNames } from '../src/mainwp.mjs';
+import { ContentWorkflow } from '../src/content-workflow.mjs';
+import { nativeEditorialRecoveryObserver } from './runtime/native-editorial.mjs';
 function fixture({ mutate = false } = {}) {
   const calls = []; let prepared = 0, fingerprints = 0;
   const snapshot = { post_title: 'Owned title', post_content: '<p>Owned body.</p>' };
@@ -193,4 +196,138 @@ test('captured raw metadata seeds once, preserving nested layouts, labels, Unico
  foreach(array(serialize(new NeverWakeFixture()),serialize($references),'E:10:"Fake:Value";',serialize(true),serialize(1.25),'a:1:{}')as$raw){$rejected=false;try{$prepare($raw);}catch(RuntimeException$e){$rejected=true;}if(!$rejected)throw new RuntimeException('Unsafe/unrepresentable metadata accepted');}
  if($GLOBALS['awoke'])throw new RuntimeException('Object wakeup executed');echo 'PASS';`;
  assert.equal(execFileSync('php',['-r',program],{encoding:'utf8'}),'PASS');
+});
+
+
+test('SSH audit collector compiles and refuses unbound target selectors',()=>{
+  assert.throws(()=>nativeEditorialSshAuditPhp('9'));
+  assert.throws(()=>nativeEditorialSshAuditPhp(0));
+  const code=nativeEditorialSshAuditPhp(9);
+  assert.match(execFileSync('php',['-l'],{input:'<?php '+code,encoding:'utf8'}),/No syntax errors/);
+  assert.ok(code.includes("'mrn_content_ssh_audit_'"));
+  assert.ok(code.includes("'google-oauth2|111111'"));
+});
+
+test('SSH audit correlation keeps the WordPress executor separate from the Google requester',()=>{
+  const run = (user, paired = null) => execFileSync('php',['-d','display_errors=stderr'],{encoding:'utf8',stdio:['pipe','pipe','pipe'],input:`<?php
+define('MRN_MAINWP_CONTENT_SSH_SITES',array(9=>array('wordpress_user_id'=>1,'core_profiles'=>array(array('post_id'=>20,'frontend_sha256'=>str_repeat('a',64),'execution_sha256'=>str_repeat('b',64))))));
+class WP_Error {}
+class MRN_MainWP_Delegation {public static function canonical($v){if(is_array($v)&&$v&&array_keys($v)!==range(0,count($v)-1))return new WP_Error;if($v instanceof stdClass){$a=get_object_vars($v);ksort($a,SORT_STRING);$v=(object)$a;}return json_encode($v);}}
+class MRN_MainWP_Content {public static function json($v){return MRN_MainWP_Delegation::canonical(json_decode(json_encode($v)));}}
+$actor=array('oauth_subject'=>'google-oauth2|111111','google_sub'=>'111111','email'=>'fixture@example.invalid');
+$GLOBALS['fixtureOptions']=array('mrn_delegation_audit_request'=>array('actor'=>$actor,'state'=>'returned'),
+  'mrn_content_ssh_audit_fixture'=>array('request_id'=>'request','actor_sha256'=>hash('sha256',MRN_MainWP_Content::json($actor)),
+  'wordpress_user_id'=>${user},'site_id'=>9,'site_url'=>'https://child.fixture.example.invalid','state'=>'returned','mode'=>'inspect','slice'=>0));
+if(${paired ? 'true' : 'false'})$GLOBALS['fixtureOptions']['mrn_content_ssh_audit_fixture']=array_merge($GLOBALS['fixtureOptions']['mrn_content_ssh_audit_fixture'],array('adapter'=>'core','mode'=>'normalize','post_id'=>20,'frontend_verified_before'=>true,'frontend_verified_after'=>true,'frontend_parity_sha256'=>str_repeat('a',64),'execution_parity_sha256'=>str_repeat('b',64)),json_decode(base64_decode('${Buffer.from(JSON.stringify(paired??{})).toString('base64')}'),true));
+function get_option($k){return $GLOBALS['fixtureOptions'][$k]??null;}
+function wp_json_encode($v){return json_encode($v);}
+$wpdb=new class {public $options='wp_options';public function get_col($q){return array('mrn_content_ssh_audit_fixture');}};
+${nativeEditorialSshAuditPhp(9)}
+`});
+  assert.deepEqual(JSON.parse(run(1)),[{requestId:'request',mode:'inspect',slice:0}]);
+  for(const wrong of [0,2])assert.throws(()=>run(wrong),error=>error.status!==0&&error.stdout===''&&/SSH audit correlation refused/.test(error.stderr));
+  assert.deepEqual(JSON.parse(run(1,{})),[{requestId:'request',mode:'normalize',slice:0,pairedParityVerified:true}]);
+  for(const wrong of [{post_id:21},{frontend_verified_before:false},{frontend_verified_after:false},{frontend_parity_sha256:'c'.repeat(64)},{execution_parity_sha256:'a'.repeat(64)}])assert.throws(()=>run(1,wrong),error=>error.status!==0&&error.stdout===''&&/SSH paired parity audit refused/.test(error.stderr));
+});
+
+test('fixture provider diagnostics return only an exact known error code',()=>{
+  const packet=error=>({isError:true,content:[{type:'text',text:JSON.stringify({error})}]});
+  assert.deepEqual(nativeEditorialProviderFailure(packet({message:'Ability execution failed: mrn_content_ssh_policy - PRIVATE-SENTINEL'})),{providerCode:'mrn_content_ssh_policy'});
+  assert.deepEqual(nativeEditorialProviderFailure(packet({data:{upstream_code:'mrn_content_ssh_scope'},message:'PRIVATE-SENTINEL'})),{providerCode:'mrn_content_ssh_scope'});
+  assert.deepEqual(nativeEditorialProviderFailure(packet({data:{upstream_code:'mrn_native_db_recovery'},message:'PRIVATE-SENTINEL'})),{providerCode:'mrn_native_db_recovery'});
+  for(const value of [null,{isError:true,content:[null]},packet({message:'PRIVATE-SENTINEL mrn_content_ssh_policy'}),packet({data:{upstream_code:'PRIVATE-SENTINEL'}}),packet({message:'x'.repeat(20000)})])assert.equal(nativeEditorialProviderFailure(value),null);
+});
+
+// Synthetic transport only. These checks exercise the real session/bind path;
+// native backup, restore and execution remain separate hosted acceptance gates.
+function recoveryObserverFixture({ acf = false, proof = {}, action = 'content' } = {}) {
+  const actor = { subject: 'google-oauth2|111111', googleSubject: '111111' };
+  const site = { site_id: 1 }, stats = { backups: 0, claims: 0 }, calls = [], ticks = [];
+  let nonce = 0;
+  const json = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+  const client = { actor,
+    async readResource() { return { contents: [{ text: JSON.stringify({ connected: true, dashboardHost: 'wpcontrol.mrndev.io', abilitiesCount: 4 }) }] }; },
+    async callTool(request) {
+      calls.push(request.name);
+      if (request.name === toolNames.backup) return json({ provider: 'mainwp-native', site_id: 1, nonce: (++nonce).toString(16).padStart(12, '0'), status: 'started' });
+      if (request.name === toolNames.backupStatus) return json({ site_id: 1, nonce: request.arguments.nonce, status: 'complete' });
+      if ([toolNames.contentExecute, toolNames.editExecute].includes(request.name)) return json({ state: 'completed' });
+      throw Error('Unexpected synthetic request');
+    } };
+  let active;
+  const cli = php => {
+    if (php === "do_action('mainwp_cronbackups_continue_action');") { ticks.push(true); return ''; }
+    assert.ok(php.includes('mrn_write_recovery_used_'));
+    return JSON.stringify({ actor: actor.subject, google_sub: actor.googleSubject, digest: active.contentOperation.digest,
+      state: 'completed', recovery: { provider: 'mainwp-native', evidence_sha256: 'b'.repeat(64), object_reference: 'c'.repeat(64), restore_reference: 'd'.repeat(64) }, ...proof });
+  };
+  const observe = nativeEditorialRecoveryObserver({ site, acf, stats, cli });
+  const session = () => {
+    active = new MainwpSession(client, { current() {} }, { audit() {} }, actor, { url: 'https://child.fixture.example.invalid' }, { action });
+    active.siteId = 1; active.names = new Set([toolNames.backup, toolNames.backupStatus, toolNames.contentExecute, toolNames.editExecute]);
+    return observe(active);
+  };
+  const bind = (s, id = '12345678-1234-4123-8123-123456789abc') => ContentWorkflow.prototype.bind.call(null, s, { operation_id: id, digest: 'a'.repeat(64) });
+  return { actor, client, stats, calls, ticks, session, bind, execute: acf ? toolNames.editExecute : toolNames.contentExecute };
+}
+
+test('native recovery observer uses the actual guarded session operation, never a transport property', async () => {
+  for (const acf of [false, true]) {
+    const f = recoveryObserverFixture({ acf });
+    for (const id of ['12345678-1234-4123-8123-123456789abc', '87654321-1234-4123-8123-123456789abc']) {
+      const s = f.session(); f.bind(s, id);
+      assert.equal(f.client.contentOperation, undefined);
+      const backup = await s.call(toolNames.backup, { site_id: 1 });
+      assert.equal(f.stats.backups, f.stats.claims + 1);
+      await s.call(toolNames.backupStatus, { site_id: 1, nonce: backup.nonce });
+      await s.call(f.execute, { site_id: 1, site_url: s.target.url, operation_id: id, reviewed_digest: s.contentOperation.digest });
+    }
+    assert.equal(f.stats.backups, 2); assert.equal(f.stats.claims, 2); assert.equal(f.ticks.length, 2);
+  }
+});
+
+test('missing or malformed operation binding refuses before starting a backup', async () => {
+  for (const binding of [undefined, {}, { id: 'wrong', digest: 'a'.repeat(64) }, { id: '12345678-1234-4123-8123-123456789abc', digest: 'wrong' }]) {
+    const f = recoveryObserverFixture(), s = f.session(); s.contentOperation = binding;
+    await assert.rejects(s.call(toolNames.backup, { site_id: 1 }), /EDITORIAL_RECOVERY_(?:OPERATION|DIGEST)_REQUIRED/);
+    assert.equal(f.calls.length, 0); assert.equal(f.stats.backups, 0);
+  }
+});
+
+test('polling rejects wrong requester, operation, digest or nonce before native continuation', async () => {
+  for (const wrong of ['requester', 'operation', 'digest', 'nonce']) {
+    const f = recoveryObserverFixture(), s = f.session(); f.bind(s);
+    const backup = await s.call(toolNames.backup, { site_id: 1 });
+    if (wrong === 'requester') s.actor = { ...s.actor, subject: 'google-oauth2|222222' };
+    if (wrong === 'operation') f.bind(s, '87654321-1234-4123-8123-123456789abc');
+    if (wrong === 'digest') s.contentOperation.digest = 'b'.repeat(64);
+    await assert.rejects(s.call(toolNames.backupStatus, { site_id: 1, nonce: wrong === 'nonce' ? '000000000099' : backup.nonce }), /EDITORIAL_BACKUP_(?:ACTOR|OPERATION|DIGEST)_MISMATCH/);
+    assert.equal(f.ticks.length, 0); assert.deepEqual(f.calls, [toolNames.backup]);
+  }
+});
+
+test('observer retains actual session permission and target checks', async () => {
+  for (const settings of [{ action: 'read', site: 1 }, { action: 'content', site: 2 }]) {
+    const f = recoveryObserverFixture(settings), s = f.session(); f.bind(s);
+    await assert.rejects(s.call(toolNames.backup, { site_id: settings.site }));
+    assert.equal(f.calls.length, 0);
+  }
+});
+
+test('independent operation-bound recovery audit remains mandatory after execution', async () => {
+  for (const proof of [{ actor: 'google-oauth2|222222' }, { google_sub: '222222' }, { digest: 'b'.repeat(64) }, { state: 'pending' }, { recovery: { provider: 'synthetic' } }, { recovery: { provider: 'mainwp-native', evidence_sha256: 'wrong' } }]) {
+    const f = recoveryObserverFixture({ proof }), s = f.session(); f.bind(s);
+    await s.call(toolNames.backup, { site_id: 1 });
+    await assert.rejects(s.call(f.execute, { site_id: 1, operation_id: s.contentOperation.id, reviewed_digest: s.contentOperation.digest }));
+    assert.equal(f.stats.claims, 0);
+  }
+});
+
+test('compatible transport pin preserves the frozen baseline and rejects application or lock substitutions',()=>{
+  const original={repository:'mrnwebdesigns/mainwp-mcp',commit:'a'.repeat(40)};
+  const candidate={repository:original.repository,baselineCommit:original.commit,commit:'b'.repeat(40),packageLockSha256:'c'.repeat(64)};
+  const observed={commit:candidate.commit,parent:original.commit,packageLockSha256:candidate.packageLockSha256,changedFiles:['package-lock.json']};
+  assert.deepEqual(editorialTransportRevision(original,candidate,observed),candidate);
+  for(const mutation of [{commit:'d'.repeat(40)},{parent:'d'.repeat(40)},{packageLockSha256:'d'.repeat(64)},{changedFiles:['package-lock.json','src/index.ts']}])assert.throws(()=>editorialTransportRevision(original,candidate,{...observed,...mutation}));
+  for(const mutation of [{repository:'other/transport'},{baselineCommit:'d'.repeat(40)},{extra:true}])assert.throws(()=>editorialTransportRevision(original,{...candidate,...mutation},observed));
 });
