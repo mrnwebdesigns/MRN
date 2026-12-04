@@ -109,10 +109,13 @@ $mailer = new class() {
 MRN_Form_Test::reroute_mailer($mailer);
 check('mailer holds only the test address', array('qa@mrnwebdesigns.com') === $mailer->to);
 
+check('attempt passes data through', array('to' => 'x') === MRN_Form_Test::mail_attempted(array('to' => 'x')));
 MRN_Form_Test::mail_succeeded();
+$entries[41] = (object) array('form_id' => 5, 'fields' => '', 'status' => 'spam');
 MRN_Form_Test::capture_entry(array(), array(), $contact, 41);
 $result = MRN_Form_Test::result($grant['id']);
 check('result recorded', 'accepted' === $result['status'] && 41 === $result['entry_id'] && 1 === $result['mail_sent']);
+check('attempts and entry status recorded', 1 === $result['mail_attempted'] && 'spam' === $result['entry_status']);
 
 check('second use refused', refused(submit($contact, $grant['pass']), 5, 'invalid_or_expired'));
 

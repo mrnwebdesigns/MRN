@@ -126,6 +126,7 @@ final class MRN_Form_Test {
 		add_filter( 'wpforms_tasks_entry_emails_trigger_send_same_process', '__return_true', PHP_INT_MAX );
 		add_filter( 'wpforms_emails_send_email_data', array( __CLASS__, 'reroute_mail' ), PHP_INT_MAX );
 		add_filter( 'wp_mail', array( __CLASS__, 'reroute_mail' ), PHP_INT_MAX );
+		add_filter( 'wp_mail', array( __CLASS__, 'mail_attempted' ), PHP_INT_MAX );
 		add_action( 'phpmailer_init', array( __CLASS__, 'reroute_mailer' ), PHP_INT_MAX );
 		add_action( 'wp_mail_succeeded', array( __CLASS__, 'mail_succeeded' ) );
 		add_action( 'wp_mail_failed', array( __CLASS__, 'mail_failed' ) );
@@ -183,6 +184,17 @@ final class MRN_Form_Test {
 		return $kept;
 	}
 
+	/**
+	 * Count mail handed to WordPress, including mail a site blocks before sending.
+	 *
+	 * @param array $data Mail data, returned unchanged.
+	 * @return array
+	 */
+	public static function mail_attempted( $data ) {
+		self::count_mail( 'mail_attempted' );
+		return $data;
+	}
+
 	/** Count mail the site reported as sent. */
 	public static function mail_succeeded() {
 		self::count_mail( 'mail_sent' );
@@ -214,10 +226,31 @@ final class MRN_Form_Test {
 	public static function capture_entry( $fields, $entry, $form_data, $entry_id ) {
 		self::record(
 			array(
-				'status'   => 'accepted',
-				'entry_id' => (int) $entry_id,
+				'status'       => 'accepted',
+				'entry_id'     => (int) $entry_id,
+				// WPForms sends no notification for an entry it marks as spam.
+				'entry_status' => self::entry_status( (int) $entry_id ),
 			)
 		);
+	}
+
+	/**
+	 * Read the stored status of an entry.
+	 *
+	 * @param int $entry_id Entry ID.
+	 * @return string normal, spam or another WPForms status; empty when unknown.
+	 */
+	private static function entry_status( $entry_id ) {
+		$handler = $entry_id && function_exists( 'wpforms' ) ? wpforms()->obj( 'entry' ) : null;
+		if ( ! is_object( $handler ) || ! method_exists( $handler, 'get' ) ) {
+			return '';
+		}
+		$entry = $handler->get( $entry_id, array( 'cap' => '' ) );
+		if ( ! $entry ) {
+			return '';
+		}
+		$status = isset( $entry->status ) ? (string) $entry->status : '';
+		return '' === $status ? 'normal' : $status;
 	}
 
 	/**
