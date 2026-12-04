@@ -206,8 +206,8 @@ test('SSH audit collector compiles and refuses unbound target selectors',()=>{
 });
 
 test('SSH audit correlation keeps the WordPress executor separate from the Google requester',()=>{
-  const run = user => execFileSync('php',['-d','display_errors=stderr'],{encoding:'utf8',stdio:['pipe','pipe','pipe'],input:`<?php
-define('MRN_MAINWP_CONTENT_SSH_SITES',array(9=>array('wordpress_user_id'=>1)));
+  const run = (user, paired = null) => execFileSync('php',['-d','display_errors=stderr'],{encoding:'utf8',stdio:['pipe','pipe','pipe'],input:`<?php
+define('MRN_MAINWP_CONTENT_SSH_SITES',array(9=>array('wordpress_user_id'=>1,'core_profiles'=>array(array('post_id'=>20,'frontend_sha256'=>str_repeat('a',64),'execution_sha256'=>str_repeat('b',64))))));
 class WP_Error {}
 class MRN_MainWP_Delegation {public static function canonical($v){if(is_array($v)&&$v&&array_keys($v)!==range(0,count($v)-1))return new WP_Error;if($v instanceof stdClass){$a=get_object_vars($v);ksort($a,SORT_STRING);$v=(object)$a;}return json_encode($v);}}
 class MRN_MainWP_Content {public static function json($v){return MRN_MainWP_Delegation::canonical(json_decode(json_encode($v)));}}
@@ -215,6 +215,7 @@ $actor=array('oauth_subject'=>'google-oauth2|111111','google_sub'=>'111111','ema
 $GLOBALS['fixtureOptions']=array('mrn_delegation_audit_request'=>array('actor'=>$actor,'state'=>'returned'),
   'mrn_content_ssh_audit_fixture'=>array('request_id'=>'request','actor_sha256'=>hash('sha256',MRN_MainWP_Content::json($actor)),
   'wordpress_user_id'=>${user},'site_id'=>9,'site_url'=>'https://child.fixture.example.invalid','state'=>'returned','mode'=>'inspect','slice'=>0));
+if(${paired ? 'true' : 'false'})$GLOBALS['fixtureOptions']['mrn_content_ssh_audit_fixture']=array_merge($GLOBALS['fixtureOptions']['mrn_content_ssh_audit_fixture'],array('adapter'=>'core','mode'=>'normalize','post_id'=>20,'frontend_verified_before'=>true,'frontend_verified_after'=>true,'frontend_parity_sha256'=>str_repeat('a',64),'execution_parity_sha256'=>str_repeat('b',64)),json_decode(base64_decode('${Buffer.from(JSON.stringify(paired??{})).toString('base64')}'),true));
 function get_option($k){return $GLOBALS['fixtureOptions'][$k]??null;}
 function wp_json_encode($v){return json_encode($v);}
 $wpdb=new class {public $options='wp_options';public function get_col($q){return array('mrn_content_ssh_audit_fixture');}};
@@ -222,6 +223,8 @@ ${nativeEditorialSshAuditPhp(9)}
 `});
   assert.deepEqual(JSON.parse(run(1)),[{requestId:'request',mode:'inspect',slice:0}]);
   for(const wrong of [0,2])assert.throws(()=>run(wrong),error=>error.status!==0&&error.stdout===''&&/SSH audit correlation refused/.test(error.stderr));
+  assert.deepEqual(JSON.parse(run(1,{})),[{requestId:'request',mode:'normalize',slice:0,pairedParityVerified:true}]);
+  for(const wrong of [{post_id:21},{frontend_verified_before:false},{frontend_verified_after:false},{frontend_parity_sha256:'c'.repeat(64)},{execution_parity_sha256:'a'.repeat(64)}])assert.throws(()=>run(1,wrong),error=>error.status!==0&&error.stdout===''&&/SSH paired parity audit refused/.test(error.stderr));
 });
 
 test('fixture provider diagnostics return only an exact known error code',()=>{
