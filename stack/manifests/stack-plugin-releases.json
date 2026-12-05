@@ -1,6 +1,6 @@
 {
   "authority": "Checksum- and tree-locked standard-plugin releases available to explicit one-site Stack component plans. Registration never authorizes a site write or changes the immutable Stack release identity.",
-  "catalog_updated": "2026-12-04",
+  "catalog_updated": "2026-12-05",
   "releases": [
     {
       "current_distribution": "standard-bootstrap",
@@ -2323,6 +2323,35 @@
         "preserve_active_state": true
       },
       "version": "0.13.25"
+    },
+    {
+      "current_distribution": "catalog-only",
+      "package": {
+        "filename": "mrn-mainwp-operations-api-0.13.26-9b4b3d0c8144.zip",
+        "main_file": "mrn-mainwp-operations-api/mrn-mainwp-operations-api.php",
+        "path": "releases/stack-plugins/mrn-mainwp-operations-api-0.13.26-9b4b3d0c8144.zip",
+        "sha256": "c9956fad29f4790cb82d1e27fb03a719d6434b2d2565280b1f8678015ccf04cb",
+        "size_bytes": 200091
+      },
+      "runtime_type": "standard-plugin",
+      "slug": "mrn-mainwp-operations-api",
+      "source": {
+        "git_commit": "9b4b3d0c8144f4df782a9e77659cc22e8e468ebe",
+        "path": "/Users/khofmeyer/Development/MRN-plugins/mrn-mainwp-operations-api",
+        "repository": "mrnwebdesigns/mrn-mainwp-operations-api"
+      },
+      "target_tier": "dashboard-only",
+      "tree": {
+        "file_count": 47,
+        "hash_algorithm": "sha256-tree-v1",
+        "sha256": "e3ad17ad515b1d9ac0ee5017994ffa4d90fcfce5fdff69b089df2d63b806ea3f"
+      },
+      "update_policy": {
+        "mode": "upgrade-only",
+        "new_install": "requires-separate-owner-authorization-and-plan",
+        "preserve_active_state": true
+      },
+      "version": "0.13.26"
     }
   ],
   "schema_version": 1
