@@ -1,8 +1,8 @@
 # Stack Version
 
 ## Candidate Release
-- Stack release: `2026.12.04-fleet-auto-b66d0402975d`
-- Release date: `2026-12-04`
+- Stack release: `2026.12.05-fleet-auto-57968ca0bc41`
+- Release date: `2026-12-05`
 - Status: `source snapshot; qualification/publication evidence establishes Fleet readiness; site rollout separate`
 
 ## Included MRN-Owned Components
