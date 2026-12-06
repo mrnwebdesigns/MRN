@@ -1,0 +1,61 @@
+name: MRN content QA approval
+run-name: MRN Content Approval ${{ inputs.qa_run_id }} ${{ inputs.request_id }} ${{ inputs.request_sha256 }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      qa_run_id:
+        description: 'Exact private QA run ID; never content or credentials'
+        required: true
+        type: string
+      request_id:
+        description: 'Random 32-character request ID'
+        required: true
+        type: string
+      request_sha256:
+        description: 'SHA-256 of the immutable private request'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mrn-content-approval-${{ inputs.qa_run_id }}-${{ inputs.request_id }}
+  cancel-in-progress: false
+
+jobs:
+  approval:
+    name: approval
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: mrn-content-approval
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Validate opaque approval binding
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { lstatSync, readFileSync } from 'node:fs';
+          try {
+          assert.equal(process.env.GITHUB_REPOSITORY, 'mrnwebdesigns/MRN');
+          assert.equal(process.env.GITHUB_EVENT_NAME, 'workflow_dispatch');
+          assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
+          assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
+          const stat = lstatSync(process.env.GITHUB_EVENT_PATH);
+          assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 128 * 1024);
+          const input = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).inputs;
+          assert.equal(Object.keys(input).sort().join(','), 'qa_run_id,request_id,request_sha256');
+          assert.match(input.qa_run_id, /^[1-9][0-9]{0,15}$/);
+          assert.ok(Number.isSafeInteger(Number(input.qa_run_id)));
+          assert.match(input.request_id, /^[a-f0-9]{32}$/);
+          assert.match(input.request_sha256, /^[a-f0-9]{64}$/);
+          console.log('APPROVED_CONTENT_QA_BINDING');
+          } catch {
+            console.error('CONTENT_APPROVAL_BINDING_REJECTED');
+            process.exitCode = 1;
+          }
+          JS
