@@ -172,3 +172,20 @@ test('hosted read-only configuration cannot opt out of approved active Google ad
     assert.equal(existsSync(f.config.stateDir), false);
   }
 });
+
+test('content approval repository is explicitly pinned before state or credentials are opened', t => {
+  const f = fixture(t, ['content']);
+  f.content.approval = { repository: 'mrnwebdesigns/MRN', repositoryId: 1202407760, workflowPath: '.github/workflows/content-qa-approval.yml',
+    workflowSha256: 'b'.repeat(64), environment: 'mrn-content-approval', reviewerId: 310626530, maxAgeSeconds: 900 };
+  writeFileSync(f.config.contentEdits.policyPath, JSON.stringify(f.content));
+  assert.throws(() => loadConfig(f.file), { code: 'GITHUB_CONFIG' });
+  f.config.github.repositories['mrnwebdesigns/MRN'] = 1; f.save();
+  assert.throws(() => loadConfig(f.file), { code: 'GITHUB_CONFIG' });
+  f.config.github.repositories['mrnwebdesigns/MRN'] = 1202407760; f.save();
+  assert.equal(loadConfig(f.file).workflowPolicies.content.approval.repositoryId, 1202407760);
+  assert.equal(existsSync(f.config.stateDir), false);
+  for (const change of [{ reviewerId: 1 }, { maxAgeSeconds: 901 }, { environment: 'other' }, { unknown: true }]) {
+    writeFileSync(f.config.contentEdits.policyPath, JSON.stringify({ ...f.content, approval: { ...f.content.approval, ...change } }));
+    assert.throws(() => loadConfig(f.file));
+  }
+});

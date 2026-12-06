@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { absoluteUrl, digest, requireThat, sha } from './contracts.mjs';
 import { delegationCanonical, delegationDigest } from './delegation.mjs';
 import { ProtectedCodeQa } from './code-qa.mjs';
+import { branchHead, workflowSource } from './github.mjs';
 import { receiptFromZip } from './receipt-zip.mjs';
 import { managementTypes, managementSchemas, validateManagementEvidence, validateDraftManagement } from './content-management-contract.mjs';
 import { verifyManagementReceipt } from './content-management-qa.mjs';
@@ -18,8 +19,14 @@ const providerSource = z.object(Object.fromEntries(['child/content-acf.php', 'ch
 const managementProfile = z.object({ siteUrl: absoluteUrl, profile: managementTypes.profile,
   targets: z.array(z.object({ target: managedTargetSchema, selector: z.string().min(1).max(256),
     acfPath: acfPatchSchema.shape.path, providerSource, visibility: z.literal('draft').optional() }).strict()).min(1) }).strict();
+export const contentApprovalPolicySchema = z.object({
+  repository: z.literal('mrnwebdesigns/MRN'), repositoryId: z.literal(1202407760),
+  workflowPath: z.literal('.github/workflows/content-qa-approval.yml'), workflowSha256: sha,
+  environment: z.literal('mrn-content-approval'), reviewerId: z.literal(310626530), maxAgeSeconds: z.literal(900),
+}).strict();
 export const contentQaPolicySchema = z.object({ version: z.literal(1), repository: z.literal('mrnwebdesigns/mrn-code-qa-runner'), workflowCommit: commit,
   actor: z.string().regex(/^[A-Za-z0-9-]+\[bot\]$/), keyId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), publicKeyBase64: z.string().length(44), engineCommit: commit,
+  approval: contentApprovalPolicySchema.optional(),
   profiles: z.array(z.union([z.object({ siteUrl: absoluteUrl, profile: contentProfileSchema,
     targets: z.array(z.object({ target: contentTargetSchema, selector: z.string().min(1).max(256) }).strict()).min(1) }).strict(), managementProfile])).min(1),
 }).strict();
@@ -86,6 +93,35 @@ export function verifyContentReceipt(envelope, request, policy, runId, now = Dat
 export class ProtectedContentQa extends ProtectedCodeQa {
   workflowFile() { return 'content-qa.yml'; }
   runName(id) { return `MRN Content QA ${id}`; }
+  async dispatch(input, authorize, checkpoint) {
+    const request = this.qualifyRequest(input);
+    requireThat(this.policy.approval, 'CONTENT_APPROVAL_REQUIRED', 'Protected content QA needs the configured independent approval route.');
+    const approval = contentApprovalPolicySchema.parse(this.policy.approval);
+    requireThat(this.github.repositories[approval.repository] === approval.repositoryId,
+      'GITHUB_SCOPE', 'The content approval repository identity must be explicitly pinned.');
+    // Verify access and exact public workflow source before dispatching private QA.
+    // The existing App is reused; a rejected grant never changes credentials.
+    const api = await this.github.scoped(approval.repository, 'qa', authorize);
+    const head = await branchHead(api, 'main');
+    const file = await workflowSource(api, head, approval.workflowPath);
+    requireThat(file.sha256 === approval.workflowSha256, 'CONTENT_APPROVAL_SOURCE', 'The approval workflow changed and needs qualification.');
+    const workflow = await api('/actions/workflows/content-qa-approval.yml');
+    requireThat(workflow.path === approval.workflowPath && workflow.state === 'active' && Number.isSafeInteger(workflow.id),
+      'CONTENT_APPROVAL_WORKFLOW', 'The exact independent approval workflow is unavailable.');
+    const ticket = await super.dispatch(request, authorize, checkpoint);
+    const requestSha256 = delegationDigest(request);
+    await checkpoint({ status: 'qa_approval_dispatching', ...ticket, requestSha256 });
+    const run = await api('/actions/workflows/content-qa-approval.yml/dispatches', 'POST', {
+      ref: 'main', inputs: { qa_run_id: String(ticket.runId), request_id: ticket.requestId, request_sha256: requestSha256 },
+    });
+    requireThat(Number.isSafeInteger(run.workflow_run_id) && run.workflow_run_id > 0
+      && run.html_url === `https://github.com/${approval.repository}/actions/runs/${run.workflow_run_id}`,
+    'CONTENT_APPROVAL_DISPATCH_UNKNOWN', 'Approval dispatch did not return an exact run identity. Do not redispatch.');
+    const approvedTicket = { ...ticket, approval: { runId: run.workflow_run_id, url: run.html_url,
+      workflowId: workflow.id, workflowCommit: head, requestSha256 } };
+    await checkpoint({ status: 'qa_awaiting_independent_approval', ...approvedTicket });
+    return approvedTicket;
+  }
   verifyReceipt(envelope, request, runId, reportSha256) {
     if (request.kind !== 'content-management') return verifyContentReceipt(envelope, request, this.policy, runId);
     request = this.qualifyRequest(request);

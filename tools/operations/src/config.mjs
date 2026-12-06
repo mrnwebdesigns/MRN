@@ -64,6 +64,12 @@ export function loadConfig(file) {
     content: config.contentEdits ? contentQaPolicySchema.parse(readJson(config.contentEdits.policyPath)) : null,
   };
   const repositories = new Set(Object.values(workflowPolicies).filter(Boolean).map(policy => policy.repository));
+  const contentApproval = workflowPolicies.content?.approval;
+  if (contentApproval) {
+    requireThat(config.github.repositories[contentApproval.repository] === contentApproval.repositoryId,
+      'GITHUB_CONFIG', 'Pin the exact public approval repository before content QA dispatch.');
+    repositories.add(contentApproval.repository);
+  }
   for (const profile of workflowPolicies.code?.profiles || [])
     if (profile.source.mode === 'git') repositories.add(profile.source.repository.slice('https://github.com/'.length));
   for (const repository of repositories)

@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPublicKey, verify } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { contentQaFixture, makePlan, original, target, profile } from './fixtures/content.mjs';
 import { contentSchemas, validateContentPlan, validateContentMigration, contentSnapshot, contentPaths, contentPlanDescriptor } from '../src/content-contract.mjs';
 import { contentCandidate, verifyContentReceipt, ProtectedContentQa, contentQaPolicySchema, managementQaInput, managementReportFromZip } from '../src/content-qa.mjs';
@@ -151,4 +154,93 @@ test('content QA cannot expand company qualification or omit the exact render as
   assert.throws(() => f.qa.profile(original.site_url, { ...target, post_id: 43 }, profile), { code: 'CONTENT_TARGET_UNQUALIFIED' });
   assert.throws(() => f.qa.profile(original.site_url, target, { ...profile, ownership: 'builder' }), { code: 'CONTENT_PROFILE_UNQUALIFIED' });
   assert.equal(f.qa.workflowFile(), 'content-qa.yml');
+});
+
+const approvalWorkflowBytes = readFileSync(new URL('../../../.github/workflows/content-qa-approval.yml', import.meta.url));
+function approvalDispatchFixture(requestFactory = contentQaFixture) {
+  const f = requestFactory(), publicRepository = 'mrnwebdesigns/MRN', head = 'd'.repeat(40), calls = [], checkpoints = [];
+  const approval = { repository: publicRepository, repositoryId: 1202407760, workflowPath: '.github/workflows/content-qa-approval.yml',
+    workflowSha256: digest(approvalWorkflowBytes), environment: 'mrn-content-approval', reviewerId: 310626530, maxAgeSeconds: 900 };
+  const policy = contentQaPolicySchema.parse({ ...f.policy, approval });
+  const state = { badSource: false, publicDenied: false, unknownDispatch: false, privateUnknown: false };
+  const publicApi = async (path, method = 'GET', body) => {
+    calls.push({ repository: publicRepository, path, method, body });
+    if (state.publicDenied) throw Object.assign(Error('Denied'), { code: 'GITHUB_DENIED' });
+    if (path === '/git/ref/heads/main') return { ref: 'refs/heads/main', object: { type: 'commit', sha: head } };
+    if (path === `/git/commits/${head}`) return { sha: head, tree: { sha: '1'.repeat(40) } };
+    const tree = ['/git/trees/' + '1'.repeat(40), '/git/trees/' + '2'.repeat(40), '/git/trees/' + '3'.repeat(40)].indexOf(path);
+    if (tree >= 0) return { sha: String(tree + 1).repeat(40), truncated: false, tree: [{ path: ['.github', 'workflows', 'content-qa-approval.yml'][tree],
+      mode: tree === 2 ? '100644' : '040000', type: tree === 2 ? 'blob' : 'tree', sha: String(tree + 2).repeat(40) }] };
+    if (path === '/git/blobs/' + '4'.repeat(40)) {
+      const bytes = state.badSource ? Buffer.from('changed workflow') : approvalWorkflowBytes;
+      return { sha: '4'.repeat(40), encoding: 'base64', content: bytes.toString('base64'), size: bytes.length };
+    }
+    if (path === '/actions/workflows/content-qa-approval.yml') return { id: 42, path: approval.workflowPath, state: 'active' };
+    assert.equal(path, '/actions/workflows/content-qa-approval.yml/dispatches'); assert.equal(method, 'POST');
+    return state.unknownDispatch ? {} : { workflow_run_id: 456, html_url: `https://github.com/${publicRepository}/actions/runs/456` };
+  };
+  const privateApi = async (path, method = 'GET', body) => {
+    calls.push({ repository: policy.repository, path, method, body });
+    if (path === '/git/ref/heads/main') return { ref: 'refs/heads/main', object: { type: 'commit', sha: policy.workflowCommit } };
+    if (path === '/actions/workflows/content-qa.yml') return { id: 43, path: '.github/workflows/content-qa.yml', state: 'active' };
+    assert.equal(path, '/actions/workflows/content-qa.yml/dispatches'); assert.equal(method, 'POST');
+    return state.privateUnknown ? {} : { workflow_run_id: 123, html_url: `https://github.com/${policy.repository}/actions/runs/123` };
+  };
+  const github = { repositories: { [publicRepository]: 1202407760, [policy.repository]: 99 }, scoped: async (repository, mode, authorize) => {
+    assert.equal(mode, 'qa'); await authorize(); return repository === publicRepository ? publicApi : privateApi;
+  } };
+  return { ...f, policy, github, state, calls, checkpoints, qa: new ProtectedContentQa(github, policy),
+    dispatch: () => new ProtectedContentQa(github, policy).dispatch(f.request, async () => {}, async state => checkpoints.push(state)) };
+}
+for (const [name, factory] of [['core', contentQaFixture], ['ACF', managementUnit]]) {
+  test(`protected ${name} dispatch publishes only the three opaque fields after private QA acknowledgement`, async () => {
+    const f = approvalDispatchFixture(factory), ticket = await f.dispatch();
+    const posts = f.calls.filter(c => c.method === 'POST'); assert.equal(posts.length, 2);
+    assert.equal(posts[0].repository, f.policy.repository); assert.equal(posts[1].repository, 'mrnwebdesigns/MRN');
+    assert.deepEqual(posts[1].body, { ref: 'main', inputs: { qa_run_id: '123', request_id: f.request.request_id, request_sha256: delegationDigest(f.request) } });
+    assert.deepEqual(Object.keys(posts[1].body.inputs).sort(), ['qa_run_id', 'request_id', 'request_sha256']);
+    assert.doesNotMatch(JSON.stringify(posts[1]), /site_url|post_content|new_value|acf_values|runtime_url/);
+    assert.equal(ticket.runId, 123); assert.equal(ticket.approval.runId, 456);
+    assert.equal(ticket.approval.requestSha256, delegationDigest(f.request));
+    assert.deepEqual(f.checkpoints.map(c => c.status), ['qa_dispatching', 'qa_approval_dispatching', 'qa_awaiting_independent_approval']);
+    assert.equal(f.checkpoints[1].runId, 123);
+  });
+}
+for (const [failure, code] of [['badSource', 'CONTENT_APPROVAL_SOURCE'], ['publicDenied', 'GITHUB_DENIED'],
+  ['unknownDispatch', 'CONTENT_APPROVAL_DISPATCH_UNKNOWN'], ['privateUnknown', 'QA_DISPATCH_UNKNOWN']]) {
+  test(`approval dispatch fails closed for ${failure} without redispatch`, async () => {
+    const f = approvalDispatchFixture(); f.state[failure] = true;
+    await assert.rejects(f.dispatch(), { code });
+    const posts = f.calls.filter(c => c.method === 'POST');
+    assert.equal(posts.length, failure === 'unknownDispatch' ? 2 : failure === 'privateUnknown' ? 1 : 0);
+    if (failure === 'unknownDispatch') assert.equal(f.checkpoints.at(-1).runId, 123);
+  });
+}
+test('missing approval route and changed public repository identity reject before dispatch', async () => {
+  const f = approvalDispatchFixture(); delete f.policy.approval;
+  await assert.rejects(new ProtectedContentQa(f.github, f.policy).dispatch(f.request, async () => {}, async () => {}), { code: 'CONTENT_APPROVAL_REQUIRED' });
+  const g = approvalDispatchFixture(); g.github.repositories['mrnwebdesigns/MRN'] = 1;
+  await assert.rejects(g.dispatch(), { code: 'GITHUB_SCOPE' }); assert.equal(g.calls.length, 0);
+});
+test('public workflow validates opaque data locally without revealing rejected values', t => {
+  const workflow = approvalWorkflowBytes.toString(), root = mkdtempSync(join(tmpdir(), 'mrn-opaque-approval-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const script = workflow.split("node --input-type=module <<'JS'\n")[1]?.split('\n          JS')[0].replace(/^          /gm, '');
+  assert.ok(script); assert.doesNotMatch(workflow, /secrets\.|actions\/(?:checkout|upload-artifact|download-artifact)|request\.json/);
+  assert.deepEqual([...workflow.matchAll(/^      ([a-z_0-9]+):/gm)].map(m => m[1]), ['qa_run_id', 'request_id', 'request_sha256']);
+  const event = join(root, 'event.json'), input = { qa_run_id: '123', request_id: 'b'.repeat(32), request_sha256: 'c'.repeat(64) };
+  const run = (inputs, changes = {}) => {
+    writeFileSync(event, JSON.stringify({ inputs }), { mode: 0o600 });
+    return spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8',
+      env: { GITHUB_REPOSITORY: 'mrnwebdesigns/MRN', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main',
+        GITHUB_RUN_ATTEMPT: '1', GITHUB_EVENT_PATH: event, ...changes } });
+  };
+  const valid = run(input); assert.equal(valid.status, 0, valid.stderr); assert.equal(valid.stdout, 'APPROVED_CONTENT_QA_BINDING\n');
+  const sentinel = 'PRIVATE-CONTENT-SENTINEL';
+  for (const [fields, env] of [[{ ...input, site_url: sentinel }, {}], [{ ...input, request_id: sentinel }, {}],
+    [{ ...input, qa_run_id: '9007199254740993' }, {}], [input, { GITHUB_RUN_ATTEMPT: '2' }],
+    [input, { GITHUB_REF: 'refs/heads/other' }], [{ ...input, request_sha256: sentinel }, {}]]) {
+    const result = run(fields, env); assert.equal(result.status, 1); assert.equal(result.stdout, '');
+    assert.equal(result.stderr, 'CONTENT_APPROVAL_BINDING_REJECTED\n'); assert.doesNotMatch(result.stderr, /PRIVATE-CONTENT-SENTINEL/);
+  }
 });

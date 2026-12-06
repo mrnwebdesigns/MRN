@@ -385,3 +385,33 @@ installations through the existing CLI returned 403 because that token cannot
 list installations; this neither proves nor grants the App's artifact-read
 permission. Live App access, owner-signed catalog population, safe supervisor
 extraction and encrypted cache delivery remain unverified integration work.
+
+### Content QA approval-only handoff
+
+Protected content QA dispatch requires an explicit `approval` authority in its
+existing content policy: public repository `mrnwebdesigns/MRN` (ID 1202407760),
+workflow `.github/workflows/content-qa-approval.yml`, SHA-256 of its exact bytes,
+environment `mrn-content-approval`, reviewer ID 310626530 and a fixed 900-second
+proof age. Add this repository ID to the existing GitHub App repository allowlist;
+missing or mismatched scope rejects configuration before credentials or state are
+opened. Verify existing App Contents-read/Actions-write permissions without
+changing grants or using another identity.
+
+The gateway verifies the public main workflow's exact source before starting
+private QA, captures the private run acknowledgement, then dispatches public
+approval with exactly `qa_run_id`, `request_id` and `request_sha256`. Full
+content/ACF requests remain in the private runner. Checkpoints retain the private
+run ID before the second dispatch. A lost/invalid acknowledgement is an uncertain
+outcome requiring inspection, never an automatic redispatch. The public workflow
+has no checkout, candidate execution, secret access or artifact upload. Only its
+opaque three-field binding is public.
+
+The private signer independently verifies actual non-self review, immutable
+workflow source, exact run/request/hash binding, freshness and environment
+restrictions before using its separate content key. A public success alone is
+insufficient. Private qualification, exact artifacts, receipt purposes,
+MainWP/Google authorization, explicit change approval, backup, replay protection,
+locking, audit, verification and recovery remain mandatory. Missing approval or
+signing configuration fails closed; this source change activates no site or
+production capability. Existing native editing/recovery acceptance is retained
+separately from qualification of this approval boundary.
