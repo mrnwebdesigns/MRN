@@ -688,6 +688,9 @@ final class MRN_Updraft_MainWP_Policy {
 	 * @return array|WP_Error
 	 */
 	public static function maintenance_backup( $nonce ) {
+		if ( self::is_native_nonce( $nonce ) ) {
+			return self::maintenance_native_backup( $nonce );
+		}
 		$valid = self::verify_backup( $nonce );
 		if ( is_wp_error( $valid ) ) {
 			return $valid;
@@ -728,6 +731,38 @@ final class MRN_Updraft_MainWP_Policy {
 			);
 		}
 		return self::failure( 'maintenance_backup_label_required' );
+	}
+
+	/** A native Kinsta snapshot receipt uses a fixed-prefix nonce, never an Updraft one.
+	 *
+	 * @param mixed $nonce Candidate nonce.
+	 * @return bool
+	 */
+	public static function is_native_nonce( $nonce ) {
+		return is_string( $nonce ) && 1 === preg_match( '/^6b696e73[a-f0-9]{32}$/D', $nonce );
+	}
+
+	/** A native Kinsta snapshot is verified by the Dashboard with Kinsta's own API.
+	 *
+	 * This site cannot see that snapshot, so it only confirms that it really runs on
+	 * Kinsta and returns no completion time or remote claim. The Dashboard supplies
+	 * and enforces receipt freshness, and the maintenance ledger still spends each
+	 * nonce once. It never reads Updraft state, so it cannot stand in for Updraft.
+	 *
+	 * @param string $nonce Native receipt nonce.
+	 * @return array|WP_Error
+	 */
+	private static function maintenance_native_backup( $nonce ) {
+		if ( ! defined( 'KINSTAMU_VERSION' ) || ! defined( 'ABSPATH' ) || 0 !== strpos( wp_normalize_path( ABSPATH ), '/www/' ) ) {
+			return self::failure( 'native_environment_required' );
+		}
+		return array(
+			'provider'           => 'kinsta',
+			'nonce'              => $nonce,
+			'database_only'      => false,
+			'remote_verified'    => false,
+			'native_environment' => true,
+		);
 	}
 
 	/** Exact component deletion through Updraft's S3 engine, then history readback. */

@@ -100,6 +100,13 @@ Runtime browser, accessibility, API, and performance checks should be run separa
 
 ## Guarded MainWP maintenance
 
+Kinsta-hosted sites use a native Kinsta snapshot instead of an Updraft backup.
+The Dashboard checks that snapshot with Kinsta and passes only its one-use nonce
+(fixed prefix `6b696e73`). This guard accepts such a nonce only when the site
+runs on Kinsta (Kinsta MU plugin present and a `/www/` root) and reports no
+completion time or remote claim; the Dashboard owns freshness and expiry. An
+Updraft nonce is never accepted for a Kinsta snapshot, or the reverse.
+
 After each successful native update, the batch admits only the selected item's
 approved version and new code tree into its next expected state. Activation,
 theme selection, core and every other installed entry must remain unchanged.
