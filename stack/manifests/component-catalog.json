@@ -698,7 +698,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "0.8.14"
+      "version": "0.8.15"
     },
     {
       "classification": "shared-feature",

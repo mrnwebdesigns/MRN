@@ -1,6 +1,6 @@
 === MRN Updraft Backup Policy ===
 Contributors: mrnwebdesigns
-Stable tag: 0.8.14
+Stable tag: 0.8.15
 Tested up to: 7.1
 Requires PHP: 7.4
 
@@ -14,6 +14,9 @@ Supports the shared Stack loader or the standalone MU bootstrap. See README.md
 for configuration, prerequisites, domain cutover, and verification details.
 
 == Changelog ==
+
+= 0.8.15 =
+* Let guarded MainWP maintenance accept a Dashboard-verified native Kinsta snapshot receipt on Kinsta-hosted sites only. Updraft sites still require their own verified Updraft backup, and each receipt nonce is still spent once.
 
 = 0.8.14 =
 * Add an off-by-default, WP-CLI-issued one-time WPForms test pass: CAPTCHA is skipped for one submission, mail goes only to an MRN test address, integrations do not run and the test entry can be verified and removed.
