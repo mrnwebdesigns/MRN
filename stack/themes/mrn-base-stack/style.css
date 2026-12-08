@@ -4,7 +4,7 @@ Theme URI: https://mrndev.io/
 Author: MRN Web Designs
 Author URI: https://mrndev.io/
 Description: Stack starter theme for MRN sites. Includes builder-aware templates, reusable-block support, and a clean development shell for site builds.
-Version: 1.6.17
+Version: 1.6.18
 Tested up to: 6.8
 Requires PHP: 8.0
 License: GNU General Public License v2 or later
@@ -3383,6 +3383,10 @@ button.mrn-ui__link--button {
 
 .mrn-tabbed-layout--transition-fade .mrn-tabbed-layout__panel.is-active {
 	animation: mrn-tabbed-layout-fade-in 220ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.mrn-tabbed-layout--transition-fade .mrn-tabbed-layout__panel.is-active { animation: none; }
 }
 
 .mrn-tabbed-layout--transition-text-swipe {

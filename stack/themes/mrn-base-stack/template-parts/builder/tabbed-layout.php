@@ -25,7 +25,8 @@ $equal_heights      = ! empty( $row['equal_panel_heights'] );
 $switch_effect      = isset( $row['tab_switch_effect'] ) ? sanitize_key( (string) $row['tab_switch_effect'] ) : 'instant';
 $mobile_accordion   = 'accordion' === ( $row['tab_mobile_behavior'] ?? '' );
 $mobile_breakpoint  = '991' === ( $row['tab_mobile_breakpoint'] ?? '' ) ? '991' : '767';
-if ( $mobile_accordion ) { $switch_effect = 'instant'; $equal_heights = false; }
+// A phone accordion keeps a Fade switch (a CSS fade on the active panel); the other effects need the tab strip.
+if ( $mobile_accordion ) { $switch_effect = 'fade' === $switch_effect ? 'fade' : 'instant'; $equal_heights = false; }
 $uses_slider        = 'slide' === $switch_effect;
 $bottom_accent      = ! empty( $row['bottom_accent'] );
 $accent_slug        = isset( $row['bottom_accent_style'] ) ? (string) $row['bottom_accent_style'] : '';
