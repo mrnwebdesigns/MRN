@@ -17,3 +17,11 @@ Validation before deployment:
 No new endpoints, content writes, publishing handlers, polling or form-wide observer. ACF/WordPress remain owners of fields, serialization, nonces and capabilities. Native media and embedded SEOPress boundaries remain unchanged.
 
 Authenticated team-site editor navigation and save/reload validation remain pending sign-in. Existing whole-editor CPU, residual save latency and Hub provisioning/restart blockers remain open. A fresh backup and exact-file deployment receipt must be recorded before calling this installed.
+
+## Installed development review
+
+Source `c08b988bc5807de2a4838457abe8c25733fbe688` is installed on the exact team-review host. All 12 installed hashes and all six served CSS/JS asset hashes match. A fresh labeled database-only S3 backup completed and was verified before activation; the private package retains rollback files. See [installed-editor-followup.json](installed-editor-followup.json).
+
+Post-deploy public browser smoke and REST checks passed. Explicit broader MRN QA is **not green**: the public homepage cookie-consent customization panel has four contrast findings, and its response time exceeded the page-speed threshold (TTFB 3.007s). The new editor assets are absent from the public homepage. These out-of-scope site findings remain recorded; no frontend or consent settings were changed. Public CWV reported LCP 2.52s (advisory), CLS 0.00275 and INP 16ms.
+
+Authenticated editor/save checks are still pending normal sign-in. Installation is available for bounded team review, not release/Fleet signoff.

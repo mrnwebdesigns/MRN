@@ -1,0 +1,233 @@
+{
+  "status": "installed-review-not-release-qualified",
+  "commit": "c08b988bc5807de2a4838457abe8c25733fbe688",
+  "files": {
+    "mu-plugins/mrn-admin-ui-css/appearance.js": {
+      "before": "db32cb75084ff7214d91f30ca421b1d4fa1d25ff22b0332c4a536438f5055b56",
+      "after": "5d37eff0540621c03ea3c24e110d3150096f1e212970aff1b77870a348144187"
+    },
+    "mu-plugins/mrn-admin-ui-css/editor-appearance.css": {
+      "before": null,
+      "after": "d52147c6e35b61862060239796031d9bef8a428d94faa2f55290ae9c8e9e83c4"
+    },
+    "mu-plugins/mrn-admin-ui-css/editor-appearance.js": {
+      "before": null,
+      "after": "680178ed37dd461d7b2fb52d8a816bb4b6de154c9dd4b5a789c2d329d27bf049"
+    },
+    "mu-plugins/mrn-admin-ui-css/editor-appearance.php": {
+      "before": null,
+      "after": "71216c78ef6e0db44d9e9a2aac158c2be82b8f278d9d68ea49d97cc6477a4081"
+    },
+    "mu-plugins/mrn-admin-ui-css/editor-content.css": {
+      "before": null,
+      "after": "c5f9bdb6233314e517225ebace1c16ba44b27ddec111644556a4a362738055cf"
+    },
+    "mu-plugins/mrn-admin-ui-css/mrn-admin-ui-css.php": {
+      "before": "9edb74b2b6e40d04bf8a5e75d401a36b544d17bafc275007236620d828a61f28",
+      "after": "9460ce426eabe31fbbb2f398b178280dbdc778a9f8757ef8c3fa1cbd6267737e"
+    },
+    "mu-plugins/mrn-admin-ui-css/mrn-editor-workspace.css": {
+      "before": "29f02e9658753bb3b11f2470c396ed4d220479851c36bbcb2315534208cc37a9",
+      "after": "683b8f181db39c9a1316615c952a43d39504a3c40b30cd3edcbd8bb5b8dd4349"
+    },
+    "mu-plugins/mrn-admin-ui-css/stack.lock": {
+      "before": "e30ede6b659c98c36b3a21e9dd5f4328c3286908096f4af8c96b451286d0ce2e",
+      "after": "2da46b85165370f20421d189786ee9fe5391cbf52957af92e99c6cf5d2e15a1e"
+    },
+    "mu-plugins/mrn-editor-lockdown/assets/section-navigator.js": {
+      "before": "8bb4928abc8f7471d793d4cf985b36c8dd8f6d0e332927bae8c164f0abd47f43",
+      "after": "81a731bc194a2466a84bd40387df184dddef1b35b32a44917282d12a302c9561"
+    },
+    "mu-plugins/mrn-editor-lockdown/includes/section-navigator.php": {
+      "before": "63266a41c99a47afed3b52ec7c4e315cfe07be3975b1ebf1a5594da5997c5e59",
+      "after": "cc52b753950a2cbf95bb490de98d2fc6632cc562590cebd35e6e3e2351cc332b"
+    },
+    "mu-plugins/mrn-editor-lockdown/mrn-editor-lockdown.php": {
+      "before": "15e6660d09d003ec2d6a5e3de891172f36d533ea83c04d7885c3b86010454d7d",
+      "after": "042e0de6e44012fe7c824f7e8d10deef31aba01d7619d114214703f630b7bbfb"
+    },
+    "mu-plugins/mrn-editor-lockdown/stack.lock": {
+      "before": "530f021f941c5866ba4d2b149ece4bd1546032d345e2018bcdf4a9b359937971",
+      "after": "a8079c0822382ad7df11401e23c54ebc56cadfb8086a41498012a593270ceda4"
+    }
+  },
+  "identity": {
+    "home": "https://mrnwebdesigns.mrndev.io",
+    "siteurl": "https://mrnwebdesigns.mrndev.io",
+    "environment": "development",
+    "stylesheet": "mrnwebdesigns-child",
+    "template": "mrn-base-stack",
+    "pilot": true,
+    "ui": true,
+    "backup": true,
+    "services": [
+      "s3"
+    ]
+  },
+  "backup": {
+    "valid": true,
+    "nonce": "94fedce9fef5",
+    "label": "pre-admin-review-c08b988bc580",
+    "database_size": 15299666,
+    "sha256": "8a1fc121fc9a840add934db5c8776e9a44fbbeddfb3ca6778804def129471212",
+    "services": [
+      "s3"
+    ],
+    "has_file_backup": false,
+    "always_keep": false,
+    "log_complete": true,
+    "log_uploaded": true,
+    "log_failed": false
+  },
+  "host": "mrnwebdesigns.mrndev.io",
+  "date": "2026-12-08",
+  "archive_sha256": "11ea2327624f3707df48693b8bf794257424088b4a49b50258cc141c2a9e9331",
+  "private_transaction": "/home/mrnwebdesigns-stack/review-private/editor-dark-c08b988b",
+  "served_assets": [
+    {
+      "match": true,
+      "name": "mu-plugins/mrn-admin-ui-css/appearance.js",
+      "sha256": "5d37eff0540621c03ea3c24e110d3150096f1e212970aff1b77870a348144187",
+      "status": 200
+    },
+    {
+      "match": true,
+      "name": "mu-plugins/mrn-admin-ui-css/editor-appearance.css",
+      "sha256": "d52147c6e35b61862060239796031d9bef8a428d94faa2f55290ae9c8e9e83c4",
+      "status": 200
+    },
+    {
+      "match": true,
+      "name": "mu-plugins/mrn-admin-ui-css/editor-appearance.js",
+      "sha256": "680178ed37dd461d7b2fb52d8a816bb4b6de154c9dd4b5a789c2d329d27bf049",
+      "status": 200
+    },
+    {
+      "match": true,
+      "name": "mu-plugins/mrn-admin-ui-css/editor-content.css",
+      "sha256": "c5f9bdb6233314e517225ebace1c16ba44b27ddec111644556a4a362738055cf",
+      "status": 200
+    },
+    {
+      "match": true,
+      "name": "mu-plugins/mrn-admin-ui-css/mrn-editor-workspace.css",
+      "sha256": "683b8f181db39c9a1316615c952a43d39504a3c40b30cd3edcbd8bb5b8dd4349",
+      "status": 200
+    },
+    {
+      "match": true,
+      "name": "mu-plugins/mrn-editor-lockdown/assets/section-navigator.js",
+      "sha256": "81a731bc194a2466a84bd40387df184dddef1b35b32a44917282d12a302c9561",
+      "status": 200
+    }
+  ],
+  "verification": {
+    "installed_hashes": 12,
+    "components": {
+      "mrn-admin-ui-css": "3.3.9",
+      "mrn-editor-lockdown": "1.0.45"
+    },
+    "component_qa": "Both passed standard/site-only before installation; staged snapshot commit gate passed.",
+    "deployment_transaction_tests": 7,
+    "public_browser_smoke": "passed",
+    "rest": "HTTP 200",
+    "public_homepage": "HTTP 200; no new editor assets included",
+    "post_deploy_accessibility": "Failed: 4 contrast findings in SEOPress cookie consent customization panel on homepage, outside changed admin assets.",
+    "post_deploy_performance": "Failed: homepage TTFB 3.007s; CWV LCP 2.52s advisory, CLS 0.00275, INP 16ms.",
+    "authenticated_admin": "Pending normal user sign-in; no live editor save/reload assertion.",
+    "remaining_release_gates": [
+      "Whole-editor CPU",
+      "Residual native-save latency",
+      "Hub provisioning/restart",
+      "Authenticated native editor verification",
+      "Public cookie-panel contrast and homepage timing findings"
+    ]
+  },
+  "editor_theme_fixture": {
+    "results": [
+      {
+        "preference": "light",
+        "system": "light",
+        "width": 1440,
+        "contentPreserved": true,
+        "dynamicEditors": true,
+        "axeViolations": 0
+      },
+      {
+        "preference": "light",
+        "system": "light",
+        "width": 390,
+        "contentPreserved": true,
+        "dynamicEditors": true,
+        "axeViolations": 0
+      },
+      {
+        "preference": "dark",
+        "system": "light",
+        "width": 1440,
+        "contentPreserved": true,
+        "dynamicEditors": true,
+        "axeViolations": 0
+      },
+      {
+        "preference": "dark",
+        "system": "light",
+        "width": 390,
+        "contentPreserved": true,
+        "dynamicEditors": true,
+        "axeViolations": 0
+      },
+      {
+        "preference": "system",
+        "system": "dark",
+        "width": 1440,
+        "contentPreserved": true,
+        "dynamicEditors": true,
+        "axeViolations": 0
+      },
+      {
+        "preference": "system",
+        "system": "dark",
+        "width": 390,
+        "contentPreserved": true,
+        "dynamicEditors": true,
+        "axeViolations": 0
+      },
+      {
+        "preference": "system",
+        "system": "light",
+        "width": 1440,
+        "contentPreserved": true,
+        "dynamicEditors": true,
+        "axeViolations": 0
+      },
+      {
+        "preference": "system",
+        "system": "light",
+        "width": 390,
+        "contentPreserved": true,
+        "dynamicEditors": true,
+        "axeViolations": 0
+      }
+    ]
+  },
+  "outline_fixture": {
+    "result": "passed",
+    "checks": [
+      "authored titles",
+      "row ownership",
+      "column labels",
+      "leaf groups",
+      "collapsed navigation",
+      "rename",
+      "sort",
+      "append",
+      "remove",
+      "conditional visibility",
+      "mobile",
+      "no form mutations",
+      "axe"
+    ],
+    "axeViolations": 0
+  }
+}
