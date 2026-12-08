@@ -2021,7 +2021,7 @@
         "state": "confirmed-independent-dashboard"
       },
       "target_tier": "dashboard-only",
-      "version": "0.13.27"
+      "version": "0.13.30"
     },
     {
       "classification": "operations-policy",
