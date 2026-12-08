@@ -415,3 +415,21 @@ locking, audit, verification and recovery remain mandatory. Missing approval or
 signing configuration fails closed; this source change activates no site or
 production capability. Existing native editing/recovery acceptance is retained
 separately from qualification of this approval boundary.
+
+### Protected native editorial qualification
+
+The existing native fixture now has an explicit protected-QA mode. It uses the
+real content producer and independent approval workflow; the old keyless mode
+continues to report protected QA as false. The protected mode admits only the
+reviewed native Child title/body profile and rejects SSH and ACF substitutions.
+Each forward and inverse operation must obtain its own current signed receipt
+and native MainWP recovery evidence.
+
+The workflow option defaults to false and runs only on the existing fixture
+branch behind mrn-phase3-native. Its dedicated App key must come from that
+protected environment, is consumed in memory by the MCP supervisor and removed
+from the child-process environment, and must match the enrolled public
+fingerprint. The content signing key stays in the separate private runner.
+No production credential, new service or production execution path is added.
+The private runner pin must equal independently reviewed main before dispatch;
+an unmerged candidate deliberately fails closed.

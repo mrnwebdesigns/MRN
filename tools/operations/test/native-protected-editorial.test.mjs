@@ -4,7 +4,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ProtectedContentQa, contentQaPolicySchema } from '../src/content-qa.mjs';
 import { GithubApp } from '../src/github.mjs';
-import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedApproval } from './runtime/native-protected-editorial.mjs';
+import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedApproval, takeNativeProtectedCredential } from './runtime/native-protected-editorial.mjs';
 import { profile } from './fixtures/content.mjs';
 // Unit data only. This proves composition guards, not hosted approval or QA.
 const key=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
@@ -61,4 +61,41 @@ test('old keyless composition remains separate and cannot claim protected QA',()
  assert.match(source,/protectedQaVerified: fixture.protectedQa/);
  assert.match(source,/NATIVE_PROTECTED_RENDERER_DRIFT/);
  assert.match(source,/NATIVE_PROTECTED_ACF_NOT_ENROLLED/);
+});
+
+test('protected App custody fails closed and removes key material before any child can inherit it',()=>{
+ const normal={};assert.equal(takeNativeProtectedCredential(normal),null);
+ const base={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'mrnwebdesigns/MRN',
+  GITHUB_REF:'refs/heads/codex/enhanced-mcp-workflows',GITHUB_EVENT_NAME:'workflow_dispatch',
+  GITHUB_RUN_ATTEMPT:'1',MRN_EDITORIAL_PREVIEW_ONLY:'0',MRN_DISPOSABLE_PROTECTED_QA:'1'};
+ for(const patch of [{},{MRN_DISPOSABLE_PROTECTED_QA:'0'},{GITHUB_REPOSITORY:'other/repo'},
+  {GITHUB_REF:'refs/heads/main'},{GITHUB_EVENT_NAME:'pull_request'},{GITHUB_RUN_ATTEMPT:'2'},
+  {MRN_EDITORIAL_PREVIEW_ONLY:'1'},{MRN_DISPOSABLE_EDITORIAL_ACF:'1'},
+  {MRN_DISPOSABLE_CONTENT_SSH:'1'}]) {
+   const env={...base,MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY:'synthetic invalid key only',...patch};
+   assert.throws(()=>takeNativeProtectedCredential(env));
+   assert.equal(Object.hasOwn(env,'MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY'),false);
+ }
+ const env={...base,MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY:key.export({format:'pem',type:'pkcs8'})};
+ assert.throws(()=>takeNativeProtectedCredential(env),/KEY_MISMATCH/);
+ assert.equal(Object.hasOwn(env,'MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY'),false);
+});
+test('hosted protected mode is explicit, independently gated and cannot use the SSH/ACF fixture path',()=>{
+ const workflow=readFileSync(new URL('../../../.github/workflows/operations-ci.yml',import.meta.url),'utf8');
+ assert.match(workflow,/editorial_protected_qa:/);
+ assert.match(workflow,/EDITORIAL_PROTECTED_QA.*true/);
+ assert.match(workflow,/EDITORIAL_ACF.*false.*EDITORIAL_SSH.*false/);
+ assert.match(workflow,/pinNativeRuntime/);
+ const source=readFileSync(new URL('./runtime/check-provider.mjs',import.meta.url),'utf8');
+ assert.ok(source.indexOf('takeNativeProtectedCredential(process.env)')<source.indexOf('await nativeEditorialFixture'));
+});
+
+test('protected runtime enrollment never replaces the accepted keyless source baseline',()=>{
+ const original=JSON.parse(readFileSync(new URL('./runtime/editorial-sources.json',import.meta.url)));
+ const protectedSource=JSON.parse(readFileSync(new URL('./runtime/protected-editorial-sources.json',import.meta.url)));
+ assert.equal(original.runner.commit,'82782c9df6f982af9daadb1248b3a1c6877b71ed');
+ assert.equal(protectedSource.runner.commit,'756c4802b76c583a415e615bb2497ea43c88044e');
+ assert.deepEqual(protectedSource.provider,original.provider);assert.deepEqual(protectedSource.transport,original.transport);
+ const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
+ assert.match(source,/protectedQa\|\|protectedKey \? '.\/protected-editorial-sources.json' : '.\/editorial-sources.json'/);
 });

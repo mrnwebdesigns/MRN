@@ -1,5 +1,6 @@
-// Owned disposable MCP composition: actual keyless QA and native MainWP recovery.
-// No production signer, Google identity, GitHub provenance or client is claimed.
+// Owned disposable MCP composition with native MainWP recovery.
+// Keyless fixture QA and real protected QA are explicitly separate modes.
+// OAuth/Directory identities remain synthetic; no live client is qualified.
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, unlinkSync, lstatSync, existsSync } from 'node:fs';
@@ -16,12 +17,12 @@ import { responseEvidence } from '../../src/probe.mjs';
 import { payload, toolNames } from '../../src/mainwp.mjs';
 import { acfScalar } from '../../src/content.mjs';
 import { nativeProfileCapturePhp } from './native-content.mjs';
-import { nativeProtectedQa, nativeProtectedSigner } from './native-protected-editorial.mjs';
+import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedProducer } from './native-protected-editorial.mjs';
 export const nativeEditorialParityProjectionPhp = `if(($v["success"]??false)!==true){echo wp_json_encode(array("success"=>false,"stage"=>in_array($v["stage"]??null,array("input","activation","core","extensions","roots","render_options","metadata","encoding"),true)?$v["stage"]:"withheld"));return;}$c=static function($x)use(&$c){if(is_array($x)){if(array_keys($x)!==range(0,count($x)-1))ksort($x,SORT_STRING);foreach($x as&$y)$y=$c($y);}return $x;};$h=array();foreach(($v["manifest"]??array())as$k=>$x)$h[$k]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));foreach(($v["manifest"]["render_options"]??array())as$x)$h["render_options:".$x["key"]]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));$meta=array();foreach(($v["manifest"]["target_meta"]??array())as$x)$meta[hash("sha256",wp_json_encode($x["key"],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS))]=array("sha256"=>hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS)),"types"=>array_column($x["values"],"type"));echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null,"sections"=>$h,"metadata"=>(object)$meta,"runtime"=>array("extensions"=>array_column($v["manifest"]["php_extensions"],"name"),"languagePresent"=>array_values(array_filter($v["manifest"]["render_options"],static function($x){return $x["key"]==="WPLANG";}))[0]["present"])));`;
 const origin = 'https://child.fixture.example.invalid';
 const options = ['WPLANG', 'blog_charset', 'blogdescription', 'blogname', 'html_type', 'mainwp_child_changes_logs_enabled', 'mainwp_child_recent_custom_cpt_ids_limit', 'permalink_structure', 'show_on_front'];
 const guard = `if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!defined('WP_CLI')||!WP_CLI||wp_get_environment_type()!=='local'||home_url()!=='https://wpcontrol.mrndev.io')throw new RuntimeException('Owned Dashboard only');wp_set_current_user(1);`;
-export async function nativeEditorialFixture({ privateDirectory, certificate, runtimeCli, protectedQa = null }) {
+export async function nativeEditorialFixture({ privateDirectory, certificate, runtimeCli, protectedQa = null, protectedKey = null }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true'); assert.equal(process.platform, 'linux');
   assert.equal(process.env.GITHUB_REPOSITORY, 'mrnwebdesigns/MRN');
   assert.equal(process.env.GITHUB_REF, 'refs/heads/codex/enhanced-mcp-workflows');
@@ -30,16 +31,17 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   assert.ok(Number.isSafeInteger(hostedRunId) && hostedRunId > 0);
   const acf = process.env.MRN_DISPOSABLE_EDITORIAL_ACF === '1';
   const ssh = process.env.MRN_DISPOSABLE_CONTENT_SSH === '1';
-  if (protectedQa) { assert.equal(acf, false, 'NATIVE_PROTECTED_ACF_NOT_ENROLLED'); assert.equal(ssh, false); assert.equal(process.env.MRN_EDITORIAL_PREVIEW_ONLY, '0'); }
+  if (protectedQa || protectedKey) { assert.ok(!(protectedQa&&protectedKey)); assert.equal(acf, false, 'NATIVE_PROTECTED_ACF_NOT_ENROLLED'); assert.equal(ssh, false); assert.equal(process.env.MRN_EDITORIAL_PREVIEW_ONLY, '0'); }
   const sshPreflight = ssh ? JSON.parse(readFileSync(join(privateDirectory,'ssh-preflight.json'))) : null;
   if(ssh){assert.equal(sshPreflight.result,'PASS');assert.equal(sshPreflight.internal_network,true);assert.equal(sshPreflight.public_listener,false);assert.equal(sshPreflight.production_credentials,false);}
   const root = resolve(process.env.MRN_GATEWAY_RUNNER_SOURCE);
   const source = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url)));
-  const compatible = JSON.parse(readFileSync(new URL('./editorial-sources.json', import.meta.url)));
+  const compatible = JSON.parse(readFileSync(new URL(protectedQa||protectedKey ? './protected-editorial-sources.json' : './editorial-sources.json', import.meta.url)));
   assert.equal(compatible.runner.repository, source.runner.repository);
   assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), compatible.runner.commit);
   assert.equal(execFileSync('git', ['-C', root, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim(), '');
   const lock = JSON.parse(readFileSync(join(root, 'runtime/lock.json')));
+  if(protectedKey) protectedQa=nativeProtectedProducer(protectedKey,root,compatible.runner.commit,lock);
   const contracts = await import(pathToFileURL(join(root, 'src/content-contracts.mjs')));
   const site = JSON.parse(readFileSync(join(privateDirectory, 'native-site.json')));
   assert.equal(site.site_url, origin);
@@ -52,7 +54,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   };
   const cli = php => privateExec(runtimeCli, ['eval', guard + php], { encoding: 'utf8', maxBuffer: 1048576, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
   const runtimeProvider = JSON.parse(cli(`$r=json_decode(file_get_contents(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json'),true);echo wp_json_encode(array('commit'=>$r['source_commit']));`));
-  const pinned = JSON.parse(readFileSync(new URL('./editorial-sources.json', import.meta.url)));
+  const pinned = compatible;
   assert.equal(runtimeProvider.commit, pinned.provider.commit, 'EDITORIAL_PROVIDER_SOURCE_MISMATCH');
   const providerSource = JSON.parse(cli(`$r=json_decode(file_get_contents(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json'),true);$r['files']['release-source.json']=hash_file('sha256',WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json');echo wp_json_encode($r['files']);`));
   const childCli = join(privateDirectory, 'wp-child-fixture-cli');

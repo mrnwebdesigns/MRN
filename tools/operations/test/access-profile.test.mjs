@@ -55,7 +55,21 @@ test('bounded profile parser, redaction and cleanup failure tests', () => {
 });
 
 test('ordinary integration workflow matches its reviewed checksum and profile stop precedes capture', () => {
-  const normal = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
+  const candidate = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
+  assert.equal(createHash('sha256').update(candidate).digest('hex'), '0e963efce4b6b09cdb3e98cf4da6d47663c26532649a62bd86c9d54034c20225');
+  // Reverse only the exact protected-editorial delta in a disposable directory.
+  // Both original provenance checks below remain byte-for-byte enforced.
+  const directory=mkdtempSync(join(tmpdir(),'mrn-workflow-baseline-'));
+  let normal;
+  try {
+    mkdirSync(join(directory,'.github/workflows'),{recursive:true});
+    writeFileSync(join(directory,'.github/workflows/operations-ci.yml'),candidate);
+    const patch=fileURLToPath(new URL('./fixtures/native-protected-workflow.patch',import.meta.url));
+    execFileSync('git',['apply','--reverse','--check',patch],{cwd:directory,stdio:'pipe'});
+    execFileSync('git',['apply','--reverse',patch],{cwd:directory,stdio:'pipe'});
+    normal=readFileSync(join(directory,'.github/workflows/operations-ci.yml'));
+  } finally {rmSync(directory,{recursive:true,force:true});}
+
   // The reviewed workflow includes the manual private fixture retrieval job.
   // Preserve the diagnostic profile isolation and request deadlines below.
   const additions = `      native_editorial_acceptance:

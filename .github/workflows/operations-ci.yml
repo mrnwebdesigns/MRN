@@ -12,6 +12,10 @@ on:
         description: Qualify native MainWP editorial previews with actual isolated browser QA
         type: boolean
         default: false
+      editorial_protected_qa:
+        description: Use the actual protected content producer for the disposable title/body workflow
+        type: boolean
+        default: false
       editorial_execute:
         description: Execute disposable editorial changes only after the existing independent environment review
         type: boolean
@@ -791,11 +795,15 @@ jobs:
           node-version: '24'
       - name: Read immutable editorial inputs without changing existing source pins
         id: sources
+        env:
+          EDITORIAL_PROTECTED_QA: ${{ inputs.editorial_protected_qa }}
         run: |
           node --input-type=module <<'JS'
           import { readFileSync, appendFileSync } from 'node:fs';
           import assert from 'node:assert/strict';
-          const a = JSON.parse(readFileSync('tools/operations/test/runtime/editorial-sources.json'));
+          assert.ok(['true','false'].includes(process.env.EDITORIAL_PROTECTED_QA));
+          const selected = process.env.EDITORIAL_PROTECTED_QA === 'true' ? 'protected-editorial-sources.json' : 'editorial-sources.json';
+          const a = JSON.parse(readFileSync('tools/operations/test/runtime/' + selected));
           const b = JSON.parse(readFileSync('tools/operations/test/runtime/sources.json'));
           assert.equal(a.transport.baselineCommit,b.transport.commit);
           assert.match(a.transport.packageLockSha256,/^[a-f0-9]{64}$/);
@@ -859,6 +867,8 @@ jobs:
       - name: Exercise MCP previews or independently approved disposable edits
         env:
           EDITORIAL_EXECUTE: ${{ inputs.editorial_execute }}
+          EDITORIAL_PROTECTED_QA: ${{ inputs.editorial_protected_qa }}
+          MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY: ${{ inputs.editorial_protected_qa && secrets.MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY || '' }}
           EDITORIAL_ACF: ${{ inputs.editorial_acf }}
           EDITORIAL_SSH: ${{ inputs.editorial_ssh }}
           MRN_DISPOSABLE_ACF_PRO_ARCHIVE: ${{ steps.acf-fixture.outputs.archive }}
@@ -866,6 +876,21 @@ jobs:
           set -euo pipefail
           umask 077
           [[ "$EDITORIAL_EXECUTE" == true || "$EDITORIAL_EXECUTE" == false ]]
+          [[ "$EDITORIAL_PROTECTED_QA" == true || "$EDITORIAL_PROTECTED_QA" == false ]]
+          if [[ "$EDITORIAL_PROTECTED_QA" == true ]]; then
+            [[ "$EDITORIAL_EXECUTE" == true && "$EDITORIAL_ACF" == false && "$EDITORIAL_SSH" == false ]]
+            [[ -n "$MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY" ]]
+            export MRN_DISPOSABLE_PROTECTED_QA=1
+          else
+            [[ -z "$MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY" ]]
+            export MRN_DISPOSABLE_PROTECTED_QA=0
+          fi
+          if [[ "$EDITORIAL_PROTECTED_QA" == true ]]; then
+          node --input-type=module <<'JS_NATIVE_IMAGE'
+          import { pinNativeRuntime } from './.runtime/runner/test/native-profile-capture.mjs';
+          pinNativeRuntime('.runtime/editorial-provider');
+          JS_NATIVE_IMAGE
+          fi
           [[ "$EDITORIAL_ACF" == true || "$EDITORIAL_ACF" == false ]]
           [[ "$EDITORIAL_SSH" == true || "$EDITORIAL_SSH" == false ]]
           if [[ "$EDITORIAL_SSH" == true ]]; then export MRN_DISPOSABLE_CONTENT_SSH=1; fi

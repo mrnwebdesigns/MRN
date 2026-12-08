@@ -18,12 +18,15 @@ import { Operations } from '../../src/service.mjs';
 import { Store } from '../../src/store.mjs';
 import { nativeFixture, checkNativeContent, nativeWriteFixture, checkNativeWriteWorkflows } from './native-content.mjs';
 import { nativeEditorialFixture, checkNativeEditorial, nativeEditorialProviderFailure, editorialTransportRevision } from './native-editorial.mjs';
+import { takeNativeProtectedCredential } from './native-protected-editorial.mjs';
 
 process.umask(0o077);
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'This hook requires the disposable CI runtime');
 const [privateDirectory, certificate, runtimeCli, phase] = process.argv.slice(2);
 const writeWorkflows = phase === 'write-workflows';
 const editorial = phase === 'editorial';
+const protectedKey=takeNativeProtectedCredential(process.env);
+assert.ok(!protectedKey||editorial,'NATIVE_PROTECTED_EDITORIAL_ONLY');
 const native = phase === 'native' || writeWorkflows || editorial;
 assert.ok(privateDirectory && certificate && runtimeCli && process.argv.length === (native ? 6 : 5));
 assert.equal(certificate, join(privateDirectory, 'tls.crt'));
@@ -56,7 +59,7 @@ const network = () => { try { return readFileSync(join(gatewayDirectory, 'gatewa
 const writeReport = process.env.MRN_GATEWAY_NATIVE_WRITE_REPORT || join(privateDirectory, 'gateway-native-write-report.json');
 let fixture;
 try {
-  fixture = editorial ? await nativeEditorialFixture({ privateDirectory, certificate, runtimeCli }) : writeWorkflows ? await nativeWriteFixture({ privateDirectory, certificate, runtimeCli }) : native ? nativeFixture({ privateDirectory, certificate, runtimeCli }) : null;
+  fixture = editorial ? await nativeEditorialFixture({ privateDirectory, certificate, runtimeCli, protectedKey }) : writeWorkflows ? await nativeWriteFixture({ privateDirectory, certificate, runtimeCli }) : native ? nativeFixture({ privateDirectory, certificate, runtimeCli }) : null;
 } catch (error) {
   if(editorial&&process.env.MRN_GATEWAY_NATIVE_REPORT)writeFileSync(process.env.MRN_GATEWAY_NATIVE_REPORT,JSON.stringify({...report,result:'FAIL',blocker:'NATIVE_EDITORIAL_FAILED'})+'\n');
   if (writeWorkflows) writeFileSync(writeReport, JSON.stringify({ ...report, result: 'BLOCKED',
