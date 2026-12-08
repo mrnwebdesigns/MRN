@@ -109,6 +109,17 @@ def staged_gate(repo, settings, evidence):
         raise ReleaseError('Derived metadata staged-snapshot QA failed')
 
 
+def gated_commit(repo, message, env, settings):
+    """Commit through the pre-commit hook of the engine that wrote the staged proof.
+
+    The global core.hooksPath names the canonical engine, which checks a proof
+    against its own roots file and command. The job's proof comes from the
+    job's accepted engine, so its own hook must check it.
+    """
+    hooks = Path(settings['qualification']['qa_engine']).parent.parent / 'hooks'
+    git(repo, '-c', 'core.hooksPath=' + str(hooks), 'commit', '-m', message, env=env)
+
+
 def commit(repo, message, epoch, settings, evidence):
     env = {**os.environ, 'GIT_AUTHOR_DATE': str(epoch) + ' +0000',
            'GIT_COMMITTER_DATE': str(epoch) + ' +0000'}
@@ -121,7 +132,7 @@ def commit(repo, message, epoch, settings, evidence):
         staged_gate(repo, settings, evidence)
         # Full source/runtime qualification and normal PR checks still precede
         # publication. The staged proof above is the normal commit gate.
-        git(repo, 'commit', '-m', message, env=env)
+        gated_commit(repo, message, env, settings)
     return git(repo, 'rev-parse', 'HEAD')
 
 
@@ -922,7 +933,7 @@ def once(settings):
                        'GIT_COMMITTER_DATE': str(metadata['epoch'] + 2) + ' +0000'}
                 git(repo, 'add', 'stack/manifests/stack-release.lock.json')
                 staged_gate(repo, settings, job / 'lock-commit-qa.log')
-                git(repo, 'commit', '-m', 'Lock automatic Fleet source ' + metadata['release_id'], env=env)
+                gated_commit(repo, 'Lock automatic Fleet source ' + metadata['release_id'], env, settings)
                 built = build_all(repo, standalone, job, 'a')
                 rebuilt = build_all(repo, standalone, job, 'b')
                 deterministic(built, rebuilt)
