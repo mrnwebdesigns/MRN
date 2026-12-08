@@ -71,3 +71,11 @@ Public homepage/login smoke and accessibility passed. Login checks passed at
 desktop, tablet and mobile widths in both light and dark modes (12 checks).
 Authenticated admin/editor/save checks are pending sign-in; this is not a
 release/Fleet signoff. The target browser remains at its normal WordPress login.
+
+## Subsequent component-only review update
+
+For an already enabled pilot, `build.py --update-component mrn-admin-ui-css`
+limits the candidate to changed runtime files in that component. The manifest
+records `pilot_before: true`; checks and rollback preserve the existing opt-in
+bootstrap. All hash, backup, lock and recovery gates still apply. This does not
+authorize any additional host or change the original installation receipt.

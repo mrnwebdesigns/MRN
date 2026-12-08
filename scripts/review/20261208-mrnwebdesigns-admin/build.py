@@ -14,18 +14,20 @@ sha = lambda path: hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file
 parser = argparse.ArgumentParser()
 parser.add_argument("--before", type=Path, required=True, help="wp-content snapshot root")
 parser.add_argument("--output", type=Path, required=True)
+parser.add_argument("--update-component", choices=COMPONENTS, help="Update only this component on an already enabled pilot")
 args = parser.parse_args()
 if subprocess.check_output(["git", "status", "--porcelain"], cwd=SOURCE).strip():
     raise SystemExit("Source must be clean and committed")
 if args.output.exists():
     raise SystemExit("Output already exists")
-paths = subprocess.check_output(["git", "ls-files", *["mu-plugins/" + c for c in COMPONENTS]],
+paths = subprocess.check_output(["git", "ls-files", *["mu-plugins/" + c for c in ((args.update_component,) if args.update_component else COMPONENTS)]],
                                 cwd=SOURCE, text=True).splitlines()
 mapping = {p: SOURCE / p for p in paths if "/tests/" not in p and
            (Path(p).suffix in (".php", ".js", ".css", ".svg", ".png") or p.endswith("/stack.lock"))}
-for name in ("inc/builder/performance.php", "inc/template-functions.php"):
-    mapping["themes/mrn-base-stack/" + name] = SOURCE / "stack/themes/mrn-base-stack" / name
-mapping["mu-plugins/000-mrn-admin-editor-pilot.php"] = HERE / "000-mrn-admin-editor-pilot.php"
+if not args.update_component:
+    for name in ("inc/builder/performance.php", "inc/template-functions.php"):
+        mapping["themes/mrn-base-stack/" + name] = SOURCE / "stack/themes/mrn-base-stack" / name
+    mapping["mu-plugins/000-mrn-admin-editor-pilot.php"] = HERE / "000-mrn-admin-editor-pilot.php"
 records = {}
 args.output.mkdir(mode=0o700, parents=True)
 for name, source in sorted(mapping.items()):
@@ -42,7 +44,7 @@ for name, source in sorted(mapping.items()):
 helper = SOURCE / "tools/site-deploy/backup.php"
 shutil.copyfile(helper, args.output / "backup.php")
 shutil.copyfile(HERE / "deploy.py", args.output / "deploy.py")
-manifest = dict(host="mrnwebdesigns.mrndev.io",
+manifest = dict(host="mrnwebdesigns.mrndev.io", pilot_before=bool(args.update_component),
                 commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SOURCE, text=True).strip(),
                 backup_helper_sha256=sha(helper), files=records)
 (args.output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

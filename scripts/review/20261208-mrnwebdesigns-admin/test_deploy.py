@@ -76,6 +76,21 @@ class TransactionTests(unittest.TestCase):
         D.verify_files(self.manifest, "before")
         self.assertEqual(len(self.backups), 2)
 
+
+    def test_component_update_keeps_existing_opt_in_on_rollback(self):
+        bootstrap = self.root / "wp-content" / D.BOOTSTRAP
+        bootstrap.write_text("<?php // already enabled")
+        self.manifest["pilot_before"] = True
+        del self.manifest["files"][D.BOOTSTRAP]
+        (self.package / "manifest.json").write_text(json.dumps(self.manifest))
+        self.run_mode("check")
+        self.run_mode("install")
+        D.verify_files(self.manifest, "after")
+        self.assertEqual(bootstrap.read_text(), "<?php // already enabled")
+        self.run_mode("rollback")
+        D.verify_files(self.manifest, "before")
+        self.assertTrue(self.identity()["pilot"])
+
     def test_failed_activation_restores_every_file(self):
         self.patch("identity", lambda: dict(pilot=False))
         with self.assertRaisesRegex(RuntimeError, "did not activate"):

@@ -140,7 +140,7 @@ def main():
     manifest = json.loads((PACKAGE / "manifest.json").read_text())
     if manifest.get("host") != HOST or not re.fullmatch(r"[a-f0-9]{40}", manifest.get("commit", "")):
         raise RuntimeError("Wrong candidate identity")
-    if not manifest.get("files") or BOOTSTRAP not in manifest["files"]:
+    if not manifest.get("files") or (not manifest.get("pilot_before", False) and BOOTSTRAP not in manifest["files"]):
         raise RuntimeError("Incomplete candidate")
     for name, record in manifest["files"].items():
         if not permitted(name):
@@ -155,8 +155,8 @@ def main():
     before = identity()
     if args.mode == "check":
         verify_files(manifest, "before")
-        if before["pilot"]:
-            raise RuntimeError("Pilot is already active")
+        if before["pilot"] != manifest.get("pilot_before", False):
+            raise RuntimeError("Unexpected prior pilot state")
         print(json.dumps(dict(status="preflight-passed", commit=manifest["commit"],
                               host=HOST, files=len(manifest["files"]), identity=before)))
         return
@@ -172,8 +172,8 @@ def main():
             verify_files(manifest, "after")
             restore(manifest, list(manifest["files"]))
             verify_files(manifest, "before")
-            if identity()["pilot"]:
-                raise RuntimeError("Pilot still active after rollback")
+            if identity()["pilot"] != manifest.get("pilot_before", False):
+                raise RuntimeError("Pilot state was not restored after rollback")
             receipt.update(status="rolled-back", rolled_back_at=int(time.time()))
             write_json(STATE, receipt)
             print(json.dumps(dict(status="rolled-back", host=HOST)))
@@ -181,12 +181,12 @@ def main():
         if STATE.exists() or (PACKAGE / "rollback").exists():
             raise RuntimeError("Transaction already exists; inspect or explicitly roll back")
         verify_files(manifest, "before")
-        if before["pilot"]:
-            raise RuntimeError("Pilot already active")
+        if before["pilot"] != manifest.get("pilot_before", False):
+            raise RuntimeError("Unexpected prior pilot state")
         backup = backup_database(manifest["commit"])
         checked_at = time.time()
         verify_files(manifest, "before")
-        if identity()["pilot"]:
+        if identity()["pilot"] != manifest.get("pilot_before", False):
             raise RuntimeError("Pilot state changed during backup")
         receipt = dict(status="backed-up", host=HOST, commit=manifest["commit"], backup=backup,
                        checked_at=int(checked_at), files=manifest["files"], changed=[])

@@ -57,10 +57,12 @@ add_filter( 'wpforms_admin_header', function ( $visible ) {
 } );
 
 add_action( 'admin_enqueue_scripts', function () {
-	if ( 'wpforms-entries' !== mrn_admin_ui_modern_screen() ) {
+	$screen = mrn_admin_ui_modern_screen();
+	if ( ! in_array( $screen, array( 'wpforms-entries', 'dashboard' ), true ) ) {
 		return;
 	}
-	wp_enqueue_style( 'mrn-wpforms-entries', content_url( 'mu-plugins/mrn-admin-ui-css/wpforms-entries.css' ), array( 'mrn-admin-shell' ), (string) filemtime( __DIR__ . '/wpforms-entries.css' ) );
+	$style = 'dashboard' === $screen ? 'dashboard-widgets' : 'wpforms-entries';
+	wp_enqueue_style( 'mrn-' . $style, content_url( 'mu-plugins/mrn-admin-ui-css/' . $style . '.css' ), array( 'mrn-admin-shell' ), (string) filemtime( __DIR__ . '/' . $style . '.css' ) );
 	if ( wp_script_is( 'wpforms-chart', 'enqueued' ) ) {
 		wp_enqueue_script( 'mrn-wpforms-entries', content_url( 'mu-plugins/mrn-admin-ui-css/wpforms-entries.js' ), array( 'wpforms-chart' ), (string) filemtime( __DIR__ . '/wpforms-entries.js' ), true );
 		wp_localize_script( 'mrn-wpforms-entries', 'mrnEntriesAppearance', array( 'chartSettings' => __( 'Chart settings', 'mrn-admin-ui-css' ) ) );
