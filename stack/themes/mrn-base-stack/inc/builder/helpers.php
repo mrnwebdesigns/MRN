@@ -4609,6 +4609,7 @@ function mrn_base_stack_get_effects_tab_field_names() {
 		'rotation_control',
 		'image_action_follow_pointer',
 		'video_expand_start_width',
+		'video_zoom_viewport_inset',
 		'video_follow_release',
 		'article_load_more',
 		'article_load_batch_size',

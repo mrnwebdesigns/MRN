@@ -117,9 +117,10 @@ function mrn_base_stack_get_presentation_fields( $layout, $seed ) {
 				'choices'       => array(
 					''           => 'Swap Phrases',
 					'typewriter' => 'Type and Erase',
+					'roll'       => 'Roll Up',
 				),
 				'default_value' => '',
-				'instructions'  => 'Type and Erase types each phrase, holds it for the Phrase Interval, then erases it.',
+				'instructions'  => 'Type and Erase types each phrase, holds it for the Phrase Interval, then erases it. Roll Up slides each phrase up out of view while the next one rolls up into place.',
 			)
 		);
 		$fields[] = $make(
@@ -315,10 +316,13 @@ function mrn_base_stack_get_presentation_fields( $layout, $seed ) {
 					'choices'       => array(
 						'standard'      => 'Standard',
 						'scroll-expand' => 'Expand on Scroll',
+						'framed-zoom'   => 'Framed Viewport Zoom',
 					),
 					'default_value' => 'standard',
+					'instructions'  => 'Framed Viewport Zoom grows the video toward the viewport width as it scrolls through, then returns to its original size, like the Image Content Framed Viewport Zoom.',
 				)
 			),
+			$make( 'video_zoom_viewport_inset', 'Zoom Viewport Inset (px)', 'number', array( 'min' => 0, 'max' => 240, 'step' => 1, 'default_value' => 0, 'instructions' => 'Framed zoom peaks at viewport width minus this total inset. Reduced motion stays still.', 'conditional_logic' => array( array( array( 'field' => $seed . '_video_presentation', 'operator' => '==', 'value' => 'framed-zoom' ) ) ) ) ),
 			$make(
 				'video_expand_start_width',
 				'Expand Start Width',
@@ -669,7 +673,7 @@ function mrn_base_stack_get_rotating_heading_markup( array $row, $heading ) {
 	}
 	mrn_base_stack_enqueue_presentation();
 	$interval = max( 1500, min( 30000, (int) ( $row['rotation_interval'] ?? 4000 ) ) );
-	$effect   = 'typewriter' === ( $row['rotation_effect'] ?? '' ) ? ' data-effect="typewriter"' : '';
+	$effect   = in_array( $row['rotation_effect'] ?? '', array( 'typewriter', 'roll' ), true ) ? ' data-effect="' . esc_attr( $row['rotation_effect'] ) . '"' : '';
 	$control  = 'icon' === ( $row['rotation_control'] ?? '' ) ? ' data-control="icon"' : '';
 	return '<span data-mrn-rotation-group data-interval="' . esc_attr( $interval ) . '"' . $effect . $control . ' data-pause-label="' . esc_attr__( 'Pause rotating text', 'mrn-base-stack' ) . '" data-resume-label="' . esc_attr__( 'Resume rotating text', 'mrn-base-stack' ) . '">' . $html . '</span>';
 }

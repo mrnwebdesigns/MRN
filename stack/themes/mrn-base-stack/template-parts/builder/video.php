@@ -151,6 +151,14 @@ if ( 'scroll-expand' === ( $row['video_presentation'] ?? '' ) ) {
 		}
 	}
 }
+if ( 'framed-zoom' === ( $row['video_presentation'] ?? '' ) ) {
+	$zoom_inset = $row['video_zoom_viewport_inset'] ?? 0;
+	$zoom_inset = '' === $zoom_inset || null === $zoom_inset ? 0 : $zoom_inset;
+	if ( is_numeric( $zoom_inset ) && (float) $zoom_inset === (float) (int) $zoom_inset && (int) $zoom_inset >= 0 && (int) $zoom_inset <= 240 ) {
+		mrn_base_stack_enqueue_presentation();
+		$section_attrs['data-mrn-video-zoom'] = (string) (int) $zoom_inset;
+	}
+}
 $section_attr_html = function_exists( 'mrn_base_stack_get_html_attributes' ) ? mrn_base_stack_get_html_attributes( $section_attrs ) : '';
 $surface_style     = function_exists( 'mrn_base_stack_get_inline_style_attribute' ) ? mrn_base_stack_get_inline_style_attribute( $section_styles ) : implode( '; ', $section_styles );
 $is_full_width     = 'full-width' === ( $width_layers['width'] ?? '' );
@@ -222,7 +230,7 @@ echo function_exists( 'mrn_base_stack_get_builder_anchor_markup' ) ? mrn_base_st
 				>
 					<?php if ( $ambient_loop ) : ?>
 						<?php echo mrn_base_stack_get_attachment_image( $poster_image, 'mrn-content-media', array( 'class' => 'mrn-video-row__poster', 'alt' => '', 'loading' => 'lazy' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped attachment helper. ?>
-						<button class="mrn-video-row__toggle" type="button" data-mrn-video-toggle data-pause-label="<?php echo esc_attr__( 'Pause video', 'mrn-base-stack' ); ?>" data-resume-label="<?php echo esc_attr__( 'Resume video', 'mrn-base-stack' ); ?>" hidden aria-pressed="false"><?php esc_html_e( 'Pause video', 'mrn-base-stack' ); ?></button>
+						<button class="mrn-video-row__toggle" type="button" data-mrn-video-toggle data-pause-label="<?php echo esc_attr__( 'Pause video', 'mrn-base-stack' ); ?>" data-resume-label="<?php echo esc_attr__( 'Resume video', 'mrn-base-stack' ); ?>" data-play-label="<?php echo esc_attr__( 'Play video', 'mrn-base-stack' ); ?>" hidden aria-pressed="false"><?php esc_html_e( 'Pause video', 'mrn-base-stack' ); ?></button>
 					<?php endif; ?>
 				</div>
 			<?php endif; ?>

@@ -59,6 +59,7 @@
 		group.parentElement.insertAdjacentElement( 'afterend', button );
 		const interval = Math.max( 1500, Math.min( 30000, Number( group.dataset.interval ) || 4000 ) );
 		const typewriter = 'typewriter' === group.dataset.effect;
+		const roll = 'roll' === group.dataset.effect;
 		const moving = slots.filter( ( slot ) => slot.phrases.length > 1 );
 		let timer = null;
 		let timeouts = [];
@@ -72,6 +73,8 @@
 			timer = null;
 			timeouts.forEach( window.clearTimeout );
 			timeouts = [];
+			group.querySelectorAll( '.mrn-rotate__visual.is-rolling-out' ).forEach( ( node ) => node.remove() );
+			slots.forEach( ( slot ) => slot.visual.classList.remove( 'is-rolling-in' ) );
 			if ( running ) { showWhole(); }
 			running = false;
 		};
@@ -95,6 +98,25 @@
 		};
 		const start = ( resume ) => {
 			running = true;
+			if ( roll ) {
+				// The outgoing phrase slides up and out while the next one slides up into the reserved slot (CSS transitions).
+				timer = window.setInterval( () => {
+					moving.forEach( ( slot ) => {
+						const outgoing = slot.visual;
+						const incoming = outgoing.cloneNode( false );
+						slot.index = ( slot.index + 1 ) % slot.phrases.length;
+						incoming.textContent = slot.phrases[ slot.index ];
+						incoming.classList.add( 'is-rolling-in' );
+						outgoing.after( incoming );
+						void incoming.offsetWidth;
+						outgoing.classList.add( 'is-rolling-out' );
+						incoming.classList.remove( 'is-rolling-in' );
+						slot.visual = incoming;
+						later( () => outgoing.remove(), 700 );
+					} );
+				}, interval );
+				return;
+			}
 			if ( ! typewriter ) {
 				timer = window.setInterval( () => {
 					slots.forEach( ( slot ) => {
@@ -175,7 +197,10 @@
 				image.style.transform = reduced.matches ? '' : 'scale(' + scale + ')';
 			}
 			columns.forEach( ( column, index ) => {
-				column.style.transform = reduced.matches ? '' : 'translateY(' + ( ( p - .5 ) * ( index % 2 ? -120 : 120 ) ) + 'px)';
+				// Alternate columns drift in opposite directions over 50px, 8px more for each column further right. A larger
+				// travel lifts the first column's top card above the row edge while the row is still low in the viewport.
+				const travel = ( 50 + index * 8 ) * ( index % 2 ? -1 : 1 );
+				column.style.transform = reduced.matches ? '' : 'translateY(' + ( ( p - .5 ) * travel ) + 'px)';
 			} );
 		} );
 	}
@@ -476,6 +501,19 @@
 			}
 		} );
 	}
+	// Framed Viewport Zoom for a video row: the same curve as the framed image stage, peaking at the viewport width minus the inset.
+	function initVideoZoom( section ) {
+		const media = section.querySelector( '.mrn-video-row__media' );
+		const inset = Number( section.dataset.mrnVideoZoom );
+		if ( ! media || ! Number.isInteger( inset ) || inset < 0 || inset > 240 ) { return; }
+		watch( section, () => {
+			if ( reduced.matches ) { media.style.transform = ''; return; }
+			const p = progress( media );
+			const peak = media.offsetWidth > 0 ? Math.max( 1, Math.max( 0, window.innerWidth - inset ) / media.offsetWidth ) : 1;
+			const t = p <= .5 ? 2 * p : 2 * ( 1 - p );
+			media.style.transform = 'scale(' + ( 1 + ( peak - 1 ) * ( 1 - Math.pow( 1 - t, 3 ) ) ) + ')';
+		} );
+	}
 	function init() {
 		measureHeader();
 		window.addEventListener( 'resize', measureHeader, { passive: true } );
@@ -489,6 +527,7 @@
 		document.querySelectorAll( '[data-mrn-timeline]' ).forEach( initTimeline );
 		document.querySelectorAll( '[data-mrn-hover-video]' ).forEach( initHover );
 		document.querySelectorAll( '[data-mrn-video-expand]' ).forEach( initVideo );
+		document.querySelectorAll( '[data-mrn-video-zoom]' ).forEach( initVideoZoom );
 		window.addEventListener( 'scroll', schedule, { passive: true } );
 		window.addEventListener( 'resize', schedule, { passive: true } );
 		reduced.addEventListener( 'change', () => tasks.forEach( ( update ) => update() ) );
