@@ -98,6 +98,32 @@ class RollbackStackReleaseTests(unittest.TestCase):
         )
         saved = json.loads(self.receipt_path.read_text())
         self.assertEqual("verified-restored", saved["rollback"]["status"])
+        self.assertNotIn("--ssh-alias", calls[0])
+
+    def test_recorded_site_owner_is_reused_by_rollback_preflight(self):
+        owner = {
+            "site_user": "example",
+            "site_root": "/home/example/htdocs/example.mrndev.io",
+            "ssh_alias": "cloudpanel-example",
+        }
+        self.receipt["site_owner_override"] = owner
+        self.receipt_path.write_text(json.dumps(self.receipt) + "\n", encoding="utf-8")
+        calls = []
+
+        def command_runner(command):
+            calls.append([str(item) for item in command])
+            return SimpleNamespace(stdout="SITE_ROOT=/elsewhere\n")
+
+        with self.assertRaisesRegex(rollback.RollbackError, "does not match"):
+            rollback.rollback(
+                self.receipt_path,
+                "ROLLBACK example.mrndev.io new-release",
+                command_runner=command_runner,
+            )
+
+        preflight = calls[0]
+        for flag, value in (("--site-user", "example"), ("--site-root", owner["site_root"]), ("--ssh-alias", "cloudpanel-example")):
+            self.assertEqual(value, preflight[preflight.index(flag) + 1])
 
 
 if __name__ == "__main__":

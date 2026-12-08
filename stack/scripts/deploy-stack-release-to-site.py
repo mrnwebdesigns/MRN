@@ -350,6 +350,44 @@ def normalize_permissions(ssh_login, site_root, target_paths, command_runner=run
     command_runner(["ssh", ssh_login, "; ".join(commands)])
 
 
+# UpdraftPlus stores at most 40 characters of a backup label; a longer one cannot be verified.
+UPDRAFT_LABEL_MAX = 40
+
+
+def short_backup_label(prefix, release_id, now):
+    """A backup label UpdraftPlus keeps whole: prefix, release tail and UTC minute."""
+    stamp = now.strftime("%Y%m%d%H%M")
+    room = UPDRAFT_LABEL_MAX - len(prefix) - len(stamp) - 2
+    tail = ""
+    for part in reversed([p for p in re.split(r"[^A-Za-z0-9]+", str(release_id)) if p]):
+        candidate = f"{part}-{tail}" if tail else part
+        if len(candidate) > room:
+            break
+        tail = candidate
+    tail = tail or re.sub(r"[^A-Za-z0-9]+", "", str(release_id))[-room:]
+    return f"{prefix}-{tail}-{stamp}"
+
+
+def site_owner_arguments(site_owner):
+    """Preflight arguments naming an explicit site owner, or none for discovery."""
+    if not site_owner:
+        return []
+    if set(site_owner) != {"site_user", "site_root", "ssh_alias"}:
+        raise DeployError("Site owner override needs site_user, site_root and ssh_alias")
+    validate_slug(site_owner["site_user"], "site user")
+    validate_absolute_path(site_owner["site_root"], "site root")
+    if not SSH_HOST_RE.fullmatch(str(site_owner["ssh_alias"] or "")) or "@" in site_owner["ssh_alias"]:
+        raise DeployError("Site owner SSH alias is unsafe")
+    return [
+        "--site-user",
+        site_owner["site_user"],
+        "--site-root",
+        site_owner["site_root"],
+        "--ssh-alias",
+        site_owner["ssh_alias"],
+    ]
+
+
 def deploy(
     *,
     release_lock_path,
@@ -361,6 +399,7 @@ def deploy(
     dry_run=False,
     now=None,
     command_runner=run_checked,
+    site_owner=None,
 ):
     now = now or utc_now()
     hostname = normalize_hostname(site_hostname)
@@ -370,13 +409,13 @@ def deploy(
         raise DeployError("Release ID is unsafe for deployment labels")
     if not SSH_HOST_RE.fullmatch(str(discovery_ssh_host or "")):
         raise DeployError("Discovery SSH host is unsafe")
+    owner_arguments = site_owner_arguments(site_owner)
     artifact_checks = verify_artifacts(payload, artifact_root, lock_path)
     lock_sha256 = release_lock.file_sha256(lock_path)
     if not backup_label:
-        backup_label = (
-            f"predeploy-{hostname}-{payload['release_id']}-"
-            f"{now.strftime('%Y%m%d%H%M%S')}"
-        )
+        backup_label = short_backup_label("predeploy", payload["release_id"], now)
+    if len(backup_label) > UPDRAFT_LABEL_MAX:
+        raise DeployError(f"Backup label is longer than UpdraftPlus keeps ({UPDRAFT_LABEL_MAX} characters)")
 
     preflight = SCRIPT_DIR / "preflight-live-site-deploy.sh"
     preflight_command = [
@@ -385,6 +424,7 @@ def deploy(
         hostname,
         "--discovery-ssh-host",
         discovery_ssh_host,
+        *owner_arguments,
     ]
     if dry_run:
         preflight_command.append("--skip-backup")
@@ -415,6 +455,7 @@ def deploy(
         "site_root": site_root,
         "site_user": receipt_values["SITE_USER"],
         "ssh_login": ssh_login,
+        "site_owner_override": dict(site_owner) if site_owner else None,
         "template": template_slug,
         "stylesheet": stylesheet_slug,
         "child_theme_preserved": stylesheet_slug != template_slug,
@@ -513,7 +554,18 @@ def main(argv=None):
     parser.add_argument("--receipt-out", required=True, type=Path)
     parser.add_argument("--backup-label")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--site-user", help="Explicit site owner (with --site-root and --ssh-alias) in place of discovery")
+    parser.add_argument("--site-root")
+    parser.add_argument("--ssh-alias", help="~/.ssh/config alias for the site owner, e.g. cloudpanel-<site>")
     args = parser.parse_args(argv)
+    owner_values = (args.site_user, args.site_root, args.ssh_alias)
+    if any(owner_values) and not all(owner_values):
+        parser.error("--site-user, --site-root and --ssh-alias must be given together")
+    site_owner = (
+        {"site_user": args.site_user, "site_root": args.site_root, "ssh_alias": args.ssh_alias}
+        if all(owner_values)
+        else None
+    )
 
     try:
         result = deploy(
@@ -524,6 +576,7 @@ def main(argv=None):
             receipt_out=args.receipt_out,
             backup_label=args.backup_label,
             dry_run=args.dry_run,
+            site_owner=site_owner,
         )
     except (DeployError, release_lock.ReleaseLockError) as error:
         print(f"ERROR: {error}", file=sys.stderr)

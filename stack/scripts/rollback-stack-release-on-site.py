@@ -102,10 +102,7 @@ def rollback(
     if confirmation != expected_confirmation:
         raise RollbackError("Rollback confirmation phrase does not match receipt")
 
-    backup_label = (
-        f"prerollback-{receipt['hostname']}-{receipt['release_id']}-"
-        f"{now.strftime('%Y%m%d%H%M%S')}"
-    )
+    backup_label = deploy_helper.short_backup_label("prerollback", receipt["release_id"], now)
     preflight = command_runner(
         [
             SCRIPT_DIR / "preflight-live-site-deploy.sh",
@@ -113,6 +110,7 @@ def rollback(
             receipt["hostname"],
             "--discovery-ssh-host",
             discovery_ssh_host,
+            *deploy_helper.site_owner_arguments(receipt.get("site_owner_override")),
             "--with-db-backup",
             "--backup-label",
             backup_label,
