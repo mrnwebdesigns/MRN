@@ -59,3 +59,15 @@ verification must check the exact installed hashes, WordPress boot, active theme
 REST health, public page/login responses and authenticated admin workflows.
 Record unavailable runtime checks honestly; source QA alone does not prove
 browser compatibility with this site's newer ACF and WPForms versions.
+
+## Installed review status
+
+Candidate `40a6c8ddc0ac084ad27c5d8ed6aa33c78080cda1` was installed on
+2026-12-08 after a verified S3 database backup. All 26 installed hashes match.
+The [installation receipt](installed-review.json) records the exact inventory,
+backup evidence, QA results and remaining gates.
+
+Public homepage/login smoke and accessibility passed. Login checks passed at
+desktop, tablet and mobile widths in both light and dark modes (12 checks).
+Authenticated admin/editor/save checks are pending sign-in; this is not a
+release/Fleet signoff. The target browser remains at its normal WordPress login.

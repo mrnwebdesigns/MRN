@@ -1,0 +1,208 @@
+{
+  "status": "installed",
+  "host": "mrnwebdesigns.mrndev.io",
+  "commit": "40a6c8ddc0ac084ad27c5d8ed6aa33c78080cda1",
+  "backup": {
+    "valid": true,
+    "nonce": "36ad01ca78b7",
+    "label": "pre-admin-review-40a6c8ddc0ac",
+    "database_size": 15614025,
+    "sha256": "600f7e62199378eeed370da13cc75c7243dec485fafc53be6cc0e53225ac0abf",
+    "services": [
+      "s3"
+    ],
+    "has_file_backup": false,
+    "always_keep": false,
+    "log_complete": true,
+    "log_uploaded": true,
+    "log_failed": false
+  },
+  "checked_at": 1796735250,
+  "files": {
+    "mu-plugins/000-mrn-admin-editor-pilot.php": {
+      "before": null,
+      "after": "0b832e8a261cc678b9189e5fbe537dd860946e2fa751a200d0f624510f21069d"
+    },
+    "mu-plugins/mrn-admin-ui-css/appearance.js": {
+      "before": null,
+      "after": "db32cb75084ff7214d91f30ca421b1d4fa1d25ff22b0332c4a536438f5055b56"
+    },
+    "mu-plugins/mrn-admin-ui-css/appearance.php": {
+      "before": null,
+      "after": "8e3528807729bad016353ec286a84f25302dbfd75a0d9a19e95c28248f938f0f"
+    },
+    "mu-plugins/mrn-admin-ui-css/login.css": {
+      "before": null,
+      "after": "080e87833bd72a71c6bc2426a742ce832890f5af8019511d10f646382780a2e0"
+    },
+    "mu-plugins/mrn-admin-ui-css/login.php": {
+      "before": null,
+      "after": "d02faa25ce24c3515db0ebdcaa90ccaf82de280d889ed53559e4f97fceb083e0"
+    },
+    "mu-plugins/mrn-admin-ui-css/modern-admin.js": {
+      "before": null,
+      "after": "6590b01acbfaec0e55db473c653b19d82662ac55f845c2e46f6916eadaccc37b"
+    },
+    "mu-plugins/mrn-admin-ui-css/modern-admin.php": {
+      "before": null,
+      "after": "ac813a6842f1bae62a560281c81c6750209621a72137745d3879fcf82b21f7e2"
+    },
+    "mu-plugins/mrn-admin-ui-css/mrn-admin-shell.css": {
+      "before": null,
+      "after": "90323094e3054e44b8939a39521d0d6afc91ea59ff4f711df488182758d307fc"
+    },
+    "mu-plugins/mrn-admin-ui-css/mrn-admin-tokens.css": {
+      "before": null,
+      "after": "9e683a0f25ebba7358a3f3c584d563baaaf9212a7a484b67894a3973c853cd87"
+    },
+    "mu-plugins/mrn-admin-ui-css/mrn-admin-ui-css.php": {
+      "before": "00a70378ca48b3214cc8a385456549999ef90b408387721236d51b48656dc337",
+      "after": "848a837732a32975c30e57a69b9f46756a8dfb59ea2ff06a10cb0f049d929a5c"
+    },
+    "mu-plugins/mrn-admin-ui-css/mrn-editor-workspace.css": {
+      "before": null,
+      "after": "29f02e9658753bb3b11f2470c396ed4d220479851c36bbcb2315534208cc37a9"
+    },
+    "mu-plugins/mrn-admin-ui-css/mrn-login-logo-white.svg": {
+      "before": null,
+      "after": "8999edf405337f2b98c37b84f7f47cb9d59857acc59bc7cc0ad9fd06e6399cfb"
+    },
+    "mu-plugins/mrn-admin-ui-css/mrn-modern-admin.css": {
+      "before": null,
+      "after": "b975d036788d93f4e09a22b8b6d0d4353a350a4c62d88af0f450ca0d5723ddd6"
+    },
+    "mu-plugins/mrn-admin-ui-css/page-header.php": {
+      "before": null,
+      "after": "3913e0ad936b8f978d79bde49684e695a8b4a80fb42108c0ed904838ffdf7d49"
+    },
+    "mu-plugins/mrn-admin-ui-css/row-actions.css": {
+      "before": null,
+      "after": "8d74a047b0b76f691a9e4046e544e3d836350c15a022b9308b628290a4bea359"
+    },
+    "mu-plugins/mrn-admin-ui-css/stack.lock": {
+      "before": "53bdc7d6be76b5ee5b9e86e45881b539d214ef8dd8cd300f2b0a9a5a6f7a0267",
+      "after": "957bc50a3383fbe4df5b56e8649fa2aa849eeb9904296b02858d56b03ba3f801"
+    },
+    "mu-plugins/mrn-admin-ui-css/wpforms-entries.css": {
+      "before": null,
+      "after": "835800f8e83b4088c994d70ab23039bbc845568be0422b5b2b38ca11dc274e9a"
+    },
+    "mu-plugins/mrn-admin-ui-css/wpforms-entries.js": {
+      "before": null,
+      "after": "2055e8cf48d82683f0711fd3afe3d24ee1f123d3ddac446695d0ae144fbb625a"
+    },
+    "mu-plugins/mrn-dashboard-support/mrn-dashboard-support.php": {
+      "before": "e917f6d6103c1e8cfb6a3bbf47a744564ade641c179d70ede21c517acea1c16d",
+      "after": "7b806f82b3e792327b0e7187ab42e9ac396062884295a868a7c08887a8a48200"
+    },
+    "mu-plugins/mrn-dashboard-support/stack.lock": {
+      "before": "59d113452c7cec7a5130990f22122d510fd3dfaa177a5d6b9aec8234de0e54b0",
+      "after": "2ac21e43f5ebb3b48ca4684866f8d028c7e95980e7427fc3ba57fce2e2f66d11"
+    },
+    "mu-plugins/mrn-editor-lockdown/assets/section-navigator.js": {
+      "before": null,
+      "after": "8bb4928abc8f7471d793d4cf985b36c8dd8f6d0e332927bae8c164f0abd47f43"
+    },
+    "mu-plugins/mrn-editor-lockdown/includes/section-navigator.php": {
+      "before": null,
+      "after": "63266a41c99a47afed3b52ec7c4e315cfe07be3975b1ebf1a5594da5997c5e59"
+    },
+    "mu-plugins/mrn-editor-lockdown/mrn-editor-lockdown.php": {
+      "before": "e34b9701a6cc2ee4310d09bb9cf391c3b4c77142a1eee0dc099fbb98241a6c37",
+      "after": "15e6660d09d003ec2d6a5e3de891172f36d533ea83c04d7885c3b86010454d7d"
+    },
+    "mu-plugins/mrn-editor-lockdown/stack.lock": {
+      "before": "38358c5fb51bb6bbc67d94678c55c094fa1b910c470b35d72e9d467e93b23bc0",
+      "after": "530f021f941c5866ba4d2b149ece4bd1546032d345e2018bcdf4a9b359937971"
+    },
+    "themes/mrn-base-stack/inc/builder/performance.php": {
+      "before": "a65db920d120269cd0cf044879bbc2a864b235281c50637eba334ea7a634c61e",
+      "after": "e71dda4c315b07dc31787e1f35d5102f7c72950d76fb9d6ceb0cffec8e4e8756"
+    },
+    "themes/mrn-base-stack/inc/template-functions.php": {
+      "before": "47bea0d7851e70876d6a0018cf8151294bb400f0636bea5ed8c0cd0a3a930341",
+      "after": "27a69cf490b4edc91c31cccb409797e7291f00ace2aaf328b8e36a6bfb7ad6e2"
+    }
+  },
+  "changed": [
+    "mu-plugins/mrn-admin-ui-css/appearance.js",
+    "mu-plugins/mrn-admin-ui-css/appearance.php",
+    "mu-plugins/mrn-admin-ui-css/login.css",
+    "mu-plugins/mrn-admin-ui-css/login.php",
+    "mu-plugins/mrn-admin-ui-css/modern-admin.js",
+    "mu-plugins/mrn-admin-ui-css/modern-admin.php",
+    "mu-plugins/mrn-admin-ui-css/mrn-admin-shell.css",
+    "mu-plugins/mrn-admin-ui-css/mrn-admin-tokens.css",
+    "mu-plugins/mrn-admin-ui-css/mrn-editor-workspace.css",
+    "mu-plugins/mrn-admin-ui-css/mrn-login-logo-white.svg",
+    "mu-plugins/mrn-admin-ui-css/mrn-modern-admin.css",
+    "mu-plugins/mrn-admin-ui-css/page-header.php",
+    "mu-plugins/mrn-admin-ui-css/row-actions.css",
+    "mu-plugins/mrn-admin-ui-css/stack.lock",
+    "mu-plugins/mrn-admin-ui-css/wpforms-entries.css",
+    "mu-plugins/mrn-admin-ui-css/wpforms-entries.js",
+    "mu-plugins/mrn-dashboard-support/stack.lock",
+    "mu-plugins/mrn-editor-lockdown/assets/section-navigator.js",
+    "mu-plugins/mrn-editor-lockdown/includes/section-navigator.php",
+    "mu-plugins/mrn-editor-lockdown/stack.lock",
+    "themes/mrn-base-stack/inc/builder/performance.php",
+    "themes/mrn-base-stack/inc/template-functions.php",
+    "mu-plugins/mrn-admin-ui-css/mrn-admin-ui-css.php",
+    "mu-plugins/mrn-dashboard-support/mrn-dashboard-support.php",
+    "mu-plugins/mrn-editor-lockdown/mrn-editor-lockdown.php",
+    "mu-plugins/000-mrn-admin-editor-pilot.php"
+  ],
+  "installed_at": 1796735258,
+  "artifact_sha256": "87f4946afe2ee522bc9e23f4c389248858dfe1a48ce60e49aaa19e47d34b63b7",
+  "qualification": "installed-for-team-review; authenticated-admin-QA-pending",
+  "rollback_directory": "/home/mrnwebdesigns-stack/review-private/admin-pilot-40a6c8dd",
+  "preserved": [
+    "WordPress content",
+    "mrnwebdesigns-child",
+    "active stylesheet/template",
+    "all other hosts"
+  ],
+  "verified_runtime": {
+    "wordpress": "7.1.3",
+    "acf": "6.8.10",
+    "stylesheet": "mrnwebdesigns-child",
+    "template": "mrn-base-stack",
+    "pilot_enabled": true,
+    "appearance_functions_loaded": true,
+    "revision_cache_helper_loaded": true,
+    "installed_hashes": 26,
+    "public_rest_status": 200
+  },
+  "qa": {
+    "source_components": "MRN QA full component scans passed for Admin UI CSS, Editor Lockdown and Dashboard Support",
+    "focused": "host gates enabled/disabled/unset; ACF discovery/content ownership; login boundaries; 21 editor startup assertions; six deployment transaction tests passed",
+    "installed_public": "MRN QA public browser smoke, homepage and /site-login/ accessibility, REST index passed",
+    "login_devices": "12 MRN QA Engine checks passed: browser smoke plus accessibility at desktop 1440x1000, tablet 768x1024, mobile 390x844; light and dark",
+    "authenticated_admin": "Pending: current thread browser remains at WordPress sign-in. No native editor/save workflow claimed.",
+    "advisories": [
+      "Full-scope PHPStan incomplete: WP CLI stub absent",
+      "Semgrep skipped: component config absent",
+      "Native CLI admin context emitted core/AME menu warnings also reproduced with the pilot disabled; not treated as a browser result"
+    ],
+    "skipped": [
+      "Performance timing on shared development runtime; existing CPU/save blockers retained",
+      "Full Fleet/release/parity promotion: bounded exact-host review only"
+    ]
+  },
+  "open_gates": [
+    "authenticated admin/browser workflow QA",
+    "whole-editor CPU",
+    "residual native save latency",
+    "separate Hub provisioning/restart qualification",
+    "Fleet and general release readiness"
+  ],
+  "qa_log_sha256": {
+    "team-mrn-admin-ui-css-qa.log": "f83213ca9076aa7f632aab2ad5557a68d8895366328a0b2b3501881137c14eb8",
+    "team-mrn-editor-lockdown-qa.log": "760f24c530e69ae46abecea4d92dc42de6febf7974daddb87fed3838372c9f2d",
+    "team-mrn-dashboard-support-qa.log": "15dbb89cde892d63836cd25d9f95b183e0649381b3c385e3ca035151933289f0",
+    "team-review-commit-qa.log": "d121ef9fddd1aa0fcddfd00ffa719a3dcdf009f9bc6e560b996253d1f46161e0",
+    "team-installed-public-qa.log": "897317385b7bfb2eab3f07879776dfef730c939b408d7a18e3752147e5ee7bf4",
+    "team-installed-login-qa.log": "f44a10689cf0a72d0748b07c7b273bdb8d1afd3a55efa65d0619d094da3d73e2",
+    "team-installed-device-qa.log": "b697ad1ca06489e607d9d3227572a0bd25d2e1a7ce1d80dee5892fb52ad0d239"
+  }
+}
