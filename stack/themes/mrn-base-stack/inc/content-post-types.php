@@ -240,6 +240,16 @@ function mrn_base_stack_register_team_member_field_group() {
 					'toolbar'       => 'full',
 					'media_upload'  => 1,
 				),
+				array(
+					'key'           => 'field_mrn_team_member_hover_video',
+					'label'         => __( 'Hover Video', 'mrn-base-stack' ),
+					'name'          => 'team_member_hover_video',
+					'type'          => 'file',
+					'return_format' => 'url',
+					'library'       => 'all',
+					'mime_types'    => 'mp4, webm',
+					'instructions'  => __( 'Optional short, muted clip (MP4 or WebM). On People lists it plays over the photo while a visitor hovers over or tabs to the card, and never plays for visitors who prefer reduced motion.', 'mrn-base-stack' ),
+				),
 			),
 			'location'              => array(
 				array(
