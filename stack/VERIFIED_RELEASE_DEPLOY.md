@@ -84,6 +84,12 @@ python3 stack/scripts/deploy-stack-release-to-site.py \
   --receipt-out outputs/example-release-receipt.json
 ```
 
+A site whose owner CloudPanel discovery cannot reach (for example where the
+shared `mrndev-site-owner` route is retired) names its owner explicitly with
+`--site-user <owner> --site-root <abs-path> --ssh-alias cloudpanel-<site>`,
+all three together. The preflight's SSH verify and backup gate still run, and
+the receipt records the override so rollback uses the same route.
+
 Receipts contain no credentials and are mode `0600`. Preserve the receipt with
 the rollout ledger while its remote archive remains useful.
 

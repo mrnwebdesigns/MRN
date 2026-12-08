@@ -113,6 +113,7 @@ def rollback(
             receipt["hostname"],
             "--discovery-ssh-host",
             discovery_ssh_host,
+            *deploy_helper.site_owner_arguments(receipt.get("site_owner_override")),
             "--with-db-backup",
             "--backup-label",
             backup_label,

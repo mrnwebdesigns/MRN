@@ -183,6 +183,53 @@ class DeployStackReleaseTests(unittest.TestCase):
         self.assertFalse(receipt.exists())
         self.assertFalse(any(command[0] == "rsync" for command in calls))
 
+    def test_explicit_site_owner_replaces_discovery_in_preflight(self):
+        calls = []
+        owner = {
+            "site_user": "example-owner",
+            "site_root": "/home/example-owner/htdocs/example.mrndev.io",
+            "ssh_alias": "cloudpanel-example",
+        }
+
+        plan = deploy.deploy(
+            release_lock_path=self.lock_path,
+            artifact_root=self.artifacts,
+            site_hostname="example.mrndev.io",
+            discovery_ssh_host="mrndev",
+            receipt_out=self.root / "receipt.json",
+            dry_run=True,
+            now=FIXED_NOW,
+            command_runner=self.command_runner(calls),
+            site_owner=owner,
+        )
+
+        preflight = [str(part) for part in calls[0]]
+        self.assertTrue(preflight[0].endswith("preflight-live-site-deploy.sh"))
+        for flag, value in (("--site-user", "example-owner"), ("--site-root", owner["site_root"]), ("--ssh-alias", "cloudpanel-example")):
+            self.assertEqual(value, preflight[preflight.index(flag) + 1])
+        self.assertEqual(owner, plan["site_owner_override"])
+
+    def test_unsafe_site_owner_is_refused_before_any_command(self):
+        calls = []
+        for owner in (
+            {"site_user": "example-owner", "site_root": "relative/path", "ssh_alias": "cloudpanel-example"},
+            {"site_user": "example-owner", "site_root": "/home/x", "ssh_alias": "user@host"},
+            {"site_user": "example-owner", "site_root": "/home/x"},
+        ):
+            with self.assertRaises(deploy.DeployError):
+                deploy.deploy(
+                    release_lock_path=self.lock_path,
+                    artifact_root=self.artifacts,
+                    site_hostname="example.mrndev.io",
+                    discovery_ssh_host="mrndev",
+                    receipt_out=self.root / "receipt.json",
+                    dry_run=True,
+                    now=FIXED_NOW,
+                    command_runner=self.command_runner(calls),
+                    site_owner=owner,
+                )
+        self.assertEqual([], calls)
+
     def test_write_requires_matching_verified_backup_before_runtime_commands(self):
         calls = []
 
