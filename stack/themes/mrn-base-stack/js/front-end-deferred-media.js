@@ -1,16 +1,16 @@
 ( function() {
-	function canLoadDeferredVideo( mediaElement ) {
+	function prefersReducedMotion() {
+		return !! ( window.matchMedia && window.matchMedia( '(prefers-reduced-motion: reduce)' ).matches );
+	}
+
+	function canLoadDeferredVideo( mediaElement, allowReducedMotion ) {
 		if ( ! mediaElement ) {
 			return false;
 		}
 
 		var isBackgroundVideo = mediaElement.getAttribute( 'data-video-background' ) === 'true';
 
-		if (
-			isBackgroundVideo &&
-			window.matchMedia &&
-			window.matchMedia( '(prefers-reduced-motion: reduce)' ).matches
-		) {
+		if ( isBackgroundVideo && ! allowReducedMotion && prefersReducedMotion() ) {
 			return false;
 		}
 
@@ -35,7 +35,29 @@
 		return true;
 	}
 
-	function mountDeferredVideo( mediaElement ) {
+	/*
+	 * A background video does not start on its own for visitors who ask for reduced motion. Its
+	 * pause button becomes a play button instead, so they can still choose to watch it.
+	 */
+	function offerReducedMotionPlay( mediaElement ) {
+		var toggle = mediaElement.querySelector( '[data-mrn-video-toggle]' );
+		if (
+			! toggle ||
+			mediaElement.getAttribute( 'data-video-kind' ) !== 'local' ||
+			! canLoadDeferredVideo( mediaElement, true )
+		) {
+			return;
+		}
+		toggle.textContent = toggle.getAttribute( 'data-play-label' ) || toggle.getAttribute( 'data-resume-label' );
+		toggle.setAttribute( 'aria-pressed', 'true' );
+		toggle.hidden = false;
+		toggle.addEventListener( 'click', function startOnRequest() {
+			toggle.removeEventListener( 'click', startOnRequest );
+			mountDeferredVideo( mediaElement, true );
+		} );
+	}
+
+	function mountDeferredVideo( mediaElement, startedByVisitor ) {
 		if ( ! mediaElement || mediaElement.dataset.mrnBackgroundVideoMounted === 'true' ) {
 			return;
 		}
@@ -51,11 +73,17 @@
 		var shouldLoop = mediaElement.getAttribute( 'data-video-loop' ) === 'true';
 		var showControls = mediaElement.getAttribute( 'data-video-controls' ) !== 'false';
 
-		if ( ! videoSrc || ! canLoadDeferredVideo( mediaElement ) ) {
+		if ( ! videoSrc ) {
+			return;
+		}
+		if ( ! canLoadDeferredVideo( mediaElement, !! startedByVisitor ) ) {
+			if ( isBackgroundVideo && prefersReducedMotion() ) {
+				offerReducedMotionPlay( mediaElement );
+			}
 			return;
 		}
 
-		var delayMs = parseInt( mediaElement.getAttribute( 'data-video-delay' ) || '2000', 10 );
+		var delayMs = startedByVisitor ? 0 : parseInt( mediaElement.getAttribute( 'data-video-delay' ) || '2000', 10 );
 		var mount = function() {
 			if ( mediaElement.dataset.mrnBackgroundVideoMounted === 'true' ) {
 				return;
