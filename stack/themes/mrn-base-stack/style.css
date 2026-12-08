@@ -4,7 +4,7 @@ Theme URI: https://mrndev.io/
 Author: MRN Web Designs
 Author URI: https://mrndev.io/
 Description: Stack starter theme for MRN sites. Includes builder-aware templates, reusable-block support, and a clean development shell for site builds.
-Version: 1.6.20
+Version: 1.6.21
 Tested up to: 6.8
 Requires PHP: 8.0
 License: GNU General Public License v2 or later
@@ -8529,6 +8529,27 @@ a.mrn-social-links__link:focus-visible svg {
  [data-mrn-tab-accordion="991"]:not(.is-desktop-tabs) .mrn-tabbed-layout__summary { display: flex; }
  .has-tab-frame [data-mrn-tab-accordion="991"]:not(.is-desktop-tabs) .mrn-tabbed-layout__panel { padding-bottom: var(--mrn-tab-frame-panel-space-after-mobile, 0px); }
 }
+
+/* Swipe Cards: below the breakpoint every panel is a card in one sideways scroll-snap row and the tab strip is
+   hidden (also before JavaScript, so the cards still scroll); the script adds dot buttons with 24px targets. */
+.mrn-tabbed-layout__dots { display: none; }
+@media (max-width: 767px) {
+ [data-mrn-tab-cards="767"]:not(.is-desktop-tabs) .mrn-tabbed-layout__nav-wrap { display: none; }
+ [data-mrn-tab-cards="767"]:not(.is-desktop-tabs) .mrn-tabbed-layout__panels { display: flex; align-items: stretch; gap: var(--mrn-tab-cards-gap, 16px); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+ [data-mrn-tab-cards="767"]:not(.is-desktop-tabs) .mrn-tabbed-layout__panels::-webkit-scrollbar { display: none; }
+ [data-mrn-tab-cards="767"]:not(.is-desktop-tabs) .mrn-tabbed-layout__panel { display: block; flex: 0 0 100%; min-width: 0; box-sizing: border-box; scroll-snap-align: center; scroll-snap-stop: always; }
+ [data-mrn-tab-cards="767"]:not(.is-desktop-tabs) .mrn-tabbed-layout__dots:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; margin-top: var(--mrn-tab-cards-dots-space, 16px); }
+}
+@media (max-width: 991px) {
+ [data-mrn-tab-cards="991"]:not(.is-desktop-tabs) .mrn-tabbed-layout__nav-wrap { display: none; }
+ [data-mrn-tab-cards="991"]:not(.is-desktop-tabs) .mrn-tabbed-layout__panels { display: flex; align-items: stretch; gap: var(--mrn-tab-cards-gap, 16px); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+ [data-mrn-tab-cards="991"]:not(.is-desktop-tabs) .mrn-tabbed-layout__panels::-webkit-scrollbar { display: none; }
+ [data-mrn-tab-cards="991"]:not(.is-desktop-tabs) .mrn-tabbed-layout__panel { display: block; flex: 0 0 100%; min-width: 0; box-sizing: border-box; scroll-snap-align: center; scroll-snap-stop: always; }
+ [data-mrn-tab-cards="991"]:not(.is-desktop-tabs) .mrn-tabbed-layout__dots:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; margin-top: var(--mrn-tab-cards-dots-space, 16px); }
+}
+.mrn-tabbed-layout__dot { box-sizing: border-box; width: 24px; height: 24px; padding: 8px; border: 0; border-radius: 50%; background-color: var(--mrn-tab-cards-dot-color, var(--site-color-medium-gray, #6b7280)); background-clip: content-box; cursor: pointer; }
+.mrn-tabbed-layout__dot.is-active { padding: 7px; background-color: var(--mrn-tab-cards-dot-active-color, var(--mrn-tab-active-color, currentColor)); }
+.mrn-tabbed-layout__dot:focus-visible { outline: 2px solid currentColor; outline-offset: 0; }
 
 .has-bento-showcase .mrn-showcase-row__item > a { display: block; width: 100%; height: 100%; }
 
