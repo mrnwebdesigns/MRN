@@ -183,6 +183,26 @@ class DeployStackReleaseTests(unittest.TestCase):
         self.assertFalse(receipt.exists())
         self.assertFalse(any(command[0] == "rsync" for command in calls))
 
+    def test_default_backup_label_fits_updraft(self):
+        for release_id in ("2026.12.08-fleet-auto-694eb33eaf37", "r", "x" * 120):
+            label = deploy.short_backup_label("prerollback", release_id, FIXED_NOW)
+            self.assertLessEqual(len(label), deploy.UPDRAFT_LABEL_MAX)
+            self.assertTrue(label.startswith("prerollback-"))
+            self.assertTrue(label.endswith(FIXED_NOW.strftime("%Y%m%d%H%M")))
+        self.assertIn("694eb33eaf37", deploy.short_backup_label("predeploy", "2026.12.08-fleet-auto-694eb33eaf37", FIXED_NOW))
+        with self.assertRaisesRegex(deploy.DeployError, "40 characters"):
+            deploy.deploy(
+                release_lock_path=self.lock_path,
+                artifact_root=self.artifacts,
+                site_hostname="example.mrndev.io",
+                discovery_ssh_host="mrndev",
+                receipt_out=self.root / "receipt.json",
+                backup_label="l" * 41,
+                dry_run=True,
+                now=FIXED_NOW,
+                command_runner=self.command_runner([]),
+            )
+
     def test_explicit_site_owner_replaces_discovery_in_preflight(self):
         calls = []
         owner = {

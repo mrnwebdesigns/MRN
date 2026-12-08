@@ -90,6 +90,10 @@ shared `mrndev-site-owner` route is retired) names its owner explicitly with
 all three together. The preflight's SSH verify and backup gate still run, and
 the receipt records the override so rollback uses the same route.
 
+UpdraftPlus keeps only the first 40 characters of a backup label, so a longer
+label can never verify. The default labels (`predeploy-<release tail>-<UTC
+minute>`, `prerollback-…`) fit, and a longer `--backup-label` is refused.
+
 Receipts contain no credentials and are mode `0600`. Preserve the receipt with
 the rollout ledger while its remote archive remains useful.
 

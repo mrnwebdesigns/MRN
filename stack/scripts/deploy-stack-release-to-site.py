@@ -350,6 +350,24 @@ def normalize_permissions(ssh_login, site_root, target_paths, command_runner=run
     command_runner(["ssh", ssh_login, "; ".join(commands)])
 
 
+# UpdraftPlus stores at most 40 characters of a backup label; a longer one cannot be verified.
+UPDRAFT_LABEL_MAX = 40
+
+
+def short_backup_label(prefix, release_id, now):
+    """A backup label UpdraftPlus keeps whole: prefix, release tail and UTC minute."""
+    stamp = now.strftime("%Y%m%d%H%M")
+    room = UPDRAFT_LABEL_MAX - len(prefix) - len(stamp) - 2
+    tail = ""
+    for part in reversed([p for p in re.split(r"[^A-Za-z0-9]+", str(release_id)) if p]):
+        candidate = f"{part}-{tail}" if tail else part
+        if len(candidate) > room:
+            break
+        tail = candidate
+    tail = tail or re.sub(r"[^A-Za-z0-9]+", "", str(release_id))[-room:]
+    return f"{prefix}-{tail}-{stamp}"
+
+
 def site_owner_arguments(site_owner):
     """Preflight arguments naming an explicit site owner, or none for discovery."""
     if not site_owner:
@@ -395,10 +413,9 @@ def deploy(
     artifact_checks = verify_artifacts(payload, artifact_root, lock_path)
     lock_sha256 = release_lock.file_sha256(lock_path)
     if not backup_label:
-        backup_label = (
-            f"predeploy-{hostname}-{payload['release_id']}-"
-            f"{now.strftime('%Y%m%d%H%M%S')}"
-        )
+        backup_label = short_backup_label("predeploy", payload["release_id"], now)
+    if len(backup_label) > UPDRAFT_LABEL_MAX:
+        raise DeployError(f"Backup label is longer than UpdraftPlus keeps ({UPDRAFT_LABEL_MAX} characters)")
 
     preflight = SCRIPT_DIR / "preflight-live-site-deploy.sh"
     preflight_command = [
