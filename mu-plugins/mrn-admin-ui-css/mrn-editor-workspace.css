@@ -218,3 +218,14 @@ body.mrn-workspace #wpbody-content .mrn-nested-component > .acf-input > .acf-rep
  body.mrn-workspace .mrn-editor-section .acf-field { scroll-margin-top: calc(var(--mrn-editor-offset, 103px) + var(--mrn-workspace-header-height, 54px) + 96px); }
 }
 */
+
+/* Nested page structure reuses native labels and field ownership. */
+.mrn-outline-entry { position: relative; }
+.mrn-outline-entry:has(> .mrn-outline-disclosure) > .mrn-section-link { padding-inline-start: 34px; }
+.mrn-outline-disclosure { position: absolute; inset-inline-start: 2px; top: 10px; z-index: 1; width: 30px; height: 30px; border: 0; background: transparent; color: var(--mrn-admin-muted); cursor: pointer; }
+.mrn-section-outline .mrn-outline-children { list-style: none; padding: 0 0 8px 14px; margin: 0 0 10px 12px; border-inline-start: 1px solid var(--mrn-admin-line); }
+.mrn-outline-child { display: block; width: 100%; text-align: start; padding: 8px 8px 8px calc(8px + var(--mrn-outline-depth,0) * 10px); margin: 2px 0; border: 0; border-radius: 5px; background: transparent; color: var(--mrn-admin-muted); font-size: 12px; line-height: 1.5; cursor: pointer; overflow-wrap: anywhere; }
+.mrn-outline-child:hover, .mrn-outline-disclosure:hover { background: var(--mrn-admin-surface-hover); color: var(--mrn-admin-ink); }
+.mrn-outline-child[aria-current] { background: var(--mrn-admin-selected); color: var(--mrn-admin-selected-ink); }
+.mrn-outline-child:disabled { color: var(--mrn-admin-disabled-ink); cursor: default; }
+@media (max-width:600px) { .mrn-outline-child { min-height: 44px; } }

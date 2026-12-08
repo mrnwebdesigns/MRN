@@ -88,6 +88,7 @@ function mrn_editor_experience_enqueue() {
 			'collapseRows' => __( 'Collapse items', 'mrn-editor-lockdown' ),
 			'expandRows' => __( 'Expand items', 'mrn-editor-lockdown' ),
 			'component' => __( 'Item', 'mrn-editor-lockdown' ),
+			'subsections' => __( 'Subsections', 'mrn-editor-lockdown' ),
 			'close'    => __( 'Close sections', 'mrn-editor-lockdown' ),
 			'return'   => __( 'Return to sections', 'mrn-editor-lockdown' ),
 			'empty'    => __( 'No matching sections. Your content is unchanged.', 'mrn-editor-lockdown' ),

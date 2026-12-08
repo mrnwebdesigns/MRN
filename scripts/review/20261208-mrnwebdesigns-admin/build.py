@@ -14,13 +14,13 @@ sha = lambda path: hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file
 parser = argparse.ArgumentParser()
 parser.add_argument("--before", type=Path, required=True, help="wp-content snapshot root")
 parser.add_argument("--output", type=Path, required=True)
-parser.add_argument("--update-component", choices=COMPONENTS, help="Update only this component on an already enabled pilot")
+parser.add_argument("--update-component", choices=COMPONENTS, action="append", help="Update only these components on an enabled pilot; may be repeated")
 args = parser.parse_args()
 if subprocess.check_output(["git", "status", "--porcelain"], cwd=SOURCE).strip():
     raise SystemExit("Source must be clean and committed")
 if args.output.exists():
     raise SystemExit("Output already exists")
-paths = subprocess.check_output(["git", "ls-files", *["mu-plugins/" + c for c in ((args.update_component,) if args.update_component else COMPONENTS)]],
+paths = subprocess.check_output(["git", "ls-files", *["mu-plugins/" + c for c in (tuple(dict.fromkeys(args.update_component)) if args.update_component else COMPONENTS)]],
                                 cwd=SOURCE, text=True).splitlines()
 mapping = {p: SOURCE / p for p in paths if "/tests/" not in p and
            (Path(p).suffix in (".php", ".js", ".css", ".svg", ".png") or p.endswith("/stack.lock"))}

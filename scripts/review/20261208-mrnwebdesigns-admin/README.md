@@ -53,7 +53,7 @@ also wins. Do not silently rewrite a partially completed transaction.
 
 ## Verification
 
-Run the six isolated deployment transaction tests and focused host/editor/login
+Run the isolated deployment transaction tests and focused host/editor/login
 regressions, plus the MRN QA commit gate and full component QA. Post-install
 verification must check the exact installed hashes, WordPress boot, active theme,
 REST health, public page/login responses and authenticated admin workflows.
@@ -79,3 +79,16 @@ limits the candidate to changed runtime files in that component. The manifest
 records `pilot_before: true`; checks and rollback preserve the existing opt-in
 bootstrap. All hash, backup, lock and recovery gates still apply. This does not
 authorize any additional host or change the original installation receipt.
+
+For a coordinated Admin UI/Editor Lockdown update, repeat the selector:
+
+```sh
+python3 scripts/review/20261208-mrnwebdesigns-admin/build.py \
+  --before /private/target-wp-content-snapshot --output /private/candidate \
+  --update-component mrn-admin-ui-css --update-component mrn-editor-lockdown
+```
+
+Repeated selectors are deduplicated. Only the selected components' changed
+runtime files are packaged; the opt-in bootstrap and parent helpers are excluded.
+The transaction still verifies all file hashes and requires its own fresh remote
+database backup before installing.

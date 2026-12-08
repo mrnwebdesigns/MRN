@@ -84,3 +84,25 @@ Runtime browser, accessibility, API, and performance checks should be run separa
 W5 Local Hub follow-up (1.0.37): section summaries update incrementally, detached title observers are released, and keyboard move controls follow the native ACF sort/unmount/remount lifecycle. Native data and publishing ownership are unchanged. See `docs/admin-editor-pilot/w5-w6/` for bounded runtime evidence.
 
 W5 startup correction (1.0.38): reveal the selected section after ACF's native load phase. This avoids prematurely enhancing hidden native controls without changing native field initialization or the approved workspace structure. Controlled measurements and full save regressions are recorded alongside the W5/W6 evidence.
+
+## Nested page structure (1.0.45)
+
+The outline reads repeater items, nested flexible layouts and labeled ACF groups
+under each section. It uses the configured field/layout labels, native row
+numbers, internal names or configured collapsed-summary fields before ordinary
+heading/title fallbacks. Child values cannot rename their parent section.
+For example, Cards contains `Card 1 · Introduction`; a two-column section
+contains the configured Left Column and Right Column groups and their layouts.
+
+Each section has a keyboard-operable disclosure. Selecting a child reveals its
+native ACF ancestors and tabs, then focuses and scrolls to the original fields.
+Existing collapse behavior remains native. Rename, append, remove, reorder and
+conditional-visibility events update the outline. Only expanded outline branches
+are populated; buttons are reused during typing. No new form-wide observer or
+content/ordering writes are introduced.
+
+`tests/runtime/nested-outline-fixture.cjs` checks labels, row ownership, native
+API calls, collapse/reveal, changes to the row lifecycle, mobile presentation,
+unchanged form values and scoped axe results. It runs the real controller against
+controlled ACF markup/API stubs; it is not a live ACF save test. Use the same
+private vendor/output environment variables as the Admin UI editor fixture.

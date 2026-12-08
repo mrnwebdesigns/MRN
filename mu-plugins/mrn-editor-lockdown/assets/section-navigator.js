@@ -9,7 +9,7 @@
 	var observer, titleObserver, noticeObserver, frame = 0, refreshFrame = 0, dirtyRows = new Set(), moving = false, sorting = false, errorsOnly = false, mounted = false, lastInvoker, pendingInvalid = false;
 	var richEditors = new WeakSet(), nestedRows = new WeakSet(), addedNestedRows = new WeakSet(), bandFrame = 0;
 	var observed = new WeakSet(), captions = new WeakMap(), remembered = '';
-	var contentList, contentPanels = [], contentSignature = '';
+	var contentList, contentPanels = [], contentSignature = '', structureId = 0;
 	function rememberSection() {
 		var item = rows.find( function( entry ) { return entry.row === activeRow; } ), id = document.getElementById( 'post_ID' );
 		if ( item && id ) { try { var value = JSON.stringify( { field: item.field, index: item.index } ); if ( remembered === value ) { return; } window.sessionStorage.setItem( 'mrn-editor-section:' + id.value, value ); remembered = value; } catch ( error ) { /* Storage is optional. */ } }
@@ -64,6 +64,7 @@
 	}
 	function visibleFieldChanged( field ) {
 		var node = field && field.$el && field.$el[ 0 ];
+		if ( mounted && node ) { refresh( node ); }
 		if ( mounted && activeRow && node && node.parentElement && node.parentElement.parentElement === activeRow ) { queueFieldBands(); }
 	}
 	function owner( row ) { return acf.getField( window.jQuery( row.closest( '.acf-field[data-type="flexible_content"]' ) ) ); }
@@ -114,7 +115,7 @@
 		for ( var n = 0; n < names.length; n++ ) {
 			var candidates = row.querySelectorAll( '.acf-field[data-name="' + names[ n ] + '"]' );
 			for ( var k = 0; k < candidates.length; k++ ) {
-				if ( candidates[ k ].closest( '.layout' ) !== row ) { continue; }
+				if ( candidates[ k ].closest( '.layout,.acf-row' ) !== row ) { continue; }
 				var input = candidates[ k ].querySelector( 'input[type="text"], textarea:not(.wp-editor-area)' );
 				if ( input && input.value.trim() ) { return input.value.trim().replace( /\s+/g, ' ' ).slice( 0, 160 ); }
 			}
@@ -152,7 +153,7 @@
 		var entries = [];
 		row.querySelectorAll( '.acf-field' ).forEach( function( field ) {
 			if ( field.closest( '.acf-clone' ) || ! /^(text|textarea|wysiwyg|link|url|email)$/.test( field.dataset.type || '' )
-				|| /(^|_)(class|classes|anchor|css|export|style|color|internal_name|id)($|_)/.test( field.dataset.name || '' ) ) { return; }
+				|| /(^|_)(class|classes|anchor|css|export|style|color|id)($|_)/.test( field.dataset.name || '' ) ) { return; }
 			var controls = Array.from( field.querySelectorAll( 'input[type="text"],input[type="url"],input[type="email"],textarea,input.input-title,input.input-url' ) ).filter( function( input ) {
 				return input.closest( '.acf-field' ) === field && input.name && ! input.disabled;
 			} );
@@ -209,12 +210,7 @@
 				if ( ! header ) {
 					header = button( '', 'mrn-nested-header' ); cell.prepend( header );
 				}
-				var title;
-				[ '.-collapsed-target', '[data-name="item_label"]', '[data-name="card_name"]', '[data-name="heading"]', '[data-name="question"]', '[data-name="title"]', '[data-name="label"]', '[data-name="internal_name"]' ].some( function( selector ) {
-					title = Array.from( item.querySelectorAll( selector + ' input[type="text"]' ) ).find( function( input ) { return input.closest( '.acf-row' ) === item && ! input.disabled && input.value.trim(); } );
-					return Boolean( title );
-				} );
-				var name = label.querySelector( 'label' ), text = ( index + 1 ) + ' · ' + ( title ? title.value.trim().slice( 0, 120 ) : ( name ? name.textContent.trim() : labels.component ) );
+				var name = label.querySelector( 'label' ), text = ( index + 1 ) + ' · ' + nestedTitle( item, name ? name.textContent.trim() : labels.component );
 				if ( header.textContent !== text ) { header.textContent = text; }
 				function state() { header.setAttribute( 'aria-expanded', String( ! item.classList.contains( '-collapsed' ) ) ); update(); }
 				if ( ! nestedRows.has( item ) ) {
@@ -228,6 +224,101 @@
 			update();
 		} );
 	}
+
+	// Read only the owning row's declared fields. ACF's collapsed field is the
+	// configured summary; nested child values never rename their parent.
+	function nestedTitle( node, fallback ) {
+		var renamed = node.querySelector( ':scope > .acf-fc-layout-actions-wrap .acf-fc-layout-title, :scope > .acf-fc-layout-handle .acf-fc-layout-title' );
+		if ( node.dataset.renamed === '1' && renamed ) { return renamed.textContent.trim(); }
+		var title;
+		[ '[data-name="internal_name"]', '.-collapsed-target', '[data-name="item_label"]', '[data-name="card_name"]', '[data-name="heading"]', '[data-name="question"]', '[data-name="title"]', '[data-name="label"]', '[data-name="name"]' ].some( function( selector ) {
+			title = Array.from( node.querySelectorAll( selector + ' input[type="text"],' + selector + ' textarea:not(.wp-editor-area)' ) ).find( function( input ) {
+				return input.closest( '.acf-row,.layout,.acf-field[data-type="group"]' ) === node && ! input.disabled && input.value.trim();
+			} );
+			return Boolean( title );
+		} );
+		return title ? plainText( title.value ).slice( 0, 120 ) : fallback;
+	}
+	function structureEntries( root, depth ) {
+		var entries = [];
+		root.querySelectorAll( '.acf-field[data-type="repeater"],.acf-field[data-type="flexible_content"],.acf-field[data-type="group"]' ).forEach( function( container ) {
+			if ( container.parentElement.closest( '.layout,.acf-row,.acf-field[data-type="group"]' ) !== root
+				|| container.closest( '.acf-clone,.acf-hidden-by-conditional-logic,[hidden]' ) ) { return; }
+			var label = container.querySelector( ':scope > .acf-label label' );
+			var name = label ? label.textContent.replace( /\s*\*\s*$/, '' ).trim() : container.dataset.name;
+			if ( container.dataset.type === 'group' ) {
+				var children = structureEntries( container, depth + 1 );
+				entries.push( { node: container, title: name, depth: depth, children: children } );
+				return;
+			}
+			var field = acf.getField( window.jQuery( container ) ), nativeRows = [];
+			if ( ! field ) { return; }
+			if ( container.dataset.type === 'repeater' && field.$rows ) { nativeRows = field.$rows().toArray(); }
+			else if ( field.$layoutsWrap ) { nativeRows = Array.from( field.$layoutsWrap()[ 0 ]?.children || [] ).filter( function( node ) { return node.matches( '.layout[data-layout]' ); } ); }
+			var add = container.querySelector( ':scope > .acf-input > .acf-repeater > .acf-actions .acf-button' );
+			var itemName = add && /^Add (?:New )?/i.test( add.textContent.trim() ) ? add.textContent.trim().replace( /^Add (?:New )?/i, '' ) : name;
+			var rows = nativeRows.filter( function( node ) { return ! node.matches( '.acf-clone,.ui-sortable-placeholder' ); } ).map( function( node, index ) {
+				var type = node.dataset.label || ( container.dataset.type === 'repeater' ? itemName : node.dataset.layout ) || labels.component;
+				if ( type.indexOf( '|' ) !== -1 ) { type = type.split( ' - ' )[ 0 ]; }
+				return { node: node, title: nestedTitle( node, type + ' ' + ( index + 1 ) ), type: type + ' ' + ( index + 1 ), depth: depth + 1, children: structureEntries( node, depth + 2 ) };
+			} );
+			entries.push( { node: container, title: name, depth: depth, children: rows } );
+		} );
+		return entries;
+	}
+	function renderStructure( item ) {
+		if ( ! item.children || item.children.hidden ) { return; }
+		var entries = structureEntries( item.row, 0 ), flat = [];
+		function flatten( children ) { children.forEach( function( entry ) { flat.push( entry ); flatten( entry.children ); } ); }
+		flatten( entries );
+		// Reuse buttons while typing; keep focus and avoid rebuilding the outline.
+		var old = item.structure || [];
+		var same = old.length === flat.length && flat.every( function( entry, index ) { return old[ index ].node === entry.node; } );
+		if ( ! same ) { item.children.replaceChildren(); }
+		flat.forEach( function( entry, index ) {
+			var link = same ? old[ index ].link : button( '', 'mrn-outline-child' );
+			entry.link = link;
+			var text = entry.type && entry.title !== entry.type ? entry.type + ' · ' + entry.title : entry.title;
+			if ( link.textContent !== text ) { link.textContent = text; }
+			link.style.setProperty( '--mrn-outline-depth', Math.min( entry.depth, 4 ) );
+			link.disabled = Boolean( entry.node.closest( '.acf-hidden-by-conditional-logic' ) );
+			if ( ! same ) {
+				link.addEventListener( 'click', function() {
+					select( item.row, false ); reveal( entry.node );
+					var target = entry.node.querySelector( ':scope > td.acf-fields > .mrn-nested-header, :scope > .acf-fc-layout-actions-wrap .acf-fc-layout-handle, :scope > .acf-fc-layout-handle, :scope > .acf-label label' ) || entry.node;
+					target.setAttribute( 'tabindex', '-1' ); target.focus( { preventScroll: true } );
+					entry.node.scrollIntoView( { block: 'start', behavior: 'instant' } );
+					item.children.querySelectorAll( '[aria-current]' ).forEach( function( control ) { control.removeAttribute( 'aria-current' ); } ); link.setAttribute( 'aria-current', 'location' );
+				} );
+				var li = element( 'li' ); li.appendChild( link ); item.children.appendChild( li );
+			}
+		} );
+		item.structure = flat;
+	}
+	function updateStructure( item ) {
+		var hasChildren = Boolean( item.row.querySelector( '.acf-field[data-type="repeater"],.acf-field[data-type="flexible_content"],.acf-field[data-type="group"]' ) );
+		if ( ! hasChildren ) { if ( item.children ) { item.children.remove(); item.disclosure.remove(); item.children = null; } return; }
+		if ( ! item.children ) {
+			item.children = element( 'ol', 'mrn-outline-children' ); item.children.hidden = true;
+			item.disclosure = button( '▸', 'mrn-outline-disclosure' );
+			item.children.id = 'mrn-outline-children-' + ( ++structureId );
+			item.disclosure.setAttribute( 'aria-controls', item.children.id );
+			item.disclosure.addEventListener( 'click', function() {
+				item.expanded = item.children.hidden; syncStructure( item );
+			} );
+			item.item.insertBefore( item.disclosure, item.link ); item.item.appendChild( item.children );
+		}
+		item.disclosure.setAttribute( 'aria-label', labels.subsections + ': ' + item.link.querySelector( '.mrn-section-name' ).textContent );
+		syncStructure( item );
+	}
+	function syncStructure( item ) {
+		if ( ! item.children ) { return; }
+		var open = item.expanded === undefined ? item.row === activeRow : item.expanded;
+		item.children.hidden = ! open; item.disclosure.textContent = open ? '▾' : '▸';
+		item.disclosure.setAttribute( 'aria-expanded', String( open ) );
+		renderStructure( item );
+	}
+
 	function rootRow( node ) { return rows.find( function( item ) { return item.row === node || item.row.contains( node ); } ); }
 	function scrollSelection() {
 		var item = rows.find( function( entry ) { return entry.row === activeRow; } );
@@ -269,6 +360,7 @@
 			item.row.classList.toggle( 'mrn-section-parked', ! overview && item.row !== activeRow );
 			if ( item.row === activeRow ) { item.link.setAttribute( 'aria-current', 'location' ); }
 			else { item.link.removeAttribute( 'aria-current' ); }
+			syncStructure( item );
 		} );
 		fields.forEach( function( field ) {
 			var box = field.$el[ 0 ].closest( '.postbox' );
@@ -356,6 +448,7 @@
 		item.text = item.type + ' ' + title; item.errors = errors;
 		if ( item.searchEntries ) { item.searchEntries = contentEntries( item.row ); }
 		if ( item.row === activeRow ) { nestedComponents( item.row ); }
+		updateStructure( item );
 	}
 	function refresh( node ) {
 		var item = node && rootRow( node ); if ( item ) { dirtyRows.add( item ); }
@@ -410,7 +503,7 @@
 				if ( type.indexOf( '|' ) !== -1 ) { type = type.split( ' - ' )[ 0 ]; }
 				var entry = oldRows.find( function( item ) { return item.row === row; } );
 				if ( ! entry ) {
-					var item = element( 'li' ), link = button( '', 'mrn-section-link' );
+					var item = element( 'li', 'mrn-outline-entry' ), link = button( '', 'mrn-section-link' );
 					link.append( element( 'span', 'mrn-section-type' ), element( 'span', 'mrn-section-name' ) );
 					link.addEventListener( 'click', function() { selectResult( entry ); } ); item.appendChild( link );
 					entry = { row: row, link: link, item: item };

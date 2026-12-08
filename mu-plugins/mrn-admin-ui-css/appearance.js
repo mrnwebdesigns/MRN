@@ -143,13 +143,13 @@
    if (requested === saved) { return; }
    var data = new FormData(form);
    data.set('action', 'mrn_admin_appearance'); data.set('appearance', requested);
-   document.documentElement.dataset.mrnAppearance = requested; selected(requested);
+   document.documentElement.dataset.mrnAppearance = requested; selected(requested); document.dispatchEvent(new CustomEvent('mrn:appearance-change'));
    saving = true; choices.forEach(function (button) { button.disabled = true; });
    status.textContent = labels.saving;
    fetch(labels.url, { method: 'POST', credentials: 'same-origin', body: data })
     .then(function (response) { if (!response.ok) { throw new Error('save'); } return response.json(); })
     .then(function (result) { if (!result.success || result.data.appearance !== requested) { throw new Error('save'); } saved = requested; status.textContent = labels.saved; })
-    .catch(function () { document.documentElement.dataset.mrnAppearance = saved; selected(saved); status.textContent = labels.failed; })
+    .catch(function () { document.documentElement.dataset.mrnAppearance = saved; selected(saved); document.dispatchEvent(new CustomEvent('mrn:appearance-change')); status.textContent = labels.failed; })
     .finally(function () {
      saving = false; choices.forEach(function (button) { button.disabled = false; });
      if (document.activeElement === document.body && account && account.matches('.hover, .mrn-account-open')) { submitter.focus(); }
