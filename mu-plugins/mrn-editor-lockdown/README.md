@@ -50,7 +50,7 @@ when Page settings was selected. The legacy sidebar restore/toggles are skipped
 only on the enabled pilot screen because they conflict with the new layout.
 Page alerts contains original notices and their controls; errors auto-open it.
 
-The current review is in [`docs/admin-editor-pilot/revision/README.md`](../../docs/admin-editor-pilot/revision/README.md).
+The current review is in [`docs/admin-editor-pilot/revision/README.md`](https://github.com/mrnwebdesigns/MRN/blob/archive/admin-editor-pilot-20261208/docs/admin-editor-pilot/revision/README.md).
 The first sprint report remains historical evidence of the earlier experience.
 `tests/runtime/editor-workspace-browser.cjs` exercises the revised workflow and
 native save/reload on the named fixture only. `editor-workspace-measure.cjs`

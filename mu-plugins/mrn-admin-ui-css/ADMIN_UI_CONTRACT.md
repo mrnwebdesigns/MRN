@@ -126,8 +126,8 @@ applications.
 Reuse acceptance checks: native links/nonces and form ancestry, Quick Edit where
 present, keyboard/focus, Light/Dark hover and destructive states, narrow viewports,
 wide/clipped tables and native fallback. See the
-[verified review implementation](../../docs/admin-editor-pilot/appearance/review/row-actions-20261104/REVIEW.md).
-The [first-paint qualification](../../docs/admin-editor-pilot/appearance/review/actions-first-paint-20261104/REVIEW.md)
+[verified review implementation](https://github.com/mrnwebdesigns/MRN/blob/archive/admin-editor-pilot-20261208/docs/admin-editor-pilot/appearance/review/row-actions-20261104/REVIEW.md).
+The [first-paint qualification](https://github.com/mrnwebdesigns/MRN/blob/archive/admin-editor-pilot-20261208/docs/admin-editor-pilot/appearance/review/actions-first-paint-20261104/REVIEW.md)
 also covers delayed initialization, early interaction and native fallbacks.
 This documents the existing native-markup contract; it adds no runtime dependency
 or contract-version requirement. The candidate remains review-only until the

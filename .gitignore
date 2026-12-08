@@ -74,3 +74,11 @@ plugins/mrn-sendgrid-provisioning
 plugins/mrn-seo-helper
 plugins/mrn-universal-sticky-bar
 plugins/mrn-mega-menu
+
+# Admin pilot diagnostics and packages belong outside product source.
+/outputs/
+/docs/admin-editor-pilot/
+/scripts/review/20261208-mrnwebdesigns-admin/*-review.json
+/scripts/review/20261208-mrnwebdesigns-admin/*-followup.json
+/scripts/review/20261208-mrnwebdesigns-admin/*-followup.md
+**/__pycache__/
