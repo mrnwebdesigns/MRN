@@ -1,0 +1,56 @@
+/* Dashboard adapters: keep vendor markup/actions, consume the shared palette.
+   Other plugin applications and media/editor dialogs retain their native boundary. */
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) > .inside {
+ color-scheme: var(--mrn-admin-scheme);
+ background: var(--mrn-admin-surface);
+ color: var(--mrn-admin-ink);
+}
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) :is(h3,h4,p,label,legend,th,td,strong) { color: var(--mrn-admin-ink); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) :is(.description,.howto) { color: var(--mrn-admin-muted); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) a:not(.button-primary) { color: var(--mrn-admin-accent); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) a:hover { text-decoration: underline; text-underline-offset: 3px; }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) :is(table,th,td) { background: var(--mrn-admin-surface); border-color: var(--mrn-admin-line); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) :is(thead th,tbody tr:nth-child(odd) td) { background: var(--mrn-admin-surface-subtle); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #fluentsmtp_reports_widget td.fstmp_failed { color: var(--mrn-admin-danger); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) :is(select,input[type=text],input[type=number],.button,button.chart,.wpforms-dash-widget-settings-button) {
+ color: var(--mrn-admin-accent);
+ background-color: var(--mrn-admin-surface);
+ border-color: var(--mrn-admin-control-line);
+ box-shadow: none;
+}
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) :is(select,input[type=text],input[type=number]) { color: var(--mrn-admin-ink); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) select { background-image: var(--mrn-admin-select-arrow); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) :is(.button,button.chart,.wpforms-dash-widget-settings-button):hover { background-color: var(--mrn-admin-surface-hover); color: var(--mrn-admin-accent); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) .button-primary { background: var(--mrn-admin-primary); border-color: var(--mrn-admin-primary); color: var(--mrn-admin-on-primary); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) .button-primary:hover { background: var(--mrn-admin-primary-hover); color: var(--mrn-admin-on-primary); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets :is(#fluentsmtp_reports_widget,#wpforms_reports_widget_pro,#seopress_ga_dashboard_widget) :is(a,button,select,input):focus-visible { outline: 2px solid var(--mrn-admin-focus); outline-offset: 2px; }
+
+/* WPForms loads table rows asynchronously; these rules cover the native replacements. */
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #wpforms_reports_widget_pro :is(.wpforms-dash-widget-chart-block,.wpforms-dash-widget-block-title,.wpforms-dash-widget-settings-menu,.wpforms-dash-widget-settings-menu-wrap,.wpforms-dash-widget-modal,.wpforms-links,.wpforms-dash-widget-recommended-plugin-block) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #wpforms_reports_widget_pro .wpforms-dash-widget-block-title { background: var(--mrn-admin-surface-subtle); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #wpforms_reports_widget_pro .wpforms-dash-widget-settings-menu h4 { color: var(--mrn-admin-ink) !important; }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #wpforms_reports_widget_pro .wpforms-dash-widget-settings-menu { box-shadow: var(--mrn-admin-overlay-shadow) !important; }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #wpforms_reports_widget_pro .wpforms-dash-widget-overlay { background-color: var(--mrn-admin-surface); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #wpforms_reports_widget_pro :is(.wpforms-error-no-data-chart,#wpforms-dash-widget-lite-connect) { background: radial-gradient(ellipse,transparent 0,var(--mrn-admin-surface) 100%); border-color: var(--mrn-admin-line); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #wpforms_reports_widget_pro :is(.wpforms-dash-widget-forms-more,.wpforms-dash-widget-reset-chart,.wpforms-dash-widget-dismiss-icon) { color: var(--mrn-admin-muted); background: var(--mrn-admin-surface); border-color: var(--mrn-admin-line); opacity: 1; }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #wpforms_reports_widget_pro :is(.wpforms-dash-widget-forms-more,.wpforms-dash-widget-reset-chart,.wpforms-dash-widget-dismiss-icon):hover { color: var(--mrn-admin-accent); background: var(--mrn-admin-surface-hover); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #wpforms_reports_widget_pro :is(.wpforms-link,.wpforms-dash-widget-forms-more .dashicons,.sep-vertical) { color: var(--mrn-admin-muted); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #wpforms_reports_widget_pro .wpforms-dash-widget-form-active td:first-child { border-left-color: var(--mrn-admin-accent); }
+
+/* SEOPress Analytics authentication card and connected summary surfaces. */
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #seopress_ga_dashboard_widget {
+ --primaryColor: var(--mrn-admin-accent);
+ --paragraphColor: var(--mrn-admin-ink);
+ --color: var(--mrn-admin-muted);
+ --colorDark: var(--mrn-admin-ink);
+ --titleColor: var(--mrn-admin-ink);
+ --backgroundSecondaryHover: var(--mrn-admin-surface-hover);
+ --borderColor: var(--mrn-admin-line);
+ --borderColorLight: var(--mrn-admin-line);
+ --borderColorCard: var(--mrn-admin-line);
+}
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #seopress_ga_dashboard_widget :is(.seopress-tools-card,.seopress-summary-item,.wrap-row-stat,.wrap-single-stat,.seopress-summary-items,.ui-widget-content) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #seopress_ga_dashboard_widget #seopress-tabs2 :is(ul,li) { border-color: var(--mrn-admin-line); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #seopress_ga_dashboard_widget #seopress-tabs2 li :is(a,span) { color: var(--mrn-admin-accent); opacity: 1; }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #seopress_ga_dashboard_widget #seopress-tabs2 .ui-state-active a::after { border-color: var(--mrn-admin-accent); }
+body.mrn-admin-dashboard #wpbody-content #dashboard-widgets #seopress_ga_dashboard_widget :is(.seopress-summary-item-label,.label-stat) { color: var(--mrn-admin-muted); }
