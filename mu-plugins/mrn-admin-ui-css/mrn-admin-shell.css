@@ -1,0 +1,575 @@
+/* MRN owns appearance; AME retains menu order, labels, groups, branding and links.
+   Shell color overrides take precedence over AME's generated color rules.
+   Named MRN helper overrides below also cover existing inline colors. */
+body.mrn-appearance { background: var(--mrn-admin-canvas); }
+/* Post Types Order/HappyFiles own the handles and sorting. Keep each glyph beside the
+   native checkbox, with matching header/footer selection alignment. */
+body.mrn-appearance.mrn-row-reorder .wp-list-table .check-column {
+ --mrn-row-checkbox-size: 16px; --mrn-row-control-top: 16px;
+ position: relative; box-sizing: content-box; width: var(--mrn-row-checkbox-size);
+ padding: var(--mrn-row-control-top) 10px 16px 36px;
+}
+body.mrn-appearance.mrn-row-reorder .wp-list-table .check-column input[type=checkbox] { margin: 0; vertical-align: top; }
+body.mrn-appearance.mrn-row-reorder .wp-list-table #the-list > tr .check-column::after {
+ /* HappyFiles places this below the checkbox with a three-ID selector. */
+ inset: calc(var(--mrn-row-control-top) + (var(--mrn-row-checkbox-size) - 20px) / 2) auto auto 8px !important;
+ width: 20px; height: 20px; line-height: 20px; text-align: center; margin: 0; color: var(--mrn-admin-muted);
+}
+@media (max-width:782px) {
+ body.mrn-appearance.mrn-row-reorder .wp-list-table .check-column { --mrn-row-checkbox-size: 25px; --mrn-row-control-top: 12px; }
+}
+/* Shared workspace navigation for the editor and Media. Rendered before Media
+   content so its final space is reserved from the first paint. */
+.mrn-appearance .mrn-workspace-header { position: sticky; top: var(--wp-admin--admin-bar--height, 32px); z-index: 9900; display: flex; align-items: center; gap: 24px; min-height: 54px; padding: 0 28px; box-sizing: border-box; border-bottom: 1px solid var(--mrn-admin-line); background: var(--mrn-admin-surface); }
+.mrn-appearance .mrn-workspace-button { display: inline-flex; align-items: center; box-sizing: border-box; min-height: 36px; padding: 7px 12px; border: 0; border-radius: 6px; background: transparent; color: var(--mrn-admin-muted); cursor: pointer; font-size: 14px; font-weight: 600; text-decoration: none; }
+.mrn-appearance .mrn-workspace-back { color: var(--mrn-admin-accent); text-decoration: none; font-weight: 500; }
+.mrn-appearance .mrn-workspace-button:hover { color: var(--mrn-admin-ink); background: var(--mrn-admin-surface-hover); }
+.mrn-appearance .mrn-workspace-header :is(a,button):focus-visible { outline: 2px solid var(--mrn-admin-accent); outline-offset: 3px; }
+body.mrn-media-workspace { --mrn-site-menu-top: var(--mrn-media-header-bottom); --mrn-media-header-bottom: calc(var(--wp-admin--admin-bar--height, 32px) + 54px); }
+body.mrn-media-workspace #mrn-media-workspace-header { height: 54px; }
+body.mrn-media-workspace.no-js #mrn-media-workspace-header { display: none; }
+@media (min-width:783px) {
+ body.mrn-media-workspace #wpbody > #happyfiles-sidebar { top: var(--mrn-media-header-bottom); height: calc(100vh - var(--mrn-media-header-bottom)); }
+}
+@media (max-width:782px) {
+ body.mrn-media-workspace #mrn-media-workspace-header { padding-inline: 16px; gap: 16px; }
+ body.mrn-media-workspace #mrn-media-workspace-header a { min-height: 44px; display: inline-flex; align-items: center; }
+}
+/* Server-scoped Media starts full width before first paint. Core no-JS keeps
+   its sidebar; a failed enhancement still exposes the menu through :target.
+   Media shares the focused workspace approach. Only core shell dimensions
+   change; folder UI, media list/grid, dialogs and action owners stay native. */
+body.mrn-appearance.mrn-media-workspace.js #wpcontent,
+body.mrn-appearance.mrn-media-workspace.js #wpfooter { margin-left: 0 !important; }
+body.mrn-appearance.mrn-media-workspace.js #wpcontent { padding-left: 0 !important; }
+body.mrn-appearance.mrn-media-workspace.js #wpbody-content { min-width: 0; }
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js #adminmenumain { display: none; }
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js #wpadminbar #wp-admin-bar-menu-toggle { display: none; }
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js:not(.mrn-site-menu-ready) #adminmenumain:target,
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js.mrn-site-menu-open #adminmenumain {
+ display: block; position: fixed; z-index: 99990; inset: var(--mrn-site-menu-top) auto 0 0;
+ width: min(280px, calc(100vw - 24px)); overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; overflow-anchor: none;
+ background: var(--mrn-admin-nav); box-shadow: var(--mrn-admin-overlay-shadow);
+ color-scheme: var(--mrn-admin-scheme);
+}
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js #adminmenuback { display: none; }
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js #adminmenuwrap { display: block; }
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js :is(#adminmenuwrap,#adminmenu) { width: 100% !important; position: static !important; }
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js #adminmenu li:not(.ame-menu-heading-item) > a > .wp-menu-name { display: block !important; padding: 7px 12px 7px 36px; margin-left: 0; position: static !important; }
+/* Keep masked glyphs anchored to their 36px holder, not the expanded submenu. */
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js #adminmenu .wp-menu-image { float: left; width: 36px; position: relative !important; }
+/* Native flyout offsets cannot pull an in-flow drawer submenu over its parent. */
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js #adminmenu .wp-submenu { display: none !important; position: static !important; width: auto !important; margin: 0 10px !important; padding-left: 28px; box-shadow: none; }
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js #adminmenu .wp-submenu-head,
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js #collapse-menu { display: none !important; }
+/* Explicit disclosure prevents hover/focus/current/vendor classes from growing
+   the drawer as the pointer crosses it. No saved AME configuration is changed. */
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js.mrn-site-menu-ready #adminmenu > li.mrn-site-submenu-open > .wp-submenu,
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js:not(.mrn-site-menu-ready) #adminmenu li:is(.wp-has-current-submenu,:hover,:focus-within) > .wp-submenu { display: block !important; }
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js #adminmenu > li.mrn-site-has-submenu { position: relative; }
+body.mrn-appearance:is(.mrn-workspace,.mrn-media-workspace).js #adminmenu > li.mrn-site-has-submenu > a .wp-menu-name { padding-right: 44px; }
+.mrn-site-submenu-toggle { position: absolute; top: 0; right: 4px; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--mrn-admin-muted); cursor: pointer; }
+.mrn-site-submenu-toggle::before { content: ""; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translate(-1px,-1px); }
+.mrn-site-submenu-toggle[aria-expanded="true"]::before { transform: rotate(225deg) translate(-1px,-1px); }
+.mrn-site-submenu-toggle:hover { background: var(--mrn-admin-surface-hover); color: var(--mrn-admin-ink); }
+.mrn-site-submenu-toggle:focus-visible { outline: 2px solid var(--mrn-admin-accent); outline-offset: -2px; }
+@media (max-width:782px) { .mrn-site-submenu-toggle { width: 44px; height: 44px; } }
+
+@media (max-width:782px) {
+ body.mrn-appearance.mrn-media-workspace.js #wpadminbar { position: fixed; }
+ body.mrn-appearance.mrn-media-workspace.js #wpbody { flex-wrap: wrap; }
+ /* Only the observed folder panel's outer placement changes on narrow screens. */
+ body.mrn-appearance.mrn-media-workspace.js #wpbody > #happyfiles-sidebar { position: static; height: auto; max-width: 100%; }
+ body.mrn-appearance.mrn-media-workspace.js #wpbody-content { flex-basis: 100%; }
+ body.mrn-appearance.mrn-media-workspace.js #posts-filter :is(.media-toolbar-secondary,.filter-items,.filter-items .actions,.tablenav .bulkactions) { max-width: 100%; min-width: 0; box-sizing: border-box; }
+ body.mrn-appearance.mrn-media-workspace.js #posts-filter .filter-items .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+ body.mrn-appearance.mrn-media-workspace.js #posts-filter select { max-width: 100%; }
+}
+body.mrn-appearance :is(#adminmenuback,#adminmenuwrap,#adminmenu) { background: var(--mrn-admin-nav) !important; }
+body.mrn-appearance #adminmenuwrap { box-shadow: inset -1px 0 var(--mrn-admin-line); }
+body.mrn-appearance #adminmenu { padding: 14px 0; }
+body.mrn-appearance #adminmenu li.menu-top { background: transparent !important; }
+body.mrn-appearance #adminmenu a { color: var(--mrn-admin-nav-ink) !important; }
+body.mrn-appearance #adminmenu a.menu-top { margin: 1px 10px; border-radius: 8px; background: transparent !important; font-weight: 500; }
+body.mrn-appearance #adminmenu .wp-menu-name { padding-top: 7px; padding-bottom: 7px; font-size: 13px; }
+body.mrn-appearance #adminmenu .wp-menu-image { padding-top: 0; }
+body.mrn-appearance #adminmenu .wp-menu-image:before { color: var(--mrn-admin-nav-muted) !important; }
+body.mrn-appearance #adminmenu li.menu-top:is(:hover,.opensub) > a,
+body.mrn-appearance #adminmenu a:is(:hover,:focus) { background: var(--mrn-admin-nav-hover) !important; color: var(--mrn-admin-nav-ink) !important; box-shadow: none; }
+body.mrn-appearance #adminmenu :is(li.current,li.wp-has-current-submenu) > a.menu-top { background: var(--mrn-admin-nav-active) !important; color: var(--mrn-admin-nav-active-ink) !important; box-shadow: inset 3px 0 var(--mrn-admin-accent); font-weight: 650; }
+body.mrn-appearance #adminmenu :is(li.current,li.wp-has-current-submenu) > a .wp-menu-image:before { color: var(--mrn-admin-nav-active-ink) !important; }
+body.mrn-appearance #adminmenu :is(li.current,li.wp-has-current-submenu) > a.menu-top:is(:hover,:focus) { background: var(--mrn-admin-nav-active) !important; text-decoration: underline; text-underline-offset: 4px; }
+body.mrn-appearance #adminmenu a:focus-visible { outline: 3px solid var(--mrn-admin-focus) !important; outline-offset: -3px; }
+body.mrn-appearance #adminmenu .wp-submenu { background: var(--mrn-admin-nav) !important; padding: 8px 10px; box-sizing: border-box; border-radius: 0 10px 10px 0; box-shadow: var(--mrn-admin-overlay-shadow); }
+body.mrn-appearance #adminmenu .wp-has-current-submenu .wp-submenu { padding-inline-start: 28px; box-shadow: none; }
+body.mrn-appearance #adminmenu .wp-submenu a { padding: 7px 12px; border-radius: 4px; background: transparent !important; color: var(--mrn-admin-nav-ink) !important; font-size: 12px; }
+/* The filled selection belongs to the primary section; its current child uses
+   indentation and an underlined label so hierarchy does not depend on color. */
+body.mrn-appearance #adminmenu .wp-submenu :is(li.current > a,a.current) { background: transparent !important; color: var(--mrn-admin-nav-ink) !important; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+body.mrn-appearance #adminmenu .wp-submenu a:is(:hover,:focus),
+body.mrn-appearance #adminmenu .wp-submenu :is(li.current > a,a.current):is(:hover,:focus) { background: var(--mrn-admin-nav-hover) !important; }
+body.mrn-appearance #adminmenu .wp-submenu .wp-submenu-head { background: var(--mrn-admin-nav) !important; color: var(--mrn-admin-nav-muted) !important; }
+body.mrn-appearance #adminmenu .ame-menu-heading-item > a { margin-top: 12px; border-radius: 5px; color: var(--mrn-admin-nav-ink) !important; opacity: 1; }
+body.mrn-appearance #adminmenu .ame-menu-heading-item .wp-menu-name { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .1em; }
+body.mrn-appearance #adminmenu li.wp-menu-separator { margin: 6px 16px; }
+body.mrn-appearance #adminmenu .ws-submenu-separator { border-color: var(--mrn-admin-line); }
+body.mrn-appearance #collapse-button { color: var(--mrn-admin-nav-muted) !important; }
+body.mrn-appearance #collapse-button:is(:hover,:focus) { color: var(--mrn-admin-nav-ink) !important; background: var(--mrn-admin-nav-hover); }
+body.mrn-appearance #adminmenu :is(.update-plugins,.awaiting-mod) { background: var(--mrn-admin-primary); color: var(--mrn-admin-on-primary); }
+/* Remove the core black pointer triangles; pill + inset stripe marks selection. */
+body.mrn-appearance #adminmenu :is(a.wp-has-current-submenu:after,li.wp-has-submenu.wp-not-current-submenu:hover:after) { display: none; }
+body.mrn-appearance #wpadminbar { color-scheme: var(--mrn-admin-scheme); background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); box-shadow: inset 0 -1px var(--mrn-admin-line); }
+body.mrn-appearance #wpadminbar :is(.ab-item,.ab-icon,.ab-label,.ab-icon:before,.ab-item:before,#adminbarsearch:before) { color: var(--mrn-admin-ink) !important; }
+body.mrn-appearance #wpadminbar .ab-top-menu > li:is(:hover,.hover) > .ab-item,
+body.mrn-appearance #wpadminbar .ab-item:focus { background: var(--mrn-admin-surface-hover) !important; color: var(--mrn-admin-ink) !important; }
+body.mrn-appearance #wpadminbar .ab-sub-wrapper { background: var(--mrn-admin-surface); box-shadow: var(--mrn-admin-overlay-shadow); border: 1px solid var(--mrn-admin-line); }
+body.mrn-appearance #wpadminbar .ab-submenu .ab-item:is(:hover,:focus) { background: var(--mrn-admin-surface-hover) !important; color: var(--mrn-admin-ink) !important; }
+body.mrn-appearance #wpadminbar .ab-item:focus-visible { outline: 2px solid var(--mrn-admin-focus); outline-offset: -3px; }
+/* Compact account menu. Core profile spans have explicit white text, so theme
+   those descendants as well as the surrounding native account link. */
+body.mrn-appearance #wpadminbar #wp-admin-bar-my-account > .ab-sub-wrapper { width: 304px; max-width: calc(100vw - 16px); box-sizing: border-box; border-radius: 10px; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-my-account.mrn-account-open > .ab-sub-wrapper { display: block; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-user-actions { margin: 0; padding: 8px; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-user-actions > li { margin: 0 !important; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-user-info { height: auto; margin: 0 0 4px; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-user-info > a { position: relative; box-sizing: border-box; height: auto; min-height: 56px; padding: 8px 8px 8px 56px; border-radius: 6px; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-user-info img { width: 36px; height: 36px; position: absolute; left: 8px; top: 9px; margin: 0; border-radius: 50%; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-user-info :is(.display-name,.username) { color: var(--mrn-admin-ink) !important; line-height: 20px; height: auto; opacity: 1; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-user-info .edit-profile { color: var(--mrn-admin-muted) !important; font-size: 12px; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-user-info a:is(:hover,:focus) span { color: var(--mrn-admin-ink) !important; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-logout > a { height: auto; min-height: 32px; padding: 4px 8px; line-height: 24px; box-sizing: border-box; border-radius: 6px; }
+/* Personal appearance retains its native per-user form and save behavior. */
+body.mrn-appearance #wpadminbar #wp-admin-bar-mrn-account-appearance > .ab-item { height: auto; padding: 0; background: transparent !important; }
+body.mrn-appearance #wpadminbar .mrn-appearance-form { padding: 10px 0 0; margin-top: 8px; width: 100%; box-sizing: border-box; white-space: normal; border-top: 1px solid var(--mrn-admin-line); }
+body.mrn-appearance #wpadminbar #mrn-appearance-label { display: block; font-size: 12px; font-weight: 650; line-height: 1.5; margin: 0 4px 6px; color: var(--mrn-admin-muted); }
+body.mrn-appearance #wpadminbar .mrn-appearance-choices { display: flex; gap: 4px; }
+body.mrn-appearance #wpadminbar .mrn-appearance-choices button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; min-width: 0; min-height: 36px; padding: 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--mrn-admin-ink); font-size: 12px; line-height: 1.4; cursor: pointer; }
+body.mrn-appearance #wpadminbar .mrn-appearance-choices svg { flex: 0 0 16px; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+body.mrn-appearance #wpadminbar .mrn-appearance-choices button:hover { background: var(--mrn-admin-surface-hover); }
+body.mrn-appearance #wpadminbar .mrn-appearance-choices button[aria-pressed=true] { background: var(--mrn-admin-selected); color: var(--mrn-admin-selected-ink); border-color: var(--mrn-admin-accent); }
+body.mrn-appearance #wpadminbar .mrn-appearance-choices button:focus-visible { outline: 3px solid var(--mrn-admin-focus); outline-offset: -3px; }
+body.mrn-appearance #wpadminbar .mrn-appearance-choices button:disabled { cursor: wait; color: var(--mrn-admin-disabled-ink); }
+body.mrn-appearance #wpadminbar .mrn-appearance-status { white-space: normal; color: var(--mrn-admin-muted); font-size: 12px; line-height: 1.5; margin: 8px 4px 0; }
+body.mrn-appearance #wpadminbar .mrn-appearance-status:empty { display: none; }
+/* Original native toggles/forms remain intact. Border-box prevents toolbar core
+   content-box sizing from pushing padded hover targets out of the popover. */
+body.mrn-appearance #wpadminbar #wp-admin-bar-mrn-screen { display: block; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-mrn-screen > .ab-sub-wrapper { width: 216px; max-width: calc(100vw - 16px); right: 0; left: auto; box-sizing: border-box; border-radius: 10px; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-mrn-screen .ab-submenu { padding: 0; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-mrn-screen-controls > .ab-item { height: auto; padding: 6px; box-sizing: border-box; background: transparent !important; }
+body.mrn-appearance #wpadminbar #screen-meta-links { display: flex !important; flex-direction: column; gap: 2px; float: none; position: static; height: auto; margin: 0; min-width: 0; width: 100%; box-sizing: border-box; }
+body.mrn-appearance #wpadminbar #screen-meta-links .screen-meta-toggle { float: none; margin: 0; top: auto; box-sizing: border-box; }
+body.mrn-appearance #wpadminbar #screen-meta-links .show-settings { width: 100%; height: auto; min-height: 36px; box-sizing: border-box; text-align: start; border: 0; border-radius: 5px; padding: 7px 10px; background: transparent; color: var(--mrn-admin-ink); box-shadow: none; font-size: 13px; line-height: 1.5; cursor: pointer; }
+body.mrn-appearance #wpadminbar #screen-meta-links .show-settings::after { content: none; }
+body.mrn-appearance #wpadminbar #screen-meta-links .show-settings:is(:hover,:focus) { background: var(--mrn-admin-surface-hover); color: var(--mrn-admin-ink); }
+body.mrn-appearance #wpadminbar #screen-meta-links .show-settings:focus-visible { outline: 3px solid var(--mrn-admin-focus); outline-offset: -3px; }
+body.mrn-appearance #wpadminbar #wp-admin-bar-mrn-screen.mrn-screen-open > .ab-sub-wrapper { display: block; }
+body.mrn-screen-tools-ready #screen-meta { position: fixed; top: calc(var(--mrn-adminbar-height,32px) + 8px); left: auto; right: 12px; width: min(640px,calc(100vw - 24px)); box-sizing: border-box; margin: 0; max-height: calc(100vh - var(--mrn-adminbar-height,32px) - 24px); overflow: auto; z-index: 100001; background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border: 1px solid var(--mrn-admin-line); border-radius: 10px; box-shadow: var(--mrn-admin-overlay-shadow); }
+body.mrn-screen-tools-ready #screen-options-wrap { padding: 20px; }
+body.mrn-screen-tools-ready #screen-options-wrap fieldset { margin: 0 0 18px; }
+body.mrn-screen-tools-ready #screen-options-wrap fieldset:last-of-type { margin-bottom: 0; }
+body.mrn-screen-tools-ready #screen-options-wrap legend { padding: 0 76px 0 0; margin-bottom: 12px; font-size: 14px; font-weight: 650; }
+body.mrn-screen-tools-ready #screen-options-wrap .metabox-prefs label { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; margin: 0 16px 4px 0; padding: 0; line-height: 1.5; }
+body.mrn-screen-tools-ready #screen-options-wrap .metabox-prefs input { margin: 0; }
+body.mrn-screen-tools-ready #screen-options-wrap .mrn-view-hint { margin: 0 0 10px; color: var(--mrn-admin-muted); }
+body.mrn-screen-tools-ready #screen-options-wrap .mrn-view-settings { margin-bottom: 14px; }
+body.mrn-workspace #screen-options-wrap :is(.columns-prefs,.mrn-managed-region-toggle) { display: none !important; }
+body.mrn-screen-tools-ready #screen-meta .mrn-screen-close { position: absolute; top: 10px; right: 10px; z-index: 1; margin: 0; padding: 4px 10px; min-height: 32px; border: 1px solid var(--mrn-admin-control-line); border-radius: 6px; background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); cursor: pointer; }
+body.mrn-screen-tools-ready #screen-meta .mrn-screen-close:hover { background: var(--mrn-admin-surface-hover); }
+body.mrn-screen-tools-ready #contextual-help-wrap :is(.contextual-help-tabs,.contextual-help-tabs-wrap,.contextual-help-sidebar) { padding-top: 44px; }
+body.mrn-screen-tools-ready #screen-meta :is(button,a,input):focus-visible { outline: 3px solid var(--mrn-admin-focus); outline-offset: 2px; }
+@media (max-width:782px) {
+ body.mrn-appearance #wpadminbar #wp-admin-bar-mrn-screen > a { min-width: 46px; padding: 0 8px; }
+ body.mrn-appearance #wpadminbar #screen-meta-links .show-settings,
+ body.mrn-appearance #wpadminbar .mrn-appearance-choices button,
+ body.mrn-appearance #wpadminbar #wp-admin-bar-logout > a { min-height: 44px; }
+ body.mrn-screen-tools-ready #screen-meta { top: calc(var(--mrn-adminbar-height,46px) + 8px); max-height: calc(100vh - var(--mrn-adminbar-height,46px) - 24px); }
+ body.mrn-screen-tools-ready #screen-meta .mrn-screen-close { min-height: 44px; }
+ body.mrn-screen-tools-ready #screen-options-wrap legend { min-height: 30px; }
+}
+@media (prefers-reduced-motion:reduce) { .mrn-appearance #adminmenu * { animation: none !important; transition: none !important; } }
+/* Intentional native islands: no filters or color inversion. Plugin-owned
+   interiors keep their native palette; MRN styles the surrounding shell. */
+body.mrn-native-app { color-scheme: light; background: var(--mrn-native-canvas); color: var(--mrn-native-ink); }
+body.mrn-native-app #adminmenumain { color-scheme: inherit; }
+/* Root palette follows preference, but isolated app/dialog controls stay native light. */
+body.mrn-appearance :is(.media-modal,.mce-container,.wp-editor-container),
+.mrn-admin-dashboard #dashboard-widgets .postbox:not(#mrn_support_widget) > .inside,
+body.mrn-appearance #seopress_metabox_opener > .inside { color-scheme: light; background: var(--mrn-native-surface); color: var(--mrn-native-ink); }
+/* Audited content surfaces share primitives with the approved ACF workspace.
+   Native media/TinyMCE, embedded SEOPress and third-party dashboard interiors are excluded. */
+.mrn-themed-content #wpbody-content :is(h1,h2,h3,h4,label,th,td,p,legend):not(:where(#seopress_metabox_opener .inside *, #dashboard-widgets .postbox:not(#mrn_support_widget) .inside *, .mce-container *, .wp-editor-container *)) { color: inherit; }
+.mrn-themed-content #wpbody-content :is(.postbox,.card,.stuffbox):not(.mrn-workspace-region):not(:where(#seopress_metabox_opener .inside *)) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+.mrn-themed-content #wpbody-content a:not(:where(#seopress_metabox_opener .inside *, #dashboard-widgets .postbox:not(#mrn_support_widget) .inside *, .mce-container *, .wp-editor-container *, .button-primary,.page-title-action,.mrn-settings-tab--save)) { color: var(--mrn-admin-accent); }
+.mrn-themed-content #wpbody-content a:hover:not(:where(#seopress_metabox_opener .inside *, #dashboard-widgets .postbox:not(#mrn_support_widget) .inside *, .mce-container *, .wp-editor-container *, .button-primary,.page-title-action,.mrn-settings-tab--save)) { text-decoration: underline; text-underline-offset: 3px; }
+.mrn-themed-content #wpbody-content :is(input[type=text],input[type=search],input[type=url],input[type=email],input[type=number],input[type=password],input[type=tel],textarea,select):not(:where(#seopress_metabox_opener .inside *, #dashboard-widgets .postbox:not(#mrn_support_widget) .inside *, .mce-container *, .wp-editor-container *)),
+.mrn-themed-content .mrn-section-outline input { background-color: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-control-line); }
+.mrn-themed-content :is(input,textarea):not(:where(#seopress_metabox_opener .inside *, #dashboard-widgets .postbox:not(#mrn_support_widget) .inside *, .mce-container *, .wp-editor-container *))::placeholder { color: var(--mrn-admin-muted); opacity: 1; }
+.mrn-themed-content #wpbody-content :is(.button,.button-secondary):not(:where(#seopress_metabox_opener .inside *, #dashboard-widgets .postbox:not(#mrn_support_widget) .inside *, .mce-container *, .wp-editor-container *, .button-primary)) { background: var(--mrn-admin-surface); color: var(--mrn-admin-accent); border-color: var(--mrn-admin-control-line); }
+.mrn-themed-content #wpbody-content :is(.button,.button-secondary):hover:not(:where(#seopress_metabox_opener .inside *, #dashboard-widgets .postbox:not(#mrn_support_widget) .inside *, .mce-container *, .wp-editor-container *, .button-primary)) { background: var(--mrn-admin-surface-hover); }
+.mrn-themed-content #wpbody-content .button-primary:not(:where(#seopress_metabox_opener .inside *, #dashboard-widgets .postbox:not(#mrn_support_widget) .inside *, .mce-container *, .wp-editor-container *)) { background: var(--mrn-admin-primary); color: var(--mrn-admin-on-primary); border-color: var(--mrn-admin-primary); text-shadow: none; }
+.mrn-themed-content #wpbody-content .button-primary:hover:not(:where(#seopress_metabox_opener .inside *, #dashboard-widgets .postbox:not(#mrn_support_widget) .inside *, .mce-container *, .wp-editor-container *)) { background: var(--mrn-admin-primary-hover); }
+.mrn-themed-content #wpbody-content :is(input,select,textarea,button,.button):is(:disabled,[aria-disabled=true]):not(:where(#seopress_metabox_opener .inside *, #dashboard-widgets .postbox:not(#mrn_support_widget) .inside *, .mce-container *, .wp-editor-container *)) { background: var(--mrn-admin-disabled) !important; color: var(--mrn-admin-disabled-ink) !important; border-color: var(--mrn-admin-control-line) !important; text-shadow: none; opacity: 1; }
+.mrn-themed-content #wpbody-content :is(.description,.howto,.tablenav-paging-text,.displaying-num,.subsubsub .count,.post-state,.acf-field .description):not(:where(#seopress_metabox_opener .inside *)) { color: var(--mrn-admin-muted); }
+.mrn-themed-content #wpbody-content :is(input[type=checkbox],input[type=radio]):not(:where(#seopress_metabox_opener .inside *, #dashboard-widgets .postbox:not(#mrn_support_widget) .inside *, .mce-container *, .wp-editor-container *)) { accent-color: var(--mrn-admin-primary); }
+.mrn-themed-content #wpbody-content :is(.notice,.updated,.error,.update-nag):not(:where(#seopress_metabox_opener .inside *)) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); border-left-color: var(--mrn-admin-accent); }
+.mrn-themed-content #wpbody-content :is(.notice-warning,.update-nag):not(:where(#seopress_metabox_opener .inside *)) { background: var(--mrn-admin-warning-surface); color: var(--mrn-admin-warning); border-left-color: var(--mrn-admin-warning-line); }
+.mrn-themed-content #wpbody-content :is(.notice-error,.error,.acf-notice.-error):not(:where(#seopress_metabox_opener .inside *)) { background: var(--mrn-admin-danger-surface); color: var(--mrn-admin-danger); border-left-color: var(--mrn-admin-danger-line); }
+.mrn-themed-content #wpbody-content :is(.notice-success,.updated):not(:where(#seopress_metabox_opener .inside *)) { background: var(--mrn-admin-success-surface); color: var(--mrn-admin-success); border-left-color: var(--mrn-admin-success-line); }
+.mrn-themed-content #wpbody-content :is(.notice-dismiss:before,.handlediv,.handle-order-higher,.handle-order-lower):not(:where(#seopress_metabox_opener .inside *)) { color: var(--mrn-admin-muted); }
+.mrn-themed-content #wpbody-content .acf-error-message { background: var(--mrn-admin-danger-surface); color: var(--mrn-admin-danger); border-color: var(--mrn-admin-danger-line); }
+.mrn-themed-content #wpbody-content .acf-field.-error :is(input,textarea,select) { border-color: var(--mrn-admin-danger-line); }
+/* ACF field controls, not the ACF administration application. */
+.mrn-themed-content #wpbody-content .acf-fields { background: var(--mrn-admin-surface); border-color: var(--mrn-admin-line); }
+.mrn-themed-content #wpbody-content .acf-fields > .acf-field { border-color: var(--mrn-admin-line); }
+.mrn-themed-content #wpbody-content .acf-fields.-left > .acf-field:before { background: var(--mrn-admin-surface-subtle); border-color: var(--mrn-admin-line); }
+.mrn-themed-content #wpbody-content :is(.acf-table,.acf-table > tbody > tr > td,.acf-table > thead > tr > th,.acf-flexible-content .layout,.acf-fc-layout-actions-wrap,.acf-fc-layout-handle,.acf-repeater .acf-row-handle,.acf-tab-wrap) { background-color: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+
+/* ACF swaps the row number for its native grip on hover. Active-row colors
+   must remain readable against the MRN header in both appearances. */
+body.mrn-themed-content #wpbody-content .acf-fc-layout-actions-wrap .acf-fc-layout-order { color: var(--mrn-admin-muted); background: var(--mrn-admin-surface-subtle); border-color: var(--mrn-admin-control-line); }
+body.mrn-themed-content #wpbody-content .acf-fc-layout-actions-wrap .acf-fc-layout-draggable-icon { color: var(--mrn-admin-on-primary); background: var(--mrn-admin-primary); border-color: var(--mrn-admin-primary); }
+body.mrn-themed-content #wpbody-content .acf-fc-layout-actions-wrap .acf-fc-layout-draggable-icon::before { background: var(--mrn-admin-on-primary); }
+
+/* Shared tabs: native ACF, WordPress and MRN markup all use this component.
+   Scope follows the approved screen allowlist; application interiors stay native.
+   Only presentation is shared: original links, field order and handlers own behavior. */
+body.mrn-themed-content #wpbody-content :where(
+ .acf-tab-wrap.-top > .acf-tab-group, .nav-tab-wrapper, .mrn-settings-tabs,
+ .mrn-workspace-modes, .acf-field-wysiwyg .wp-editor-tabs, [id="postdivrich"] .wp-editor-tabs
+):not(:where(#seopress_metabox_opener *)) {
+ display: flex; flex-wrap: wrap; align-items: stretch; gap: 4px;
+ border: 0; padding: 0; background: transparent; box-shadow: none;
+}
+body.mrn-themed-content #wpbody-content .acf-fields > .acf-tab-wrap.-top { border: 0; box-shadow: none; }
+body.mrn-themed-content #wpbody-content .acf-fields:has(> .acf-tab-wrap.-top) > .acf-field-tab + .acf-field { border-top: 0; }
+body.mrn-themed-content #wpbody-content .acf-tab-wrap.-top > .acf-tab-group { margin: 0; }
+body.mrn-themed-content #wpbody-content .acf-tab-wrap.-top > .acf-tab-group > li { margin: 0; float: none; }
+body.mrn-themed-content #wpbody-content :where(
+ .acf-tab-group > li > a,
+ .nav-tab-wrapper > .nav-tab,
+ .mrn-settings-tabs > .mrn-settings-tab:not(.mrn-settings-tab--save),
+ .mrn-workspace-modes > button,
+ .acf-field-wysiwyg .wp-editor-tabs > .wp-switch-editor,
+ [id="postdivrich"] .wp-editor-tabs > .wp-switch-editor
+):is(a,button):not(:where(#seopress_metabox_opener *)) {
+ display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+ box-sizing: border-box; min-height: 44px; max-width: 100%; margin: 0; padding: 10px 14px;
+ border: 0; border-bottom: 2px solid transparent;
+ /* Override only the legacy foundation's important ACF/Classic tab radius. */
+ border-radius: var(--mrn-admin-radius-control) var(--mrn-admin-radius-control) 0 0 !important;
+ background: transparent; color: var(--mrn-admin-muted); box-shadow: none;
+ font-size: 14px; font-weight: 600; line-height: 1.4; text-decoration: none;
+ white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+}
+body.mrn-themed-content #wpbody-content :where(
+ .acf-tab-group > li > a,
+ .nav-tab-wrapper > .nav-tab,
+ .mrn-settings-tabs > .mrn-settings-tab:not(.mrn-settings-tab--save),
+ .mrn-workspace-modes > button,
+ .acf-field-wysiwyg .wp-editor-tabs > .wp-switch-editor,
+ [id="postdivrich"] .wp-editor-tabs > .wp-switch-editor
+):is(a,button):not(:where(#seopress_metabox_opener *)):hover { background: var(--mrn-admin-surface-hover); color: var(--mrn-admin-ink); text-decoration: none; }
+body.mrn-themed-content #wpbody-content :is(
+ .acf-tab-group > li.active > a, .nav-tab-wrapper > .nav-tab-active,
+ .mrn-settings-tabs > .mrn-settings-tab:is(.is-active,[aria-selected="true"],[aria-pressed="true"]),
+ .mrn-workspace-modes > button[aria-pressed="true"],
+ .acf-field-wysiwyg .tmce-active .switch-tmce, .acf-field-wysiwyg .html-active .switch-html,
+ [id="postdivrich"] .tmce-active .switch-tmce, [id="postdivrich"] .html-active .switch-html
+):not(:where(#seopress_metabox_opener *)) {
+ border-bottom-color: var(--mrn-admin-accent); background: transparent; color: var(--mrn-admin-accent);
+}
+body.mrn-themed-content #wpbody-content :where(
+ .acf-tab-group > li > a,
+ .nav-tab-wrapper > .nav-tab,
+ .mrn-settings-tabs > .mrn-settings-tab:not(.mrn-settings-tab--save),
+ .mrn-workspace-modes > button,
+ .acf-field-wysiwyg .wp-editor-tabs > .wp-switch-editor,
+ [id="postdivrich"] .wp-editor-tabs > .wp-switch-editor
+):is(a,button):not(:where(#seopress_metabox_opener *)):focus-visible { outline: 2px solid var(--mrn-admin-focus); outline-offset: -2px; box-shadow: none; }
+/* Classic's mode switches stay beside its native toolbar, without the legacy overlap. */
+body.mrn-themed-content #wpbody-content :is(.acf-field-wysiwyg,[id="postdivrich"]) .wp-editor-tabs { background: var(--mrn-admin-surface); }
+body.mrn-themed-content #wpbody-content :is(.acf-field-wysiwyg,[id="postdivrich"]) .wp-editor-tabs > .wp-switch-editor { position: static; top: auto !important; }
+/* Vertical ACF groups share control states but retain their native orientation. */
+body.mrn-themed-content #wpbody-content .acf-tab-wrap.-left > .acf-tab-group > li > a { justify-content: flex-start; }
+
+.mrn-themed-content #wpbody-content :is(.acf-button-group label,.acf-true-false label,.acf-switch,.acf-relationship,.acf-relationship .list,.acf-image-uploader .hide-if-value) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-control-line); }
+.mrn-themed-content #wpbody-content .acf-button-group label.selected { background: var(--mrn-admin-primary); color: var(--mrn-admin-on-primary); }
+.mrn-themed-content #wpbody-content .acf-switch.-on { background: var(--mrn-admin-primary); border-color: var(--mrn-admin-primary); }
+.mrn-themed-content #wpbody-content .acf-switch .acf-switch-on { color: var(--mrn-admin-on-primary); }
+.mrn-themed-content .select2-container--default :is(.select2-selection--single,.select2-selection--multiple,.select2-selection__choice),
+.mrn-themed-content .select2-dropdown { background: var(--mrn-admin-surface); border-color: var(--mrn-admin-control-line); color: var(--mrn-admin-ink); }
+.mrn-themed-content .select2-container--default .select2-selection--single .select2-selection__rendered { color: var(--mrn-admin-ink); }
+.mrn-themed-content .select2-container--default .select2-results__option--highlighted[aria-selected] { background: var(--mrn-admin-primary); color: var(--mrn-admin-on-primary); }
+.mrn-themed-content .select2-container--default .select2-results__option[aria-selected=true] { background: var(--mrn-admin-selected); color: var(--mrn-admin-selected-ink); }
+.mrn-themed-content #wpbody-content :is(.mrn-config-helper-card,.mrn-config-helper-panel,.mrn-notifications-center__item) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+.mrn-themed-content #wpbody-content .mrn-config-helper-panel__header { background: var(--mrn-admin-surface-subtle); }
+.mrn-themed-content #wpbody-content .mrn-notifications-center__item--unread { border-left-color: var(--mrn-admin-accent); }
+.mrn-themed-content #wpbody-content .mrn-notifications-center__item--alert { border-left-color: var(--mrn-admin-warning-line); }
+.mrn-themed-content #wpbody-content :is(.mrn-notifications-center__meta,.mrn-config-helper-field-description) { color: var(--mrn-admin-muted); }
+.mrn-themed-content #wpbody-content :is(.mrn-notifications-center__tabs,.mrn-notifications-center__toolbar,.mrn-config-helper-section-header) { background: transparent; color: var(--mrn-admin-ink); }
+/* Native Menus keeps WordPress's nesting, disclosure, drag and save behavior.
+   Theme its own surfaces rather than recoloring every plugin's accordion. */
+body.mrn-admin-menus #wpbody-content :is(.manage-menus,.menu-edit,#post-body,.accordion-container,.accordion-section-content,.tabs-panel,.menu-item-settings) {
+ background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); box-shadow: none;
+}
+body.mrn-admin-menus #wpbody-content :is(#nav-menu-header,#nav-menu-footer,.accordion-section-title,.menu-item-handle,.bulk-select-button) {
+ background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); box-shadow: none;
+}
+body.mrn-admin-menus #wpbody-content :is(.accordion-section,.menu-settings,.link-to-original) { border-color: var(--mrn-admin-line); }
+body.mrn-admin-menus #wpbody-content :is(.is-submenu,.item-type,.menu-item-title.no-title,.link-to-original,.accordion-section-title .dashicons) { color: var(--mrn-admin-muted); }
+body.mrn-admin-menus #wpbody-content .accordion-trigger { color: inherit; }
+body.mrn-admin-menus #wpbody-content :is(.accordion-section-title,.menu-item-handle,.bulk-select-button):hover,
+body.mrn-admin-menus #wpbody-content .bulk-select-button:focus-within { background: var(--mrn-admin-surface-hover); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-control-line); }
+body.mrn-admin-menus #wpbody-content .bulk-selection .bulk-select-button,
+body.mrn-admin-menus #wpbody-content .bulk-select-switcher:focus + .bulk-select-button-label { color: var(--mrn-admin-accent); }
+body.mrn-admin-menus #wpbody-content :is(.category-tabs,.add-menu-item-tabs) > li.tabs { background: var(--mrn-admin-surface); border-color: var(--mrn-admin-line); }
+body.mrn-admin-menus #wpbody-content :is(.category-tabs,.add-menu-item-tabs) > li.tabs > a { color: var(--mrn-admin-ink); }
+body.mrn-admin-menus #wpbody-content :is(.item-delete,.menu-delete,.menu-items-delete) { color: var(--mrn-admin-danger); }
+body.mrn-admin-menus #wpbody-content #menu-to-edit :is(.menu-item-invalid,.deleting) .menu-item-handle { background: var(--mrn-admin-danger-surface); color: var(--mrn-admin-danger); border-color: var(--mrn-admin-danger-line); }
+body.mrn-admin-menus #wpbody-content .menu-item-pending .menu-item-handle { background: var(--mrn-admin-warning-surface); color: var(--mrn-admin-warning); border-color: var(--mrn-admin-warning-line); }
+@media (max-width:782px) {
+ body.mrn-admin-menus #menu-management-liquid { width: 100%; min-width: 0; }
+}
+/* MRN status panels share the shell palette, including supporting text and
+   semantic badges. This changes presentation only, never security settings. */
+.mrn-themed-content #wpbody-content .mrn-public-security-panel { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); border-radius: var(--mrn-admin-radius-component); }
+.mrn-themed-content #wpbody-content .mrn-public-security-panel__header { background: var(--mrn-admin-surface-subtle); border-color: var(--mrn-admin-line); border-radius: var(--mrn-admin-radius-component) var(--mrn-admin-radius-component) 0 0; }
+.mrn-themed-content #wpbody-content .mrn-public-security-detail { color: var(--mrn-admin-ink); }
+.mrn-themed-content #wpbody-content :is(.mrn-public-security-intro,.mrn-public-security-muted) { color: var(--mrn-admin-muted); }
+.mrn-themed-content #wpbody-content .mrn-public-security-copy-status { color: var(--mrn-admin-accent); }
+.mrn-themed-content #wpbody-content .mrn-public-security-wrap code { background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-muted); }
+.mrn-themed-content #wpbody-content .mrn-public-security-status--good { background: var(--mrn-admin-success-surface); color: var(--mrn-admin-success); border-color: var(--mrn-admin-success-line); }
+.mrn-themed-content #wpbody-content .mrn-public-security-status--warn { background: var(--mrn-admin-warning-surface); color: var(--mrn-admin-warning); border-color: var(--mrn-admin-warning-line); }
+.mrn-themed-content #wpbody-content .mrn-public-security-status--off { background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-muted); border-color: var(--mrn-admin-line); }
+.mrn-themed-content #wpbody-content .mrn-public-security-status--info { background: var(--mrn-admin-selected); color: var(--mrn-admin-selected-ink); border-color: var(--mrn-admin-control-line); }
+/* This exact library overview renders an inline grid and inline white cards.
+   Override only those legacy surfaces; other plugin grids remain untouched. */
+body.mrn-themed-content.toplevel_page_mrn-reusable-block-library #wpbody-content > .wrap > div[style*="display:grid"] { grid-template-columns: repeat(auto-fit,minmax(min(300px,100%),1fr)) !important; }
+body.mrn-themed-content.toplevel_page_mrn-reusable-block-library #wpbody-content > .wrap > div[style*="display:grid"] > div {
+ background: var(--mrn-admin-surface) !important; border-color: var(--mrn-admin-line) !important; color: var(--mrn-admin-ink);
+}
+/* Automatic page headers use the settings toolbar's static variant. Their
+   server-rendered height reserves space without a DOM move or measured spacer. */
+body.mrn-appearance #mrn-admin-page-toolbar {
+ position: sticky; top: var(--wp-admin--admin-bar--height,32px); z-index: 9900;
+ display: flex; align-items: center; box-sizing: border-box; min-height: 64px;
+ width: calc(100% + 20px); margin: 0 0 0 -20px; padding: 12px 28px;
+ background: var(--mrn-admin-surface); color: var(--mrn-admin-ink);
+ border: 0; border-bottom: 1px solid var(--mrn-admin-line); box-shadow: none;
+}
+/* Original H1 remains the semantic heading. Hide only its duplicate label;
+   embedded Add/Preview links remain visible and keyboard accessible. */
+body.mrn-admin-page-heading:has(.mrn-sticky-save-bar) #wpbody-content > .wrap > h1:not(:has(a,button,input,select)) {
+ position: absolute !important; width: 1px !important; height: 1px !important;
+ padding: 0 !important; margin: -1px !important; overflow: hidden;
+ clip: rect(0,0,0,0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+body.mrn-admin-page-heading:has(.mrn-sticky-save-bar) #wpbody-content > .wrap > h1:has(a,button) { font-size: 0; line-height: 0; margin: 0 0 20px; padding: 0; }
+body.mrn-admin-page-heading:has(.mrn-sticky-save-bar) #wpbody-content > .wrap > h1 :is(a,button) { font-size: 14px; line-height: 1.5; margin-left: 0; }
+body.mrn-admin-page-heading:has(.mrn-sticky-save-bar) #wpbody-content > .wrap > h1:has(a,button) > :not(a,button) { font-size: 14px; line-height: 1.5; }
+body.mrn-admin-page-heading:has(.mrn-sticky-save-bar) .wrap > h1 + .page-title-action { margin-left: 0; }
+body.mrn-media-workspace.mrn-admin-page-heading { --mrn-media-header-bottom: calc(var(--wp-admin--admin-bar--height,32px) + 64px + 54px); }
+body.mrn-media-workspace #mrn-admin-page-toolbar { width: 100%; margin-left: 0; }
+body.mrn-media-workspace.mrn-admin-page-heading #mrn-media-workspace-header { top: calc(var(--wp-admin--admin-bar--height,32px) + 64px); }
+@media (max-width:782px) {
+ html.wp-toolbar:has(body.mrn-admin-page-heading) { padding-top: var(--wp-admin--admin-bar--height,46px); }
+ body.mrn-admin-page-heading #wpadminbar { position: fixed; }
+ body.mrn-admin-page-heading #wpbody { padding-top: 0; }
+ body.mrn-appearance #mrn-admin-page-toolbar { width: calc(100% + 10px); margin-left: -10px; padding: 12px; }
+ body.mrn-media-workspace #mrn-admin-page-toolbar { width: 100%; margin-left: 0; }
+}
+/* Keep the settings bar in flow from first paint. Its actual wrapped height
+   reserves the space; the legacy measured spacer is unnecessary in this shell.
+   The helper still owns dirty-state detection and native saving. */
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content .mrn-sticky-save-bar {
+ display: flex; align-items: center; box-sizing: border-box;
+ position: sticky; left: auto; right: auto; width: calc(100% + 20px); margin: 0 0 0 -20px;
+ top: var(--wp-admin--admin-bar--height, 32px); z-index: 9900; min-height: 64px;
+ padding: 12px 28px; gap: 12px 24px; flex-wrap: wrap;
+ border: 0; border-bottom: 1px solid var(--mrn-admin-line); box-shadow: none;
+ background: var(--mrn-admin-surface); color: var(--mrn-admin-ink);
+}
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content .mrn-admin-toolbar-spacer { display: none; }
+/* Config Helper renders the same bar inside its wrap. Let that bar occupy the
+   full shell and keep the original content gutter on its existing native form. */
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content > .wrap:has(> #mrn-site-config-toolbar) { margin: 0; max-width: none; }
+body.mrn-appearance.mrn-admin-page-heading #mrn-site-config-form { margin: 32px 32px 0 12px; max-width: 1600px; }
+body.mrn-appearance.mrn-admin-page-heading .mrn-settings-toolbar__meta { min-width: 0; flex: 1 1 auto; }
+body.mrn-appearance.mrn-admin-page-heading .mrn-settings-toolbar__title { font-size: 18px; font-weight: 650; line-height: 1.4; white-space: normal; color: var(--mrn-admin-ink); }
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content .mrn-settings-toolbar__actions { min-width: 0; margin: 0; width: auto; flex: 1 1 auto; justify-content: flex-end; gap: 12px; }
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content .mrn-settings-toolbar__actions:not(:has(.mrn-settings-tabs)) { flex: 0 0 auto; }
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content .mrn-settings-tabs { width: auto; padding: 0; gap: 4px; background: transparent; }
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content .mrn-sticky-save-bar .mrn-settings-tab--save.button-primary { border-radius: 6px; background: var(--mrn-admin-primary); border-color: var(--mrn-admin-primary); color: var(--mrn-admin-on-primary); box-shadow: none; }
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content .mrn-sticky-save-bar .mrn-settings-tab--save.button-primary:hover { background: var(--mrn-admin-primary-hover); border-color: var(--mrn-admin-primary-hover); }
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content .mrn-sticky-save-bar .mrn-settings-tab--save.button-primary:disabled { background: var(--mrn-admin-disabled); border-color: var(--mrn-admin-line); color: var(--mrn-admin-disabled-ink); }
+/* Only these qualified screens repeat the toolbar's title. Keep the original
+   H1 available to screen readers, and fail open if its native bar is absent. */
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content:has(:is(#mrn-business-information-toolbar,#mrn-theme-header-footer-toolbar,#mrn-header-utility-message-toolbar,#mrn-site-config-toolbar)) > .wrap > h1,
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content:has(.mrn-sticky-save-bar) :is(#acf-group_mrn_business_information,#acf-group_mrn_theme_header_footer,#acf-group_mrn_header_utility_message):not(.closed) > .postbox-header > h2 {
+ position: absolute !important; width: 1px !important; height: 1px !important;
+ padding: 0 !important; margin: -1px !important; overflow: hidden;
+ clip: rect(0,0,0,0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+/* Preserve the native collapse button beside the first tab/field. Distinct
+   panel headings and the closed panel's restore affordance remain intact. */
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content:has(.mrn-sticky-save-bar) :is(#acf-group_mrn_business_information,#acf-group_mrn_theme_header_footer,#acf-group_mrn_header_utility_message) { position: relative; border: 1px solid var(--mrn-admin-line); border-radius: 12px; }
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content:has(.mrn-sticky-save-bar) :is(#acf-group_mrn_business_information,#acf-group_mrn_theme_header_footer,#acf-group_mrn_header_utility_message):not(.closed) > .postbox-header { position: absolute; top: 8px; right: 8px; z-index: 3; border: 0; background: transparent; }
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content:has(.mrn-sticky-save-bar) :is(#acf-group_mrn_business_information,#acf-group_mrn_theme_header_footer,#acf-group_mrn_header_utility_message) > .inside > .acf-tab-wrap > .acf-tab-group { padding-right: 44px; }
+body.mrn-appearance.mrn-admin-page-heading #wpbody-content:has(.mrn-sticky-save-bar) :is(#acf-group_mrn_business_information,#acf-group_mrn_theme_header_footer,#acf-group_mrn_header_utility_message) > .inside > .acf-field:first-child > .acf-label { padding-right: 44px; }
+@media (max-width: 782px) {
+ body.mrn-appearance.mrn-admin-page-heading #mrn-site-config-form { margin: 22px 16px 0 6px; }
+ body.mrn-appearance.mrn-admin-page-heading:has(.mrn-sticky-save-bar) #wpadminbar { position: fixed; }
+ body.mrn-appearance.mrn-admin-page-heading #wpbody-content .mrn-sticky-save-bar { width: calc(100% + 10px); margin-left: -10px; padding: 8px 12px; gap: 8px 12px; }
+ body.mrn-appearance.mrn-admin-page-heading #wpbody-content .mrn-settings-toolbar__actions:has(.mrn-settings-tabs) { flex-basis: 100%; }
+ body.mrn-appearance.mrn-admin-page-heading #wpbody-content .mrn-sticky-save-bar :is(.button,.mrn-settings-tab) { min-height: 44px; }
+}
+.mrn-admin-list .inline-edit-row :is(td,fieldset,legend), .mrn-admin-list .inline-edit-row { background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-ink); }
+.mrn-admin-list .inline-edit-row :is(.title,.checkbox-title,.inline-edit-group label) { color: var(--mrn-admin-ink); }
+.mrn-admin-list .wp-list-table :is(td,th) { color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+/* Shared native list pagination. Keep WP URLs, labels, input and disabled spans;
+   align before first paint without an initializer or per-screen copies. */
+body.mrn-appearance:is(.mrn-admin-list,.upload-php,.mrn-admin-wpforms-entries) #wpbody-content .tablenav-pages:not(.no-pages) {
+ --mrn-pagination-size: 36px;
+ display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px;
+ min-height: var(--mrn-pagination-size); height: auto; color: var(--mrn-pagination-text,var(--mrn-admin-muted));
+}
+/* Media's vendor-owned canvas remains native light; its unboxed text follows it. */
+body.mrn-appearance.mrn-native-app.upload-php .tablenav-pages { --mrn-pagination-text: var(--mrn-native-ink); }
+body.mrn-appearance:is(.mrn-admin-list,.upload-php,.mrn-admin-wpforms-entries) #wpbody-content .tablenav-pages .displaying-num { margin: 0; line-height: 1.5; }
+body.mrn-appearance:is(.mrn-admin-list,.upload-php,.mrn-admin-wpforms-entries) #wpbody-content .tablenav-pages:not(.one-page) .pagination-links,
+body.mrn-appearance:is(.mrn-admin-list,.upload-php,.mrn-admin-wpforms-entries) #wpbody-content .tablenav-pages .paging-input {
+ display: inline-flex; align-items: center; gap: 4px; margin: 0; white-space: nowrap;
+}
+body.mrn-appearance:is(.mrn-admin-list,.upload-php,.mrn-admin-wpforms-entries) #wpbody-content .tablenav-pages :is(.pagination-links a,.tablenav-pages-navspan,.current-page) {
+ box-sizing: border-box; min-width: var(--mrn-pagination-size); height: var(--mrn-pagination-size); min-height: var(--mrn-pagination-size);
+ margin: 0; padding: 0 8px; border: 1px solid var(--mrn-admin-control-line); border-radius: 6px;
+ background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); text-align: center; box-shadow: none;
+}
+body.mrn-appearance:is(.mrn-admin-list,.upload-php,.mrn-admin-wpforms-entries) #wpbody-content .tablenav-pages :is(.pagination-links a,.tablenav-pages-navspan) {
+ display: inline-flex; align-items: center; justify-content: center; line-height: 1; font-size: 20px; text-decoration: none;
+}
+body.mrn-appearance:is(.mrn-admin-list,.upload-php,.mrn-admin-wpforms-entries) #wpbody-content .tablenav-pages .pagination-links a { color: var(--mrn-admin-accent); }
+body.mrn-appearance:is(.mrn-admin-list,.upload-php,.mrn-admin-wpforms-entries) #wpbody-content .tablenav-pages .pagination-links a:hover { background: var(--mrn-admin-surface-hover); }
+body.mrn-appearance:is(.mrn-admin-list,.upload-php,.mrn-admin-wpforms-entries) #wpbody-content .tablenav-pages .tablenav-pages-navspan {
+ /* Core marks .button.disabled colors important, including on these spans. */
+ background: var(--mrn-admin-disabled) !important; color: var(--mrn-admin-disabled-ink) !important; border-color: var(--mrn-admin-line) !important; cursor: default;
+}
+body.mrn-appearance:is(.mrn-admin-list,.upload-php,.mrn-admin-wpforms-entries) #wpbody-content .tablenav-pages :is(a,input):focus-visible { outline: 2px solid var(--mrn-admin-focus); outline-offset: 2px; }
+@media (max-width:782px) {
+ body.mrn-appearance:is(.mrn-admin-list,.upload-php,.mrn-admin-wpforms-entries) #wpbody-content .tablenav-pages:not(.no-pages) { --mrn-pagination-size: 44px; justify-content: center; }
+ body.mrn-appearance:is(.mrn-admin-list,.upload-php,.mrn-admin-wpforms-entries) #wpbody-content .tablenav-pages .displaying-num { position: static; }
+}
+/* Native dialogs/editor chrome remain one coherent light island in either mode. */
+.mrn-themed-content #wpbody-content .wp-editor-wrap .wp-editor-tools { background: var(--mrn-native-surface); color: var(--mrn-native-ink); }
+.mrn-themed-content #wpbody-content .wp-editor-wrap .wp-editor-tools button:not(.wp-switch-editor) { color-scheme: light; color: var(--mrn-native-ink); }
+.mrn-themed-content #wpbody-content .wp-editor-wrap .quicktags-toolbar { background: var(--mrn-native-subtle); color: var(--mrn-native-ink); }
+@view-transition { navigation: none; }
+/* Generated AME toolbar colors must not override the account appearance palette. */
+body.mrn-appearance #wpadminbar,
+body.mrn-appearance #wpadminbar :is(.ab-sub-wrapper,.ab-submenu),
+body.mrn-appearance #wpadminbar #wp-admin-bar-mrn-account-appearance > .ab-item { background: var(--mrn-admin-surface) !important; }
+.mrn-themed-content #wpbody-content :is(.acf-link .link-wrap,.acf-input-append,.acf-input-prepend) { background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-muted); border-color: var(--mrn-admin-control-line); }
+body.mrn-appearance #adminmenu > li.current > a.current:after { display: none; }
+.mrn-themed-content #wpbody-content :is(code,.editinline.button-link,.acf-btn.acf-btn-clear,.mrn-icon-chooser-selection) { color: var(--mrn-admin-muted); }
+.mrn-themed-content #wpbody-content :is(.acf-field-mrn-card-links-tip,.acf-field-mrn-cta-links-tip) > .acf-input > div { background: var(--mrn-admin-selected) !important; color: var(--mrn-admin-selected-ink); border-left-color: var(--mrn-admin-accent) !important; }
+.mrn-themed-content #wpbody-content .acf-field[data-type=message] .acf-input > div[style*="background:#f0f6fc"] { background: var(--mrn-admin-selected) !important; color: var(--mrn-admin-selected-ink); border-left-color: var(--mrn-admin-accent) !important; }
+.mrn-themed-content #wpbody-content .acf-field[data-type=message] .dashicons { color: var(--mrn-admin-accent) !important; }
+.mrn-themed-content #wpbody-content .acf-button.disabled { background: var(--mrn-admin-disabled) !important; color: var(--mrn-admin-disabled-ink) !important; border-color: var(--mrn-admin-control-line) !important; opacity: 1; }
+.mrn-themed-content #wpbody-content .mrn-focal-point-field > summary { background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-control-line); }
+.mrn-themed-content #wpbody-content .wp-editor-wrap .wp-media-buttons .button { background: var(--mrn-native-subtle); color: var(--mrn-native-ink); border-color: var(--mrn-native-line); }
+body.mrn-appearance #wpadminbar :is(.ab-item,.ab-sub-secondary) { background-color: var(--mrn-admin-surface) !important; }
+/* Keep the existing environment label visible without a full-width color wash. */
+body.mrn-appearance #wpadminbar [title="Current environment type"] { box-shadow: inset 0 -3px var(--mrn-admin-success-line); }
+.mrn-themed-content #wpbody-content .acf-flexible-content .acf-fc-top-actions .acf-btn.acf-btn-clear { color: var(--mrn-admin-accent) !important; }
+.mrn-themed-content #wpbody-content .mrn-focal-point-summary-value { color: var(--mrn-admin-muted); }
+.mrn-themed-content #wpbody-content .mrn-notifications-center__source { color: var(--mrn-admin-muted); }
+.mrn-themed-content #wpbody-content .button-link-delete { color: var(--mrn-admin-danger); }
+.mrn-themed-content #wpbody-content .mrn-notifications-center__group { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+.mrn-themed-content #wpbody-content .mrn-notifications-center__group-count { background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-muted); }
+.mrn-themed-content #wpbody-content select:not(:where(#seopress_metabox_opener .inside *, #dashboard-widgets .postbox:not(#mrn_support_widget) .inside *, .mce-container *, .wp-editor-container *)),
+body.mrn-appearance #wpadminbar .mrn-appearance-form select { background-image: var(--mrn-admin-select-arrow); background-repeat: no-repeat; background-position: right 8px center; background-size: 16px; padding-right: 30px; }
+.mrn-themed-content #wpbody-content :is(input[type=checkbox],input[type=radio]):not(:where(#seopress_metabox_opener .inside *, #dashboard-widgets .postbox:not(#mrn_support_widget) .inside *, .mce-container *, .wp-editor-container *)) { background-color: var(--mrn-admin-surface); border-color: var(--mrn-admin-control-line); }
+body.mrn-appearance #wpadminbar :is(.ab-icon,.ab-item)::before, body.mrn-appearance #wpadminbar #adminbarsearch::before { color: var(--mrn-admin-ink) !important; }
+/* Existing MRN-owned pickers and the anchored native publishing controls. */
+.mrn-themed-content :is(.mrn-shared-icon-modal__inner,.mrn-acf-layout-picker),
+.mrn-themed-content #submitdiv .misc-pub-section.mrn-usb-publishing-panel { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); box-shadow: var(--mrn-admin-overlay-shadow); }
+.mrn-themed-content :is(.mrn-shared-icon-grid__item,.mrn-shared-fa-grid__item,.mrn-shared-fa-grid,.mrn-acf-layout-picker__card) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-control-line); }
+.mrn-themed-content :is(.mrn-shared-icon-grid__item,.mrn-shared-fa-grid__item,.mrn-acf-layout-picker__card):hover { background: var(--mrn-admin-surface-hover); border-color: var(--mrn-admin-accent); }
+.mrn-themed-content :is(.mrn-shared-icon-modal__inner .button,.mrn-acf-layout-picker__close) { background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-control-line); }
+.mrn-themed-content :is(.mrn-shared-icon-tab.is-active,.mrn-shared-fa-tab.is-active) { background: var(--mrn-admin-primary); color: var(--mrn-admin-on-primary); }
+.mrn-themed-content :is(.mrn-shared-icon-modal__inner input,.mrn-acf-layout-picker input.mrn-acf-layout-picker__search) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-control-line); }
+.mrn-themed-content :is(.mrn-acf-layout-picker__header,.mrn-acf-layout-picker__tools) { border-color: var(--mrn-admin-line); }
+.mrn-themed-content .mrn-acf-layout-picker__tools { background: var(--mrn-admin-surface-subtle); }
+.mrn-themed-content :is(.mrn-acf-layout-picker__heading h2,.mrn-acf-layout-picker__card-label) { color: var(--mrn-admin-ink); }
+.mrn-themed-content :is(.mrn-shared-fa-empty,.mrn-acf-layout-picker__heading p,.mrn-acf-layout-picker__count,.mrn-acf-layout-picker__search-icon,.mrn-acf-layout-picker__card-description) { color: var(--mrn-admin-muted); }
+.mrn-themed-content .mrn-acf-layout-picker__card-icon { background: var(--mrn-admin-selected); color: var(--mrn-admin-selected-ink); }
+.mrn-themed-content :is(.mrn-shared-icon-modal,.mrn-acf-layout-picker) :is(button,input,a):focus-visible,
+.mrn-workspace #mrn-universal-sticky-toolbar .mrn-usb-publishing-control:focus-visible { outline: 3px solid var(--mrn-admin-focus); outline-offset: 2px; box-shadow: none; }
+.mrn-themed-content .mrn-shared-icon-grid__item:has(img) { background: var(--mrn-native-surface); }
+@media (prefers-reduced-motion:reduce) { .mrn-themed-content .mrn-acf-layout-picker__card { transition: none; transform: none; } }
+.mrn-themed-content .mrn-shared-fa-registration-status { background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-muted); border-color: var(--mrn-admin-line); }
+.mrn-themed-content .mrn-shared-fa-registration-status.is-active { background: var(--mrn-admin-success-surface); color: var(--mrn-admin-success); border-color: var(--mrn-admin-success-line); }
+.mrn-themed-content .mrn-shared-fa-registration-status.is-pending { background: var(--mrn-admin-warning-surface); color: var(--mrn-admin-warning); border-color: var(--mrn-admin-warning-line); }
+.mrn-themed-content .mrn-shared-fa-registration-status.is-error { background: var(--mrn-admin-danger-surface); color: var(--mrn-admin-danger); border-color: var(--mrn-admin-danger-line); }
+.mrn-themed-content .mrn-shared-icon-modal__inner :is(h2,h3,label),
+.mrn-themed-content .mrn-shared-icon-close { color: var(--mrn-admin-ink); }
+/* Toolbar status stays actionable; application internals are untouched. */
+body.mrn-appearance #wpadminbar .wrap-seopress-noindex { background: var(--mrn-admin-warning-surface) !important; color: var(--mrn-admin-warning) !important; box-shadow: inset 0 -3px var(--mrn-admin-warning-line); }
+body.mrn-appearance #wpadminbar .wrap-seopress-noindex .ab-icon::before { color: var(--mrn-admin-warning) !important; }
+/* Native account/plugin/taxonomy/tool screens use the same WordPress primitives. */
+.mrn-modern-admin:not(.mrn-admin-dashboard) #wpbody-content :is(.widefat,.widefat td,.widefat th,.wp-filter) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+.mrn-modern-admin:not(.mrn-admin-dashboard) #wpbody-content .widefat :is(thead,tfoot) :is(th,td) { background: var(--mrn-admin-surface-subtle); }
+.mrn-modern-admin:not(.mrn-admin-dashboard) #wpbody-content .widefat tbody tr:hover > :is(th,td) { background: var(--mrn-admin-surface-hover); }
+.mrn-modern-admin:not(.mrn-admin-dashboard) #wpbody-content :is(.plugin-version-author-uri,.plugin-description p,.na) { color: var(--mrn-admin-muted); }
+.mrn-modern-admin:not(.mrn-admin-dashboard) #wpbody-content .plugins .active :is(td,th) { background: var(--mrn-admin-selected); }
+.mrn-modern-admin:not(.mrn-admin-dashboard) #wpbody-content .plugins .plugin-update-tr td { background: var(--mrn-admin-warning-surface); color: var(--mrn-admin-warning); }
+.mrn-modern-admin:not(.mrn-admin-dashboard) #wpbody-content :is(p,.description,.plugin-version-author-uri) a:not(.button) { text-decoration: underline; text-underline-offset: 3px; }
+.mrn-modern-admin:not(.mrn-admin-dashboard) #wpbody-content .plugins .row-actions a > span { color: inherit !important; }
+.mrn-admin-settings #wpbody-content .importer-title { color: var(--mrn-admin-ink); }
+.mrn-admin-settings .privacy-settings-header { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+
+/* AME's collapsible group controls stay native; reduce the decorative gaps. */
+body.mrn-appearance #adminmenu li.ame-menu-heading-item > a.menu-top { min-height: 32px; margin-bottom: 4px; background: var(--mrn-admin-surface-subtle) !important; }
+/* AME owns horizontal title alignment; only center the caret vertically. */
+body.mrn-appearance #adminmenu li.ame-menu-heading-item .wp-menu-name { padding: 8px 10px; align-items: center; font-weight: 750; letter-spacing: .075em; }
+body.mrn-appearance #adminmenu .ame-mh-divider { display: none !important; }
+body.mrn-appearance #adminmenu :is(a.menu-top,li.menu-top)::after, body.mrn-appearance #adminmenu a.menu-top::before { display: none !important; }
+body.mrn-appearance #adminmenu :is(li.current,li.wp-has-current-submenu) > a.menu-top { border-radius: 6px !important; clip-path: none !important; }
+/* Alpha masks retain the vendor glyph instead of filtering entire interfaces. */
+body.mrn-appearance #wpadminbar #seopress-ab-icon.mrn-shell-mask { background-image: none !important; background-color: var(--mrn-admin-ink); mask-image: var(--mrn-shell-icon); mask-size: 24px; mask-position: left center; mask-repeat: no-repeat; }
+body.mrn-appearance #adminmenu .wp-menu-image.mrn-shell-mask { position: relative; color: var(--mrn-admin-nav-muted); }
+body.mrn-appearance #adminmenu .wp-menu-image.mrn-shell-mask img { opacity: 0 !important; }
+body.mrn-appearance #adminmenu .wp-menu-image.mrn-shell-mask::after { content: ''; display: block; position: absolute; inset: 7px 8px; background: currentColor; mask-image: var(--mrn-shell-icon); mask-size: contain; mask-position: center; mask-repeat: no-repeat; }
+body.mrn-appearance #adminmenu :is(li.current,li.wp-has-current-submenu) > a .mrn-shell-mask { color: var(--mrn-admin-nav-active-ink); }
+@media (max-width: 782px) {
+ body.mrn-appearance #adminmenu .wp-menu-name { padding-top: 12px; padding-bottom: 12px; }
+ body.mrn-appearance #adminmenu a.menu-top { min-height: 44px; }
+ body.mrn-appearance #adminmenu .wp-menu-image { padding-top: 4px; }
+}
+body.mrn-appearance #adminmenu li.ame-menu-heading-item > a.menu-top:is(:hover,:focus) { background: var(--mrn-admin-nav-hover) !important; }
+
+body.mrn-screen-tools-ready #screen-meta :is(#contextual-help-back,.contextual-help-sidebar) { background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+body.mrn-screen-tools-ready #screen-meta a { color: var(--mrn-admin-accent); }
+body.mrn-screen-tools-ready #screen-meta :is(input,select) { color: var(--mrn-admin-ink); background-color: var(--mrn-admin-surface); border-color: var(--mrn-admin-control-line); }
+/* Core's white checked SVG is invisible on the light panel. Keep the native
+   checkbox and draw its selected glyph using the semantic primary pair. */
+body.mrn-screen-tools-ready #screen-meta input[type=checkbox]:checked { position: relative; background-color: var(--mrn-admin-primary); border-color: var(--mrn-admin-primary); }
+body.mrn-screen-tools-ready #screen-meta input[type=checkbox]:checked::before { content: ""; position: absolute; left: 50%; top: 45%; float: none; margin: 0; width: 25%; height: 50%; border: solid var(--mrn-admin-on-primary); border-width: 0 2px 2px 0; transform: translate(-50%,-50%) rotate(45deg); }
+body.mrn-screen-tools-ready #screen-meta input[type=radio]:checked::before { background-color: var(--mrn-admin-primary); }
+body.mrn-screen-tools-ready #screen-meta .contextual-help-tabs .active { background: var(--mrn-admin-selected); border-color: var(--mrn-admin-line); }
+
+/* Editor first paint: retain native field geometry/lifecycle while the existing
+   workspace mounts. The head marker expires after 8s if enhancement fails. */
+#mrn-editor-opening { display: none; }
+html.mrn-editor-starting body.mrn-appearance #wpcontent { margin-left: 0 !important; }
+html.mrn-editor-starting body.mrn-appearance :is(#wpbody-content,#wpbody-content *,#adminmenumain,#adminmenumain *,#wpfooter) { visibility: hidden !important; }
+html.mrn-editor-starting body.mrn-appearance #mrn-editor-opening { display: block; visibility: visible !important; position: fixed; z-index: 9998; inset: 140px 24px auto; padding: 24px; max-width: 360px; margin-inline: auto; border: 1px solid var(--mrn-admin-line); border-radius: var(--mrn-admin-radius-component); background: var(--mrn-admin-surface); color: var(--mrn-admin-muted); text-align: center; font-size: 14px; }
+
+/* ACF constructs tabs/conditional rows in its native ready lifecycle. Only the
+   initializing settings panels wait; shell/navigation and other content paint
+   normally. Visibility preserves ACF measurement; no-JS and timeout fail open. */
+#mrn-settings-opening { display: none; }
+html.mrn-settings-starting .mrn-admin-settings .acf-postbox { visibility: hidden; }
+html.mrn-settings-starting #mrn-settings-opening { display: block; height: 0; position: relative; margin: 0; color: var(--mrn-admin-muted); }
+html.mrn-settings-starting #mrn-settings-opening > p { position: absolute; top: 96px; left: 12px; margin: 0; }

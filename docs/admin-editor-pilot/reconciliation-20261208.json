@@ -1,0 +1,33 @@
+{
+  "pilot": "630f13dcc275d9f1dd130ee446971d064393de91",
+  "main": "6993356392ed6c69a96f79b8d4a6510963c2efe0",
+  "base": "bc16d358f30d3915aaec6306ae6d1b5accd092a0",
+  "pilot_changed_paths": 1362,
+  "pilot_paths_preserved_byte_for_byte": 1361,
+  "main_changed_paths": 493,
+  "main_paths_preserved_byte_for_byte": 492,
+  "shared_file": "stack/themes/mrn-base-stack/inc/builder/performance.php",
+  "conflicts": false,
+  "no_removed_pilot_functionality_by_source_comparison": true,
+  "shared_file_result": "exact additive combination; both original behaviors retained",
+  "checks": {
+    "login_boundary": "pass",
+    "host_opt_in_enabled_disabled_unset": "pass",
+    "acf_layout_discovery": "pass",
+    "content_ownership": "pass",
+    "javascript_syntax_files": 45,
+    "mrn_qa_commit_gate": "pass",
+    "phpstan_warning": "WP-CLI stub absent in QA snapshot; advisory analysis incomplete"
+  },
+  "scope": "Git reconciliation only; no site runtime modified",
+  "not_run": {
+    "browser_accessibility_performance_api_runtime": "No task runtime has been provisioned on Engine. Source equality and standalone contracts do not establish combined runtime or release readiness.",
+    "fleet_promotion": "Existing CPU/native-save/Hub release qualifications are not resolved by this Git task."
+  },
+  "preservation_measurement": "Measured immediately after the automatic merge, before adding the source-workspace notice to the historical README.",
+  "handoff_documentation_changes": [
+    "README.md: prepend current Engine workspace and scope; preserve all historical text",
+    "reconciliation-20261208.json: add this receipt"
+  ],
+  "git_transport": "Engine owns source, merge, tests and commit. The configured Mac GitHub identity transports Git bundles and pushes the verified commit; Engine has no enrolled GitHub SSH identity."
+}

@@ -1,0 +1,29 @@
+{
+  "checks": [
+    "Account Light/Dark/System buttons activate by keyboard and persist across navigation",
+    "light: reported icons visible; native Screen Options/Help open, focus and close",
+    "dark: reported icons visible; native Screen Options/Help open, focus and close",
+    "Owned empty draft: native picker reachable; 0\u21921 append selects row; Save Draft/reload retains row; removal/save/reload restores usable zero state",
+    "19 sections: native form ancestry and nonempty/no-match distinction preserved",
+    "32 sections: native form ancestry and nonempty/no-match distinction preserved"
+  ],
+  "axe": {
+    "light-toolbar": [],
+    "dark-toolbar": []
+  },
+  "errors": [],
+  "save_timings": [
+    {
+      "response_status": 302,
+      "response_ms": 3781
+    },
+    {
+      "response_status": 302,
+      "response_ms": 2856
+    }
+  ],
+  "date": "2026-11-03",
+  "host": "admin-editor-pilot.mrndev.io",
+  "editor_version": "1.0.42",
+  "source_commit": "bc91c90f"
+}
