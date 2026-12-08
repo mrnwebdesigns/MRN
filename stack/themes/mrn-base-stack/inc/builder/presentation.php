@@ -809,6 +809,10 @@ function mrn_base_stack_get_record_presentation_data( WP_Post $post, $profile ) 
 	foreach ( $names as $name ) {
 		$data[ $name ] = function_exists( 'get_field' ) ? get_field( $name, $post->ID ) : '';
 	}
+	// A Stack Team Member keeps its role in Job Title.
+	if ( 'people' === $profile && 'team_member' === $post->post_type && ( ! is_scalar( $data['designation'] ) || '' === trim( (string) $data['designation'] ) ) && function_exists( 'get_field' ) ) {
+		$data['designation'] = get_field( 'team_member_position', $post->ID );
+	}
 	$data = apply_filters( 'mrn_base_stack_content_list_item_presentation', $data, $post, $profile );
 	return is_array( $data ) ? $data : array();
 }

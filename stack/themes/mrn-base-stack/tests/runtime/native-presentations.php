@@ -94,7 +94,7 @@ try {
 	mrn_presentation_expect( 1 === count( $media ), 'Existing local MP4 resolved' );
 	$people   = get_posts(
 		array(
-			'post_type'   => 'mrn_team',
+			'post_type'   => array( 'team_member', 'mrn_team' ),
 			'post_status' => 'publish',
 			'numberposts' => -1,
 			'fields'      => 'ids',
