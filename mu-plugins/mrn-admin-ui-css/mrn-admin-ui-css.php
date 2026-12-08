@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MRN Admin UI CSS
  * Description: Unified admin UI CSS loader for wp-admin.
- * Version: 3.3.9
+ * Version: 3.3.10
  */
 
 defined('ABSPATH') || exit;

@@ -225,6 +225,16 @@ body.mrn-appearance #seopress_metabox_opener > .inside { color-scheme: light; ba
 .mrn-themed-content #wpbody-content .acf-fields.-left > .acf-field:before { background: var(--mrn-admin-surface-subtle); border-color: var(--mrn-admin-line); }
 .mrn-themed-content #wpbody-content :is(.acf-table,.acf-table > tbody > tr > td,.acf-table > thead > tr > th,.acf-flexible-content .layout,.acf-fc-layout-actions-wrap,.acf-fc-layout-handle,.acf-repeater .acf-row-handle,.acf-tab-wrap) { background-color: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
 
+
+/* ACF accordion rows own a white background; theme that surface as well as
+   their fields. Workspace banding can still supply the alternating surface. */
+.mrn-themed-content #wpbody-content .acf-field.acf-accordion { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+.mrn-themed-content #wpbody-content .acf-accordion > .acf-accordion-title { background: transparent; color: var(--mrn-admin-ink); }
+.mrn-themed-content #wpbody-content .acf-accordion > .acf-accordion-title:is(:hover,:focus-visible) { background: var(--mrn-admin-surface-hover); }
+.mrn-themed-content #wpbody-content .acf-accordion > .acf-accordion-title:focus-visible { outline: 2px solid var(--mrn-admin-focus); outline-offset: -2px; box-shadow: none; }
+.mrn-themed-content #wpbody-content .acf-accordion-title .acf-accordion-icon { color: var(--mrn-admin-muted); fill: currentColor; }
+.mrn-themed-content #wpbody-content .acf-accordion > .acf-accordion-content { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+
 /* ACF swaps the row number for its native grip on hover. Active-row colors
    must remain readable against the MRN header in both appearances. */
 body.mrn-themed-content #wpbody-content .acf-fc-layout-actions-wrap .acf-fc-layout-order { color: var(--mrn-admin-muted); background: var(--mrn-admin-surface-subtle); border-color: var(--mrn-admin-control-line); }
