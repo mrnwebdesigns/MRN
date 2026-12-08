@@ -299,7 +299,7 @@ function mrn_base_stack_get_presentation_fields( $layout, $seed ) {
 						'projects'    => 'Project Cards with Features and Optional Hover Video',
 					),
 					'default_value' => 'standard',
-					'instructions'  => 'People use designation and hover_video. Comparisons use before_image, after_image and tags. Sources, selection, order and pagination remain controlled by Content Lists.',
+					'instructions'  => 'People use designation and hover_video (Team Members: Job Title and Hover Video). Comparisons use before_image, after_image and tags. Sources, selection, order and pagination remain controlled by Content Lists.',
 				)
 			),
 		), mrn_base_stack_get_career_list_fields( $seed ), function_exists( 'mrn_base_stack_get_people_frame_fields' ) ? mrn_base_stack_get_people_frame_fields( $seed ) : array(), mrn_base_stack_get_article_list_fields( $seed ), function_exists( 'mrn_base_stack_get_project_list_fields' ) ? mrn_base_stack_get_project_list_fields( $seed ) : array(), function_exists( 'mrn_base_stack_get_comparison_list_fields' ) ? mrn_base_stack_get_comparison_list_fields( $seed ) : array() );
@@ -809,9 +809,17 @@ function mrn_base_stack_get_record_presentation_data( WP_Post $post, $profile ) 
 	foreach ( $names as $name ) {
 		$data[ $name ] = function_exists( 'get_field' ) ? get_field( $name, $post->ID ) : '';
 	}
-	// A Stack Team Member keeps its role in Job Title.
-	if ( 'people' === $profile && 'team_member' === $post->post_type && ( ! is_scalar( $data['designation'] ) || '' === trim( (string) $data['designation'] ) ) && function_exists( 'get_field' ) ) {
-		$data['designation'] = get_field( 'team_member_position', $post->ID );
+	// A Stack Team Member keeps its role in Job Title and its clip in Hover Video.
+	if ( 'people' === $profile && 'team_member' === $post->post_type && function_exists( 'get_field' ) ) {
+		foreach ( array(
+			'designation' => 'team_member_position',
+			'hover_video' => 'team_member_hover_video',
+		) as $name => $field ) {
+			$value = $data[ $name ];
+			if ( null === $value || false === $value || array() === $value || ( is_scalar( $value ) && '' === trim( (string) $value ) ) ) {
+				$data[ $name ] = get_field( $field, $post->ID );
+			}
+		}
 	}
 	$data = apply_filters( 'mrn_base_stack_content_list_item_presentation', $data, $post, $profile );
 	return is_array( $data ) ? $data : array();
