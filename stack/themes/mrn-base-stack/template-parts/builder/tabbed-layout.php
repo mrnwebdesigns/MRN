@@ -286,6 +286,15 @@ echo function_exists( 'mrn_base_stack_get_builder_anchor_markup' ) ? mrn_base_st
 											aria-labelledby="<?php echo esc_attr( $mobile_accordion ? $tab_item['drawer_id'] : $tab_item['button_id'] ); ?>"
 											data-mrn-tab-panel
 										>
+											<?php if ( $mobile_cards ) : ?>
+												<?php // The hidden tab strip's icon and label head each card; the card is already named by its tab. ?>
+												<div class="mrn-tabbed-layout__card-head" aria-hidden="true">
+													<?php echo $tab_item['icon_markup']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped shared icon markup. ?>
+													<?php if ( '' !== $tab_item['label'] ) : ?>
+														<span class="mrn-tabbed-layout__card-label"><?php echo esc_html( $tab_item['accessible_label'] ); ?></span>
+													<?php endif; ?>
+												</div>
+											<?php endif; ?>
 											<?php echo $tab_item['markup']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Nested builder rows escape their own output. ?>
 										</div>
 										<?php if ( $mobile_accordion ) : ?></details><?php endif; ?>

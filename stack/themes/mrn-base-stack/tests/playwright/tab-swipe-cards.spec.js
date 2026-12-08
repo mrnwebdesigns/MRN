@@ -3,6 +3,7 @@ const AxeBuilder = require('@axe-core/playwright').default;
 const path = require('node:path');
 const themeRoot = path.resolve(__dirname, '../..');
 const labels = ['First client', 'Second client', 'Third client', 'Fourth client'];
+const logo = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="120" height="40"%3E%3Crect width="120" height="40" fill="%23a2cbcc"/%3E%3C/svg%3E';
 
 // Mirrors template-parts/builder/tabbed-layout.php with Small-Screen Tabs set to Swipe Cards.
 function cardsMarkup() {
@@ -16,6 +17,7 @@ function cardsMarkup() {
 			</div>
 			<div class="mrn-tabbed-layout__panels">
 				${labels.map((label, index) => `<div id="cards-panel-${index}" class="mrn-tabbed-layout__panel${index ? '' : ' is-active'}" role="tabpanel" aria-labelledby="cards-tab-${index}" data-mrn-tab-panel>
+					<div class="mrn-tabbed-layout__card-head" aria-hidden="true"><img src='${logo}' alt=""><span class="mrn-tabbed-layout__card-label">${label}</span></div>
 					<div class="example-card"><h3>${label} heading</h3><p>${label} result and quote.</p><a href="#case-${index}">View ${label} case study</a></div>
 				</div>`).join('')}
 			</div>
@@ -54,6 +56,8 @@ test.describe('Tabbed Layout swipe cards', () => {
 		await expect(page.locator('#cards-panel-2')).toHaveAttribute('role', 'group');
 		await expect(page.locator('#cards-panel-2')).toHaveAttribute('aria-roledescription', 'slide');
 		await expect(page.getByRole('group', { name: 'Third client' })).toBeVisible();
+		await expect(page.locator('#cards-panel-0 .mrn-tabbed-layout__card-head')).toBeVisible();
+		expect(await page.locator('#cards-panel-0 .mrn-tabbed-layout__card-head img').evaluate(img => Math.round(img.getBoundingClientRect().height))).toBe(32);
 		await expect(dots(page)).toHaveCount(4);
 		await expect(dots(page).nth(0)).toHaveAttribute('aria-current', 'true');
 		await expect(dots(page).nth(1)).toHaveAccessibleName('Show card 2 of 4');
@@ -92,6 +96,7 @@ test.describe('Tabbed Layout swipe cards', () => {
 		await expect(page.locator('.mrn-tabbed-layout__nav-wrap')).toBeVisible();
 		await expect(page.locator('.mrn-tabbed-layout__dots')).toBeHidden();
 		await expect(page.locator('[data-mrn-tab-panel]:visible')).toHaveCount(1);
+		await expect(page.locator('#cards-panel-2 .mrn-tabbed-layout__card-head')).toBeHidden();
 		await expect(page.locator('#cards-panel-2')).toBeVisible();
 		await expect(page.locator('#cards-tab-2')).toHaveAttribute('aria-selected', 'true');
 		await expect(page.locator('#cards-panel-2')).toHaveAttribute('role', 'tabpanel');

@@ -43,6 +43,7 @@ $check( false === strpos( $html, 'splide' ) && false !== strpos( $html, 'mrn-tab
 $check( false !== strpos( $html, 'data-mrn-equal-panel-heights="false"' ), 'Equal panel heights are left to the card row' );
 $check( 4 === substr_count( $html, 'role="tabpanel"' ) && 4 === substr_count( $html, 'role="tab"' ), 'Every panel keeps its tab and tabpanel markup for wide screens' );
 $check( false === strpos( $html, ' hidden' ), 'No panel is hidden in the server markup, so cards show before JavaScript' );
+$check( 4 === substr_count( $html, '<div class="mrn-tabbed-layout__card-head" aria-hidden="true">' ) && 1 === substr_count( $html, 'mrn-tabbed-layout__card-label">Client 3<' ), 'Each card repeats its tab label in a decorative card head' );
 for ( $i = 1; $i <= 4; ++$i ) {
 	$check( 1 === substr_count( $html, 'Unique copy ' . $i ), 'Panel ' . $i . ' content renders once' );
 }
@@ -51,10 +52,10 @@ $fade = $render( array( 'tabs' => $tabs, 'tab_mobile_behavior' => 'cards', 'tab_
 $check( false !== strpos( $fade, 'mrn-tabbed-layout--transition-fade' ), 'A Fade switch is kept for the wide-screen tabs' );
 
 $plain = $render( array( 'tabs' => $tabs, 'tab_switch_effect' => 'slide' ) );
-$check( false === strpos( $plain, 'data-mrn-tab-cards' ) && false === strpos( $plain, 'has-tab-mobile-cards' ) && false !== strpos( $plain, 'splide' ), 'Keep Tabs output is unchanged' );
+$check( false === strpos( $plain, 'data-mrn-tab-cards' ) && false === strpos( $plain, 'has-tab-mobile-cards' ) && false === strpos( $plain, 'card-head' ) && false !== strpos( $plain, 'splide' ), 'Keep Tabs output is unchanged' );
 
 $accordion = $render( array( 'tabs' => $tabs, 'tab_mobile_behavior' => 'accordion' ) );
-$check( false === strpos( $accordion, 'data-mrn-tab-cards' ) && 4 === substr_count( $accordion, '<details' ), 'Accordion output is unchanged' );
+$check( false === strpos( $accordion, 'data-mrn-tab-cards' ) && false === strpos( $accordion, 'card-head' ) && 4 === substr_count( $accordion, '<details' ), 'Accordion output is unchanged' );
 
 if ( $failures ) {
 	fwrite( STDERR, implode( "\n", $failures ) . "\n" );
