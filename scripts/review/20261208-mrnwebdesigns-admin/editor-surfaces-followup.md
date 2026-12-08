@@ -14,3 +14,10 @@ Evidence:
 - Authenticated site editor and native database save verification remain pending normal sign-in. This is a shared-control audit, not proof that every third-party plugin interior is themed. Prior CPU/save/Hub and separately recorded public consent/timing blockers remain open.
 
 Only the three changed Admin UI runtime files are intended for the authorized team review deployment, after a fresh verified remote database backup. Main/Fleet promotion remains separate.
+
+Deployment receipt:
+- Installed source `0d17ac2309e938c570bc7dfde664a7cbaecd4b85` (Admin UI CSS 3.3.12) on `https://mrnwebdesigns.mrndev.io`; all three installed file hashes matched the reviewed package.
+- Fresh database-only remote S3 backup `ff298650bd4b`, label `pre-admin-review-0d17ac2309e9`, was verified before activation: 15,300,202 bytes; SHA-256 `1a80f857695d9788e4e997d45a55cd98a49006b19e6fef79bd849351f427848e`. Completion/upload were verified and Always Keep remained false.
+- The current thread browser received the new shell CSS with HTTP 200 and matching SHA-256 `97652822a6fdc7278a106d8a800eacf6ecf6218a7440d654a114b91d8ea65d7a`; public REST returned HTTP 200.
+- Private artifact/rollback receipt: `/home/mrnwebdesigns-stack/review-private/editor-surfaces-0d17ac23`. Archive SHA-256: `ebfbb8e9b1d7a291a96a06c47ecc1ee7018d2f434e6495918c4723af71f745ac`.
+- Authenticated page verification remains pending normal sign-in. This development activation does not change the main/Fleet or previously recorded blocker status.
