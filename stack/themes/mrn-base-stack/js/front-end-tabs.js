@@ -128,13 +128,14 @@
 		var panels = getTabPanels( root );
 		var panelContents = getTabPanelContents( root );
 		var usesSlider = isSlideEffect( root );
+		var showsCards = !! ( root.mrnSwipeCards && root.mrnSwipeCards.isCards() );
 
 		panels.forEach( function( panel, index ) {
 			var isActive = index === activeIndex;
 
 			panel.classList.toggle( 'is-active', isActive );
 
-			if ( usesSlider ) {
+			if ( usesSlider || showsCards ) {
 				panel.hidden = false;
 			} else {
 				panel.hidden = ! isActive;
@@ -498,6 +499,99 @@
 		return true;
 	}
 
+	// Swipe Cards: below the breakpoint every panel is a card in one sideways scroll-snap row (CSS),
+	// the tab strip is hidden, and dot buttons move between cards. Above it the panels are tabs again,
+	// opening on the card that was last in view.
+	function mountSwipeCards( root, buttons ) {
+		var breakpoint = root.getAttribute( 'data-mrn-tab-cards' );
+		var panels = Array.prototype.slice.call( getTabPanels( root ) );
+		var track = root.querySelector( '.mrn-tabbed-layout__panels' );
+		var tablist = root.querySelector( '[role="tablist"]' );
+		if ( ! /^(767|991)$/.test( breakpoint || '' ) || ! track || panels.length < 2 || ! window.matchMedia ) {
+			return false;
+		}
+		var query = window.matchMedia( '(max-width: ' + breakpoint + 'px)' );
+		var reducedMotion = window.matchMedia( '(prefers-reduced-motion: reduce)' );
+		var dots = document.createElement( 'div' );
+		var activeIndex = getActivePanelIndex( root, buttons, panels );
+		var pending = false;
+		var dotButtons;
+
+		function cardStep() {
+			return ( panels[ 1 ].offsetLeft - panels[ 0 ].offsetLeft ) || track.clientWidth || 1;
+		}
+		function cardInView() {
+			return Math.max( 0, Math.min( panels.length - 1, Math.round( Math.abs( track.scrollLeft ) / cardStep() ) ) );
+		}
+		function markDots() {
+			dotButtons.forEach( function( dot, index ) {
+				dot.classList.toggle( 'is-active', index === activeIndex );
+				if ( index === activeIndex ) { dot.setAttribute( 'aria-current', 'true' ); } else { dot.removeAttribute( 'aria-current' ); }
+			} );
+		}
+
+		dots.className = 'mrn-tabbed-layout__dots';
+		dots.hidden = true;
+		dotButtons = panels.map( function( panel, index ) {
+			var dot = document.createElement( 'button' );
+			dot.type = 'button';
+			dot.className = 'mrn-tabbed-layout__dot';
+			dot.setAttribute( 'aria-controls', panel.id );
+			dot.setAttribute( 'aria-label', 'Show card ' + ( index + 1 ) + ' of ' + panels.length );
+			dot.addEventListener( 'click', function() {
+				activeIndex = index;
+				markDots();
+				track.scrollTo( { left: panel.offsetLeft - panels[ 0 ].offsetLeft, behavior: reducedMotion.matches ? 'auto' : 'smooth' } );
+			} );
+			dots.appendChild( dot );
+			return dot;
+		} );
+		track.parentNode.insertBefore( dots, track.nextSibling );
+
+		function sync() {
+			var cards = query.matches;
+			root.classList.toggle( 'is-mobile-cards', cards );
+			root.classList.toggle( 'is-desktop-tabs', ! cards );
+			dots.hidden = ! cards;
+			if ( cards ) {
+				track.setAttribute( 'role', 'region' );
+				track.setAttribute( 'aria-roledescription', 'carousel' );
+				track.setAttribute( 'aria-label', tablist ? tablist.getAttribute( 'aria-label' ) : '' );
+			} else {
+				[ 'role', 'aria-roledescription', 'aria-label' ].forEach( function( name ) { track.removeAttribute( name ); } );
+			}
+			panels.forEach( function( panel ) {
+				panel.setAttribute( 'role', cards ? 'group' : 'tabpanel' );
+				if ( cards ) { panel.setAttribute( 'aria-roledescription', 'slide' ); } else { panel.removeAttribute( 'aria-roledescription' ); }
+			} );
+			if ( cards ) {
+				panels.forEach( function( panel ) { panel.hidden = false; } );
+				track.scrollLeft = cardStep() * activeIndex;
+				markDots();
+			} else {
+				activateTab( root, activeIndex, false );
+			}
+		}
+
+		root.mrnSwipeCards = { isCards: function() { return query.matches; } };
+		track.addEventListener( 'scroll', function() {
+			if ( pending || ! query.matches ) { return; }
+			pending = true;
+			window.requestAnimationFrame( function() {
+				pending = false;
+				if ( ! query.matches ) { return; }
+				activeIndex = cardInView();
+				markDots();
+			} );
+		}, { passive: true } );
+		buttons.forEach( function( button, index ) {
+			button.addEventListener( 'click', function() { activeIndex = index; } );
+		} );
+		if ( typeof query.addEventListener === 'function' ) { query.addEventListener( 'change', sync ); } else { query.addListener( sync ); }
+		sync();
+		return true;
+	}
+
 	function mountTabbedLayout( root ) {
 		var buttons;
 		var initialIndex = 0;
@@ -548,6 +642,10 @@
 
 		if ( ! mountTabSlider( root, initialIndex ) ) {
 			activateTab( root, initialIndex, false );
+		}
+
+		if ( root.hasAttribute( 'data-mrn-tab-cards' ) && ! mountSwipeCards( root, buttons ) ) {
+			root.classList.add( 'is-desktop-tabs' );
 		}
 
 		root.setAttribute( 'data-mrn-tabs-mounted', 'true' );
