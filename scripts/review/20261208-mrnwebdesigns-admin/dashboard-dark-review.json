@@ -1,0 +1,170 @@
+{
+  "status": "installed",
+  "host": "mrnwebdesigns.mrndev.io",
+  "commit": "ae48b687a30cf97cc7a11628049e51b69b2f81be",
+  "backup": {
+    "valid": true,
+    "nonce": "5ee49b892940",
+    "label": "pre-admin-review-ae48b687a30c",
+    "database_size": 15616006,
+    "sha256": "e3a8467869673c8f19b42076b97deefd6a450798315c7467bb6f85e0bd36ee4c",
+    "services": [
+      "s3"
+    ],
+    "has_file_backup": false,
+    "always_keep": false,
+    "log_complete": true,
+    "log_uploaded": true,
+    "log_failed": false
+  },
+  "checked_at": 1796737040,
+  "files": {
+    "mu-plugins/mrn-admin-ui-css/dashboard-widgets.css": {
+      "before": null,
+      "after": "cc4e31619d77c90ccd51b09b060458456f378dbf3efb89fb5b0a58831712e902"
+    },
+    "mu-plugins/mrn-admin-ui-css/mrn-admin-ui-css.php": {
+      "before": "848a837732a32975c30e57a69b9f46756a8dfb59ea2ff06a10cb0f049d929a5c",
+      "after": "9edb74b2b6e40d04bf8a5e75d401a36b544d17bafc275007236620d828a61f28"
+    },
+    "mu-plugins/mrn-admin-ui-css/page-header.php": {
+      "before": "3913e0ad936b8f978d79bde49684e695a8b4a80fb42108c0ed904838ffdf7d49",
+      "after": "2acff53ca4e0d8ec2bcf0161619219ae082213e0f82f1704bf3bc7a4d9eaf765"
+    },
+    "mu-plugins/mrn-admin-ui-css/stack.lock": {
+      "before": "957bc50a3383fbe4df5b56e8649fa2aa849eeb9904296b02858d56b03ba3f801",
+      "after": "e30ede6b659c98c36b3a21e9dd5f4328c3286908096f4af8c96b451286d0ce2e"
+    },
+    "mu-plugins/mrn-admin-ui-css/wpforms-entries.js": {
+      "before": "2055e8cf48d82683f0711fd3afe3d24ee1f123d3ddac446695d0ae144fbb625a",
+      "after": "68c88a6c689f3f7d528f284ac9a6fec0caac8a0776cd05457d7d18ca7eada176"
+    }
+  },
+  "changed": [
+    "mu-plugins/mrn-admin-ui-css/dashboard-widgets.css",
+    "mu-plugins/mrn-admin-ui-css/page-header.php",
+    "mu-plugins/mrn-admin-ui-css/stack.lock",
+    "mu-plugins/mrn-admin-ui-css/wpforms-entries.js",
+    "mu-plugins/mrn-admin-ui-css/mrn-admin-ui-css.php"
+  ],
+  "installed_at": 1796737047,
+  "component_version": "mrn-admin-ui-css 3.3.8",
+  "artifact_sha256": "06a0de318f205fdbbf2ed91c7c1929cc501dc76077a010fbe78aa1a04715b672",
+  "scope": "Fluent SMTP, WPForms and SEOPress Analytics dashboard interiors; shared WPForms chart palette",
+  "qualification": "installed-for-team-review; authenticated dashboard visual check pending sign-in",
+  "qa": {
+    "component": "MRN QA full component scan passed; PHPStan advisory incomplete because the WP CLI stub is absent",
+    "commit_gate": "passed",
+    "asset_boundaries": "Dashboard and Entries stylesheet routing; no extra assets on unrelated screens or missing Chart dependency",
+    "browser_fixture": {
+      "results": [
+        {
+          "preference": "light",
+          "system": "light",
+          "width": 1440,
+          "axeViolations": 0,
+          "chartDataPreserved": true,
+          "errors": []
+        },
+        {
+          "preference": "light",
+          "system": "light",
+          "width": 390,
+          "axeViolations": 0,
+          "chartDataPreserved": true,
+          "errors": []
+        },
+        {
+          "preference": "dark",
+          "system": "light",
+          "width": 1440,
+          "axeViolations": 0,
+          "chartDataPreserved": true,
+          "errors": []
+        },
+        {
+          "preference": "dark",
+          "system": "light",
+          "width": 390,
+          "axeViolations": 0,
+          "chartDataPreserved": true,
+          "errors": []
+        },
+        {
+          "preference": "system",
+          "system": "dark",
+          "width": 1440,
+          "axeViolations": 0,
+          "chartDataPreserved": true,
+          "errors": []
+        },
+        {
+          "preference": "system",
+          "system": "dark",
+          "width": 390,
+          "axeViolations": 0,
+          "chartDataPreserved": true,
+          "errors": []
+        },
+        {
+          "preference": "system",
+          "system": "light",
+          "width": 1440,
+          "axeViolations": 0,
+          "chartDataPreserved": true,
+          "errors": []
+        },
+        {
+          "preference": "system",
+          "system": "light",
+          "width": 390,
+          "axeViolations": 0,
+          "chartDataPreserved": true,
+          "errors": []
+        }
+      ],
+      "entriesRegression": "passed"
+    },
+    "fixture_basis": "Installed WPForms 2.0.2.2 CSS and Chart.js 4.5.1, installed SEOPress styles and native core styles, representative widget markup",
+    "deployment_transactions": "7 tests passed, including enabled-pilot update and rollback",
+    "installed": "All five file hashes verified; public browser smoke and REST index passed",
+    "served_assets": [
+      {
+        "file": "dashboard-widgets.css",
+        "http_status": 200,
+        "sha256": "cc4e31619d77c90ccd51b09b060458456f378dbf3efb89fb5b0a58831712e902"
+      },
+      {
+        "file": "wpforms-entries.js",
+        "http_status": 200,
+        "sha256": "68c88a6c689f3f7d528f284ac9a6fec0caac8a0776cd05457d7d18ca7eada176"
+      }
+    ],
+    "asset_transport": "Verified via normal current-thread browser with and without deployed mtime query; server Python HTTP probe returned 403 and was not treated as proof",
+    "live_admin": "Not run: current thread browser remains at WordPress login",
+    "skipped": [
+      "Remote performance benchmarks: shared development runtime",
+      "Authenticated native dashboard actions: sign-in unavailable",
+      "Fleet qualification: bounded pilot only"
+    ],
+    "unchanged_gates": [
+      "whole-editor CPU",
+      "native save latency",
+      "separate Hub qualification"
+    ]
+  },
+  "performance": {
+    "css_bytes": 7879,
+    "shared_chart_js_bytes": 1774,
+    "scope": "Dashboard stylesheet only; same chart adapter reused on Entries",
+    "additional_data_requests": 0,
+    "polling": false,
+    "chart_data_mutations": false
+  },
+  "logs": {
+    "dashboard-dark-component-qa.log": "ee418356f83df0adfacb8dc5c3ef83dba23aeaa81993d7bc16a1ca8998fa4a8c",
+    "dashboard-dark-commit-qa.log": "9ca9542405909b9a1060b92c68a0b36e17f86579e8492891800e539dc7f80307",
+    "dashboard-theme-fixture.log": "089c1317d49ce38e30ae4e82959143fafb854444da44af523932c82ba5906070",
+    "dashboard-dark-installed-qa.log": "927c11578a4a708503b5c5d439c235d6ef0a5e7f45e99ab46fe8535eb4ab6299"
+  }
+}
