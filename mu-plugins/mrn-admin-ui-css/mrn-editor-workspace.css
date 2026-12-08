@@ -9,7 +9,7 @@ body.mrn-workspace { --mrn-site-menu-top: calc(var(--mrn-editor-offset, 110px) +
 .mrn-workspace #poststuff { padding-top: 0; min-width: 0; }
 .mrn-workspace #post-body { margin: 0 !important; }
 .mrn-workspace #post-body-content, .mrn-workspace #postbox-container-1, .mrn-workspace #postbox-container-2 { float: none !important; width: auto !important; margin: 0 !important; min-width: 0; }
-.mrn-workspace #post-body-content { max-width: 1200px; }
+.mrn-workspace #post-body-content { max-width: none; }
 .mrn-workspace:not(.mrn-workspace-settings) #poststuff .postbox:not(.mrn-workspace-content),
 .mrn-workspace.mrn-workspace-settings .mrn-workspace-content,
 .mrn-workspace:not(.mrn-workspace-overview) .mrn-region-parked,
@@ -229,3 +229,14 @@ body.mrn-workspace #wpbody-content .mrn-nested-component > .acf-input > .acf-rep
 .mrn-outline-child[aria-current] { background: var(--mrn-admin-selected); color: var(--mrn-admin-selected-ink); }
 .mrn-outline-child:disabled { color: var(--mrn-admin-disabled-ink); cursor: default; }
 @media (max-width:600px) { .mrn-outline-child { min-height: 44px; } }
+
+/* The canvas fills its available space; controls reflow within that width. */
+body.mrn-workspace #postdivrich,
+body.mrn-workspace :is(#postdivrich,.acf-field-wysiwyg) :is(.wp-editor-wrap,.wp-editor-container,.mce-tinymce:not(.mce-fullscreen)) { min-width: 0; max-width: 100%; box-sizing: border-box; }
+@media (max-width: 782px) {
+ body.mrn-workspace .acf-fields > .acf-field[data-width] { float: none; width: 100% !important; clear: both; border-left-width: 0; border-right-width: 0; }
+ body.mrn-workspace :is(#postdivrich,.acf-field-wysiwyg) .wp-editor-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+ body.mrn-workspace :is(#postdivrich,.acf-field-wysiwyg) .wp-media-buttons { float: none; display: flex; flex-wrap: wrap; gap: 6px; }
+ body.mrn-workspace :is(#postdivrich,.acf-field-wysiwyg) .wp-editor-tabs { float: none; margin-left: auto; }
+ body.mrn-workspace #post-status-info td { display: block; width: auto; text-align: start; }
+}
