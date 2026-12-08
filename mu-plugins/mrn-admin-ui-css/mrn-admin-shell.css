@@ -583,3 +583,85 @@ html.mrn-editor-starting body.mrn-appearance #mrn-editor-opening { display: bloc
 html.mrn-settings-starting .mrn-admin-settings .acf-postbox { visibility: hidden; }
 html.mrn-settings-starting #mrn-settings-opening { display: block; height: 0; position: relative; margin: 0; color: var(--mrn-admin-muted); }
 html.mrn-settings-starting #mrn-settings-opening > p { position: absolute; top: 96px; left: 12px; margin: 0; }
+
+/* Shared builder/ACF surface adapters. Keep these paired with foreground tokens:
+   new editor controls must not inherit dark text colors over a fixed light panel.
+   Images, color swatches and third-party preview documents retain their pixels. */
+body.mrn-themed-content {
+ --mrn-acf-repeater-row-bg-even: var(--mrn-admin-surface);
+ --mrn-acf-repeater-row-bg-odd: var(--mrn-admin-surface-subtle);
+}
+body.mrn-themed-content #wpbody-content :is(
+ .mrn-row-flex-panel, .mrn-blog-excerpt-panel,
+ .mrn-theme-hf-layout-grid-editor, .mrn-theme-hf-layout-order-editor,
+ .acf-file-uploader .file-wrap, .acf-oembed, .acf-google-map,
+ .acf-relationship .filters, .acf-relationship .selection .values,
+ .acf-gallery .acf-gallery-main, .acf-gallery .acf-gallery-toolbar
+) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+body.mrn-themed-content #wpbody-content :is(
+ .mrn-blog-excerpt-panel__header, .mrn-theme-hf-config-heading,
+ .acf-relationship .filters .filter
+) { border-color: var(--mrn-admin-line); }
+body.mrn-themed-content #wpbody-content :is(
+ .mrn-row-flex-panel__control-label, .mrn-row-flex-panel__checkbox
+) { color: var(--mrn-admin-ink); }
+body.mrn-themed-content #wpbody-content :is(
+ .mrn-row-flex-panel__description, .mrn-blog-excerpt-panel__body > p,
+ .mrn-content-list-link-note, .mrn-theme-hf-layout-grid-editor__selected,
+ .mrn-theme-hf-layout-grid-editor__chip-meta, .mrn-theme-hf-layout-order-editor__item-meta
+) { color: var(--mrn-admin-muted); }
+body.mrn-themed-content #wpbody-content .mrn-row-flex-panel__grid { grid-template-columns: repeat(auto-fit, minmax(min(180px,100%),1fr)); }
+body.mrn-themed-content #wpbody-content :is(
+ .mrn-theme-hf-layout-grid-editor__canvas, .mrn-theme-hf-layout-order-editor__item,
+ .mrn-theme-hf-layout-order-editor__empty,
+ .acf-file-uploader .file-icon, .acf-oembed .canvas, .acf-relationship .selection .choices,
+ .acf-gallery .acf-gallery-side, .acf-gallery .acf-gallery-side-info,
+ .acf-gallery .acf-gallery-attachment .filename,
+ .acf-gallery .acf-gallery-attachment.ui-sortable-placeholder .margin,
+ .acf-editor-wrap.delay .acf-editor-toolbar, .acf-fields > .acf-field-separator,
+ .acf-field-icon-picker .acf-icon-list, .acf-field-icon-picker .acf-icon-list-empty,
+ .acf-field-icon-picker .acf-icon-picker-media-library, .acf-field-icon-picker .acf-icon-picker-url-tabs
+) { background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+body.mrn-themed-content #wpbody-content .acf-fields.-sidebar:before { background: var(--mrn-admin-surface-subtle); border-color: var(--mrn-admin-line); }
+body.mrn-themed-content #wpbody-content :is(
+ .mrn-theme-hf-layout-grid-editor__cell, .mrn-theme-hf-layout-grid-editor__chip
+) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-control-line); box-shadow: none; }
+body.mrn-themed-content #wpbody-content :is(
+ .mrn-theme-hf-layout-grid-editor__cell, .mrn-theme-hf-layout-grid-editor__chip
+):is(:hover,:focus-visible) { background: var(--mrn-admin-surface-hover); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-focus); outline: 2px solid var(--mrn-admin-focus); outline-offset: -2px; }
+body.mrn-themed-content #wpbody-content .mrn-theme-hf-layout-grid-editor__chip.is-selected { background: var(--mrn-admin-selected); color: var(--mrn-admin-selected-ink); border-color: var(--mrn-admin-accent); box-shadow: 0 0 0 2px var(--mrn-admin-focus); }
+body.mrn-themed-content #wpbody-content .mrn-theme-hf-layout-grid-editor__canvas:is(.is-dragging,.is-drag-over) { border-color: var(--mrn-admin-accent); box-shadow: 0 0 0 2px var(--mrn-admin-focus); }
+body.mrn-themed-content #wpbody-content .layout.mrn-content-list-is-syncing > .acf-fields::before,
+body.mrn-themed-content #wpbody-content .acf-oembed .canvas .acf-loading-overlay { background: var(--mrn-admin-surface); opacity: .65; }
+body.mrn-themed-content #wpbody-content .layout.mrn-content-list-is-syncing > .acf-fields::after { border-color: var(--mrn-admin-muted); border-right-color: transparent; }
+body.mrn-themed-content #wpbody-content .acf-relationship .list .acf-rel-item:is(:hover,.relationship-hover):not(.disabled) { background: var(--mrn-admin-selected); color: var(--mrn-admin-selected-ink); }
+body.mrn-themed-content #wpbody-content .acf-relationship .list .acf-rel-item.disabled { background: transparent; color: var(--mrn-admin-muted); opacity: 1; }
+body.mrn-themed-content #wpbody-content .acf-button-group label:not(.selected):is(:hover,:focus-visible),
+body.mrn-themed-content #wpbody-content .acf-switch:not(.-on):is(:hover,.-focus) { background: var(--mrn-admin-surface-hover); color: var(--mrn-admin-ink); }
+body.mrn-themed-content #wpbody-content .acf-switch .acf-switch-slider { background: var(--mrn-admin-muted); border-color: var(--mrn-admin-control-line); }
+body.mrn-themed-content #wpbody-content .acf-switch.-on .acf-switch-slider { background: var(--mrn-admin-on-primary); }
+body.mrn-themed-content #wpbody-content .acf-switch .acf-switch-off { color: var(--mrn-admin-muted); text-shadow: none; }
+body.mrn-themed-content #wpbody-content .acf-field-icon-picker .acf-icon-list .acf-icon-picker-list-icon { color: var(--mrn-admin-ink); }
+body.mrn-themed-content #wpbody-content .acf-field-icon-picker .acf-icon-list .acf-icon-picker-list-icon:is(:hover,:focus-visible,.active) { background: var(--mrn-admin-selected); color: var(--mrn-admin-selected-ink); border-color: var(--mrn-admin-accent); }
+body.mrn-themed-content #wpbody-content .acf-field-icon-picker .acf-icon-list .acf-icon-picker-list-icon:focus-visible { outline: 2px solid var(--mrn-admin-focus); outline-offset: 2px; box-shadow: none; }
+
+/* Native ACF row menus and both existing MRN icon-picker implementations may
+   be attached directly to body. Their application/field behavior stays native. */
+body.mrn-themed-content :is(.acf-fc-popup,.mrn-icon-modal__inner,.mrn-fa-grid) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+body.mrn-themed-content .acf-fc-popup a { color: var(--mrn-admin-ink); }
+body.mrn-themed-content .acf-fc-popup a:not(.disabled):hover { background: var(--mrn-admin-surface-hover); color: var(--mrn-admin-accent); }
+body.mrn-themed-content .acf-fc-popup a.disabled { color: var(--mrn-admin-muted); }
+body.mrn-themed-content .acf-fc-popup.acf-more-layout-actions li a::before { background: currentColor; }
+body.mrn-themed-content :is(.mrn-icon-grid__item,.mrn-fa-grid__item,.mrn-icon-chooser-preview) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-control-line); }
+body.mrn-themed-content :is(.mrn-icon-grid__item,.mrn-fa-grid__item):hover { background: var(--mrn-admin-surface-hover); border-color: var(--mrn-admin-accent); }
+body.mrn-themed-content .mrn-icon-modal__inner :is(input,.button) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-control-line); }
+body.mrn-themed-content .mrn-icon-modal__inner .button:hover { background: var(--mrn-admin-surface-hover); }
+body.mrn-themed-content .mrn-icon-modal__inner :is(.mrn-icon-tab,.mrn-fa-tab).is-active { background: var(--mrn-admin-primary); color: var(--mrn-admin-on-primary); }
+body.mrn-themed-content :is(.mrn-fa-empty,.mrn-acf-layout-picker__empty) { color: var(--mrn-admin-muted); }
+body.mrn-themed-content .mrn-acf-layout-picker__card-preview { background: var(--mrn-admin-surface-subtle); border-color: var(--mrn-admin-line); }
+body.mrn-themed-content .mrn-acf-layout-picker input.mrn-acf-layout-picker__search::placeholder { color: var(--mrn-admin-muted); }
+body.mrn-themed-content :is(.mrn-icon-modal,.acf-fc-popup) :is(button,input,a):focus-visible { outline: 3px solid var(--mrn-admin-focus); outline-offset: 2px; box-shadow: none; }
+/* A white preview backing is intentional for imported icons with fixed fills. */
+body.mrn-themed-content :is(.mrn-icon-grid__item,.mrn-icon-chooser-preview):has(img) { background: var(--mrn-native-surface); }
+
+body.mrn-themed-content :is(.mrn-icon-modal__inner,.acf-fc-popup) :is(h2,h3,label) { color: var(--mrn-admin-ink); }

@@ -222,3 +222,40 @@ geometry and an eight-second fail-open path. Do not manually trigger ACF lifecyc
 actions, hide the whole admin, or add a second initialization system. No-JavaScript
 content remains visible. Render supplemental help with its native description
 before paint whenever a server-side render hook is available.
+
+### Editor surface audit
+
+MRN-owned builder panels and supported ACF input controls use the existing
+`--mrn-admin-surface`, `--mrn-admin-surface-subtle`, `--mrn-admin-ink` and
+`--mrn-admin-muted` tokens as paired backgrounds/foregrounds. The shared shell
+owns the adapters; consumers do not need separate Light/Dark settings. Add new
+controls to this contract and the audit fixture when introducing them.
+
+The repeatable read-only `tests/editor-surfaces.cjs` audit loads the actual
+WordPress, ACF and base-theme styles, scans painted control surfaces for unintended
+near-white backgrounds in Dark/System-Dark, and runs axe A/AA contrast/control
+checks in Light/Dark/System at desktop, tablet and phone widths. It also exercises
+hover/focus, checks appearance changes preserve form data, and proves its bright
+surface detector with an injected regression. It makes no WordPress requests or
+content writes. Images, color swatches and third-party preview documents keep
+their actual pixels; intentional icon-image preview backings are explicit.
+
+Run with QA Engine's installed browser/axe dependencies and a read-only asset
+snapshot from the target site, without copying vendor code into this repository:
+
+```sh
+MRN_QA_ENGINE_ROOT=/path/to/MRN-qa-engine \
+MRN_QA_VENDOR_ROOT=/private/target-assets \
+MRN_QA_CORE_ROOT=/private/core-assets \
+MRN_QA_ARTIFACT_DIR=/private/surface-audit \
+node mu-plugins/mrn-admin-ui-css/tests/editor-surfaces.cjs
+```
+
+Asset roots preserve WordPress-relative paths: the vendor root supplies
+`wp-content/plugins/advanced-custom-fields-pro/assets/` and
+`wp-includes/css/dashicons.min.css` plus its fonts; the core root supplies
+`wp-admin/css/common.min.css`, `forms.min.css` and
+`wp-includes/css/buttons.min.css`. Theme styles are read from the task checkout;
+verify their hashes match the target versions before using this as installed-asset
+evidence. Screenshots and JSON findings go outside source. This fixture covers
+shared control families, not every plugin admin page or a database save workflow.
