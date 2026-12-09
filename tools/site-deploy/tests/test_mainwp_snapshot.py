@@ -24,7 +24,7 @@ namespace MainWP\Dashboard {
 		function get_backup_tasks() { return isset($GLOBALS['state']['task']) ? [(object) $GLOBALS['state']['task']] : []; }
 		function add_backup_task($userid, $name, $schedule, $type, $exclude, $sites, $groups, ...$rest) {
 			$GLOBALS['state']['task'] = compact('userid', 'name', 'schedule', 'type', 'sites', 'groups')
-				+ ['id' => 7, 'last_run' => 0, 'destinations' => null];
+				+ ['id' => 7, 'last_run' => 0, 'destinations' => '', 'delete_cloud_copies' => '1'];
 			return $this->get_backup_task_by_id(7);
 		}
 		function get_backup_task_by_id($id) { return $this->get_backup_tasks()[0] ?? null; }
@@ -48,7 +48,7 @@ namespace MainWP\Dashboard {
 		static function authorize_site($id, $right, $context) { return (object) ['url' => 'https://fixture.example/']; }
 		static function run_task($id, $context) {
 			$task = $GLOBALS['state']['task'];
-			if ($task['destinations'] !== '[]' || $task['authorized_sites'] !== '42') throw new \RuntimeException('unexpected scope');
+			if ($task['destinations'] !== '[]' || $task['authorized_sites'] !== '42' || $task['delete_cloud_copies'] !== 0) throw new \RuntimeException('unexpected scope');
 			$path = MainWP_Backup_Private_Root::site_path(42) . 'deploy.sql.gz';
 			file_put_contents($path, 'local fixture');
 			$GLOBALS['state']['task']['last_run'] = $GLOBALS['state']['task']['completed'] = 100;

@@ -73,17 +73,20 @@ function mrn_deploy_snapshot_operation( array $input, string $directory, string 
 		(int) $task->userid === get_current_user_id() && $task->type === 'db' && $task->schedule === 'manual'
 		&& (string) $task->sites === (string) $site_id && empty( $task->groups ) && empty( $task->template )
 		&& empty( $task->next_run ) && empty( $task->interval_hours ) && empty( $task->time_of_day )
-		&& empty( $task->manual_site_id ) && empty( $task->delete_cloud_copies )
+		&& empty( $task->manual_site_id )
 		&& in_array( $task->destinations, array( null, '', '[]' ), true ),
 		'MainWP task is outside the local database backup scope.'
 	);
 	if ( ! (int) $task->last_run && $input['action'] === 'start' ) {
 		mrn_deploy_snapshot_assert(
 			false !== $task_db->update_backup_task_with_values(
-				$task_id, array( 'authorized_sites' => (string) $site_id, 'destinations' => '[]' )
+				$task_id, array( 'authorized_sites' => (string) $site_id, 'destinations' => '[]', 'delete_cloud_copies' => 0 )
 			),
 			'MainWP could not persist the exact task scope.'
 		);
+		$task = $task_db->get_backup_task_by_id( $task_id );
+		mrn_deploy_snapshot_assert( (bool) $task && $task->destinations === '[]' && empty( $task->delete_cloud_copies )
+			&& (string) $task->authorized_sites === (string) $site_id, 'MainWP did not persist the local-only task settings.' );
 		$result = Backups::run_task( $task_id, 'cli' );
 		mrn_deploy_snapshot_assert( ! is_wp_error( $result ), 'MainWP could not start the database snapshot.' );
 		$task = $task_db->get_backup_task_by_id( $task_id );
@@ -93,6 +96,8 @@ function mrn_deploy_snapshot_operation( array $input, string $directory, string 
 		return array( 'status' => (int) $task->last_run ? 'pending' : 'idle' );
 	}
 
+	mrn_deploy_snapshot_assert( empty( $task->delete_cloud_copies ) && $task->destinations === '[]',
+		'MainWP task no longer has the verified local-only settings.' );
 	$snapshot = $input['snapshot_id'] ? $catalog->get_snapshot_by_id( $input['snapshot_id'] ) : $catalog->get_latest_complete( $site_id, $task_id );
 	if ( ! $snapshot && ! $input['snapshot_id'] ) {
 		return array( 'status' => 'failed' );
