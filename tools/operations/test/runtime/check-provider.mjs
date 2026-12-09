@@ -36,7 +36,7 @@ const lock = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url),
 const transportGit=(...args)=>execFileSync('git',['-C',transportRoot,...args],{encoding:'utf8'}).trim();
 let runtimeTransport=lock.transport;
 if(editorial){
-  const candidate=JSON.parse(readFileSync(new URL('./editorial-sources.json',import.meta.url))).transport;
+  const candidate=JSON.parse(readFileSync(new URL(protectedKey ? './protected-editorial-sources.json' : './editorial-sources.json',import.meta.url))).transport;
   runtimeTransport=editorialTransportRevision(lock.transport,candidate,{commit:transportGit('rev-parse','HEAD'),parent:transportGit('rev-parse','HEAD^'),
     packageLockSha256:createHash('sha256').update(readFileSync(join(transportRoot,'package-lock.json'))).digest('hex'),
     changedFiles:transportGit('diff','--name-only',candidate.baselineCommit,candidate.commit).split('\n')});
