@@ -122,12 +122,10 @@
 ## Deployments
 
 - Before every non-dry-run write to a shared development, staging, or production
-  WordPress runtime, create and verify a database-only remote backup. This
-  includes code-only theme, plugin, and MU-plugin deployments. This applies
-  unconditionally, including development/review environments that otherwise
-  skip the routine daily schedule above — it protects against the write
-  itself, not time-based drift, so it does not depend on the scheduled-backup
-  cadence.
+  WordPress runtime, create and verify a database-only backup. This includes
+  code-only theme, plugin, and MU-plugin deployments and development/review
+  sites that skip the daily schedule. The backup must be remote unless the
+  exact deployment uses the qualified MainWP Dashboard-only path below.
 - Use Git for code rollback; the database backup protects WordPress state,
   configuration, and schema that can still be affected during plugin loading.
 - Deployment helpers must pass `--with-db-backup` for shared development,
@@ -139,14 +137,33 @@
   prerequisites are ready; the deployment job performs and verifies the backup
   immediately before its first remote write.
 - For an enrolled Kinsta environment, the Kinsta Native Provider Exception
-  replaces the database-only Updraft gate in this section. For every other
-  shared development, staging, or production environment, the Updraft gate
-  remains mandatory.
+  replaces the database-only Updraft gate in this section. For other shared development, staging, or production environments, the
+  Updraft gate remains mandatory unless enrolled in the MainWP deployment
+  snapshot path below.
+
+### MainWP deployment snapshots
+
+- A qualified, explicitly enrolled site may use a fresh database-only snapshot
+  stored on the MainWP Dashboard's verified private, encrypted-at-rest storage
+  for a guarded v1 deployment. Bind the exact site, origin, deployment and
+  backup challenge to its snapshot ID. Verify the local archive is readable,
+  intact and restorable before allowing any deployment write.
+- Use a dedicated manual MainWP task with no remote destination for the
+  deployment. Keep the snapshot available across interruptions and failures.
+  Delete only the deployment's own snapshots after verified deployment,
+  verified rollback or an authorized abort before activation. Confirm archive
+  removal and record it in the signed deployment journal. Retry failed cleanup
+  separately from activation and verification.
+- Qualify the full lifecycle on staging before enrollment, including blocking
+  on backup failure and retaining a snapshot during a failed deployment. The
+  standard B2 backup schedules continue independently. Unenrolled workflows
+  keep their current backup gate.
 
 ## Development Workflow
 
-- Routine scheduled, manual, and pre-deploy backups share the time-bucketed
-  retention policy. They must not be exempted from pruning.
+- Routine scheduled and manual backups use the time-bucketed retention policy.
+  Updraft pre-deploy backups also use that policy. MainWP deployment snapshots
+  follow the deployment cleanup rules above.
 - Use **Always Keep** only for a named milestone before risky work.
 - Remove Always Keep protection when that milestone is no longer useful.
 - Never scan a shared bucket root; remotely scanned imports are exempt from

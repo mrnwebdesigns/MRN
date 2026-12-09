@@ -1,0 +1,148 @@
+"""Exercise the Dashboard WP-CLI protocol with isolated catalog and file fixtures."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+HELPER = Path(__file__).resolve().parents[1] / 'release_v1/mainwp_snapshot.php'
+
+BOOTSTRAP = r'''<?php
+namespace MainWP\Dashboard {
+	class MainWP_Backup_Settings {
+		static function is_native_backups_enabled() { return true; }
+	}
+	class MainWP_Backup_Private_Root {
+		static function resolve() { return getenv('FIXTURE_ROOT') . '/'; }
+		static function site_path($id) { return self::resolve() . "sites/$id/"; }
+	}
+	class MainWP_DB_Backup {
+		static function instance() { return new self(); }
+		function get_backup_tasks() { return isset($GLOBALS['state']['task']) ? [(object) $GLOBALS['state']['task']] : []; }
+		function add_backup_task($userid, $name, $schedule, $type, $exclude, $sites, $groups, ...$rest) {
+			$GLOBALS['state']['task'] = compact('userid', 'name', 'schedule', 'type', 'sites', 'groups')
+				+ ['id' => 7, 'last_run' => 0, 'destinations' => null];
+			return $this->get_backup_task_by_id(7);
+		}
+		function get_backup_task_by_id($id) { return $this->get_backup_tasks()[0] ?? null; }
+		function update_backup_task_with_values($id, $values) {
+			$GLOBALS['state']['task'] = $values + $GLOBALS['state']['task'];
+			return 1;
+		}
+	}
+	class MainWP_Backup_Snapshots {
+		static function instance() { return new self(); }
+		function get_snapshot_by_id($id) { return $id === 101 ? (object) $GLOBALS['state']['snapshot'] : null; }
+		function get_latest_complete($site_id, $task_id) { return $this->get_snapshot_by_id(101); }
+	}
+	class MainWP_Backup_Read_Model {
+		static function snapshot_details($id) {
+			return ['snapshot' => ['source' => 'local', 'restorable' => true, 'offsite' => ['state' => 'none']],
+				'uploads' => [], 'chain_ids' => [101]];
+		}
+	}
+	class MainWP_Backup_Operations {
+		static function authorize_site($id, $right, $context) { return (object) ['url' => 'https://fixture.example/']; }
+		static function run_task($id, $context) {
+			$task = $GLOBALS['state']['task'];
+			if ($task['destinations'] !== '[]' || $task['authorized_sites'] !== '42') throw new \RuntimeException('unexpected scope');
+			$path = MainWP_Backup_Private_Root::site_path(42) . 'deploy.sql.gz';
+			file_put_contents($path, 'local fixture');
+			$GLOBALS['state']['task']['last_run'] = $GLOBALS['state']['task']['completed'] = 100;
+			$GLOBALS['state']['snapshot'] = ['id' => 101, 'site_id' => 42, 'task_id' => $id, 'type' => 'db',
+				'created' => 100, 'status' => 'complete', 'archives' => [['path' => $path,
+				'size' => filesize($path), 'sha256' => hash_file('sha256', $path)]]];
+			return ['status' => 'completed'];
+		}
+		static function preview_delete_snapshot($site_id, $id, $cloud, $context) {
+			return ['can_proceed' => $cloud === false, 'would_affect' => ['snapshot_ids' => [101]]];
+		}
+		static function delete_snapshot($site, $id, $expected, $cloud, $context) {
+			if ($site !== 42 || $id !== 101 || $expected !== [101] || $cloud !== false) throw new \RuntimeException('unexpected delete');
+			unlink($GLOBALS['state']['snapshot']['archives'][0]['path']);
+			$GLOBALS['state']['snapshot']['status'] = 'pruned';
+			return ['status' => 'complete', 'cloud_deletes_queued' => []];
+		}
+		static function delete_task($id, $snapshots, $context) {
+			if ($id !== 7 || $snapshots !== false) throw new \RuntimeException('unexpected task delete');
+			unset($GLOBALS['state']['task']);
+			return ['status' => 'complete'];
+		}
+	}
+}
+namespace {
+	class WP_CLI {
+		static function error($message) { fwrite(STDERR, $message . "\n"); exit(1); }
+	}
+	function is_wp_error($value) { return false; }
+	function get_current_user_id() { return 15; }
+	function home_url() { return 'https://wpcontrol.mrndev.io'; }
+	function untrailingslashit($url) { return rtrim($url, '/'); }
+	function wp_json_encode($value) { return json_encode($value); }
+	function get_option($key, $default = false) { return $GLOBALS['state']['options'][$key] ?? $default; }
+	function add_option($key, $value, $deprecated, $autoload) { $GLOBALS['state']['options'][$key] = $value; return true; }
+	define('WP_CLI', true);
+	$wpdb = new class {
+		function prepare($statement, $lock) { return $statement; }
+		function get_var($statement) { return 1; }
+	};
+	$file = getenv('FIXTURE_ROOT') . '/state.json';
+	$GLOBALS['state'] = file_exists($file) ? json_decode(file_get_contents($file), true) : [];
+	register_shutdown_function(static function () use ($file) {
+		file_put_contents($file, json_encode($GLOBALS['state']));
+	});
+	require getenv('FIXTURE_HELPER');
+}
+'''
+
+
+@unittest.skipUnless(shutil.which('php'), 'PHP CLI required')
+class DashboardSnapshots(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.site_path = self.root / 'sites/42'
+        self.site_path.mkdir(parents=True)
+        self.archive = self.site_path / 'deploy.sql.gz'
+        self.bootstrap = self.root / 'bootstrap.php'
+        self.bootstrap.write_text(BOOTSTRAP)
+        self.request = dict(site_id=42, origin='https://fixture.example', deployment_id='run-1',
+                            challenge='a' * 32, purpose='deploy')
+        self.environment = {**os.environ, 'FIXTURE_ROOT': str(self.root), 'FIXTURE_HELPER': str(HELPER),
+                            'MRN_MAINWP_DEPLOY_SITE_ID': '42', 'MRN_MAINWP_DEPLOY_ORIGIN': self.request['origin'],
+                            'MRN_MAINWP_DEPLOY_ENCRYPTED_ROOT': str(self.root) + '/'}
+
+    def call(self, action, snapshot_id=None, *, succeeds=True, **fields):
+        result = subprocess.run(['php', str(self.bootstrap)], capture_output=True, text=True,
+                                input=json.dumps({**self.request, 'action': action, 'snapshot_id': snapshot_id, **fields}),
+                                env=self.environment)
+        if not succeeds:
+            self.assertNotEqual(result.returncode, 0)
+            return result.stderr
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_local_snapshot_cleanup_is_exact_and_idempotent(self):
+        other = self.site_path / 'scheduled.sql.gz'
+        other.write_bytes(b'independent backup')
+        self.assertEqual(self.call('start')['snapshot_id'], 101)
+        self.assertEqual(self.call('start')['snapshot_id'], 101)
+        self.assertEqual(self.call('inspect', 101)['status'], 'complete')
+        self.assertTrue(self.archive.exists())
+        self.assertIn('does not match', self.call('delete', 77, succeeds=False))
+        self.assertTrue(self.archive.exists())
+        self.assertEqual(self.call('delete', 101)['status'], 'deleted')
+        self.assertEqual(self.call('delete', 101)['status'], 'deleted')
+        self.assertFalse(self.archive.exists())
+        self.assertEqual(other.read_bytes(), b'independent backup')
+
+    def test_foreign_target_and_changed_archive_are_refused(self):
+        self.assertIn('restricted', self.call('start', succeeds=False, site_id=41))
+        self.assertFalse(self.archive.exists())
+        self.call('start')
+        self.archive.write_bytes(b'changed')
+        self.assertIn('integrity', self.call('inspect', 101, succeeds=False))

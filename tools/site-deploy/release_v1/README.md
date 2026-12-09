@@ -62,6 +62,49 @@ attachment and migration using trusted native evidence. Keep this mapping in a
 protected signed receipt. A checksum copied only from a public response is not
 provenance and cannot make an unknown or stale representation acceptable.
 
+## MainWP deployment snapshots
+
+Use this path only with an explicitly qualified MainWP enrollment. The
+Dashboard command runs the reviewed
+[mainwp_snapshot.php](mainwp_snapshot.php) below the native MainWP backup
+operations layer via WP-CLI. Install the script outside the web root. A
+Dashboard-side forced command for the exact site supplies
+`MRN_MAINWP_DEPLOY_SITE_ID`, `MRN_MAINWP_DEPLOY_ORIGIN`, and
+`MRN_MAINWP_DEPLOY_ENCRYPTED_ROOT` from protected configuration. Verify that
+the actual private backup root is on encrypted storage before setting the
+last value. Select a WordPress identity with backup permissions for only that
+site. The command accepts one request on stdin and returns one JSON response
+on stdout. The runner gets no general Dashboard shell or WordPress credentials.
+
+Compose the site's already qualified v1 release adapter in protected runner
+configuration. This example uses an installed, exact-target connector with
+strict SSH host-key verification and a Dashboard-side forced command.
+
+```python
+from release_v1.mainwp_backup import MainWPDeploymentBackups
+
+adapter = MainWPDeploymentBackups(
+    qualified_site_adapter, target, mainwp_site_id,
+    ("/path/to/protected/mainwp-deployment-backup-connector",),
+)
+```
+
+The controller binds the snapshot to the deployment challenge, independently
+reads it before writes, and records cleanup in the signed deployment journal.
+A failed or interrupted deploy keeps its snapshot. Successful final
+verification, verified rollback and an explicit pre-activation abort trigger
+local cleanup. A cleanup failure is retried with `mrn-site-release cleanup`
+using the original adapter and request. Activation and verification are not
+repeated by that command. Scheduled tasks and their remote copies are outside
+the cleanup scope.
+
+Qualify on a dedicated staging enrollment. Verify that the provider can
+produce a readable database snapshot with no upload jobs, that a failed
+backup blocks activation, that a failed public proof preserves the archive,
+and that successful final proof or verified rollback removes only the
+deployment snapshots. On a MainWP upgrade, repeat staging qualification
+before adopting its backup internals.
+
 ## Kinsta backup rotation
 
 Protected Kinsta adapters can compose `KinstaBackups` and `KinstaBackupAdapter`

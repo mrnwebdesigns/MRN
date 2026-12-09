@@ -149,7 +149,9 @@ class Controller:
             return 'inspect-target', True
         if state['finished']:
             expected = state['desired'] if self.result(state, 'verify') == 'passed' else state['baseline']
-            return ('preflight', False) if current == expected else ('inspect-target', True)
+            if current != expected:
+                return 'inspect-target', True
+            return ('cleanup' if self.pending_cleanup(state) else 'preflight'), False
         if self.stale(state) or any(self.result(state, phase) in ('running', 'uncertain') for phase in (*PHASES, 'rollback')):
             return 'recover', True
         if self.result(state, 'rollback') == 'reconciled':
@@ -192,6 +194,8 @@ class Controller:
             if not state or state['deployment_id'] != request.deployment_id:
                 if state and self.next_phase(state, current)[0] == 'inspect-target':
                     raise Blocked('Observed active release differs from the completed deployment; reconcile target drift')
+                if state and self.pending_cleanup(state):
+                    raise Blocked('Finish the previous deployment backup cleanup before starting a new run')
                 if phase != 'preflight' or (state and not state['finished']):
                     raise Blocked('Another run owns this target; inspect status and recover it explicitly')
                 state = self.start(request, state, current)
@@ -199,6 +203,9 @@ class Controller:
             if any(state[key] != value for key, value in binding.items()):
                 raise Blocked('Request differs from the run that owns the persisted lock')
             if state['finished']:
+                if phase == 'cleanup' or (self.pending_cleanup(state) and self.result(state, phase) == 'passed'):
+                    self.cleanup_backups(request, state, current, fence)
+                    return self.status()
                 if self.result(state, phase) == 'passed':
                     return self.status()
                 raise Blocked('Deployment is finished; use a new deployment ID')
@@ -209,9 +216,11 @@ class Controller:
             if phase == 'abort' and self.result(state, 'activate') in (None, 'failed', 'reconciled') and not recovery:
                 state.update(finished=True, rollback_state='aborted-before-activation')
                 self.event(state, 'abort', 'passed', observed_release=current)
+                self.cleanup_backups(request, state, current, fence)
                 return self.status()
             if phase == 'rollback' and (not recovery or next_phase == 'rollback'):
                 self.rollback(request, state, current, fence)
+                self.cleanup_backups(request, state, self.observed(), fence)
                 return self.status()
             if recovery:
                 raise Blocked('Target requires recovery; run status for the next action')
@@ -249,7 +258,9 @@ class Controller:
             self.require_backup(request, state['backup'])
         if phase == 'migrate' and state['selected_migrations']:
             state['rollback_state'] = 'content-restore-requires-operator'
-        self.event(state, phase, 'running', observed_release=current)
+        retry = state['phases'].get(phase, {}).get('retry_backup_challenge') if phase == 'backup' else None
+        intent = {'retry_backup_challenge': retry} if retry else {}
+        self.event(state, phase, 'running', observed_release=current, **intent)
         try:
             details = getattr(self, 'do_' + phase)(request, state, current, fence, package)
         except Exception as error:
@@ -259,6 +270,35 @@ class Controller:
             self.event(state, phase, result, diagnostic=self.diagnostic(error), **challenge)
             raise Blocked(f'{phase} did not pass; inspect status') from error
         self.event(state, phase, 'passed', **details)
+        if phase == 'verify':
+            self.cleanup_backups(request, state, self.observed(), fence)
+
+    def pending_cleanup(self, state):
+        return bool(state['finished'] and state.get('deployment_snapshots')
+                    and self.result(state, 'cleanup') != 'passed')
+
+    def cleanup_backups(self, request, state, current, fence):
+        if not self.pending_cleanup(state):
+            return
+        expected = state['desired'] if self.result(state, 'verify') == 'passed' else state['baseline']
+        if current != expected:
+            raise Blocked('The verified terminal release changed before backup cleanup')
+        snapshots = state['deployment_snapshots']
+        deleted = list(state['phases'].get('cleanup', {}).get('deleted', []))
+        self.event(state, 'cleanup', 'running', deleted=deleted.copy())
+        for backup in snapshots:
+            nonce = backup['nonce']
+            if nonce in deleted:
+                continue
+            try:
+                if self.adapter.delete_deployment_backup(request, backup, fence) is not True:
+                    raise Blocked('MainWP did not verify removal of the exact deployment snapshot')
+            except Exception as error:
+                self.event(state, 'cleanup', 'failed', deleted=deleted.copy(), diagnostic=self.diagnostic(error))
+                raise Blocked('Work is closed but deployment backup cleanup is pending; retry cleanup') from error
+            deleted.append(nonce)
+            self.event(state, 'cleanup', 'running', deleted=deleted.copy())
+        self.event(state, 'cleanup', 'passed', deleted=deleted)
 
     @staticmethod
     def diagnostic(error):
@@ -286,20 +326,31 @@ class Controller:
                 'excluded_migrations': [row['id'] for row in manifest['migrations'] if row not in selected]}
 
     def backup_for(self, request, state, phase, purpose, fence):
-        challenge = secrets.token_hex(16)
+        previous = state['phases'].get(phase, {})
+        challenge = previous.get('retry_backup_challenge') or secrets.token_hex(16)
         self.event(state, phase, 'running', backup_challenge=challenge, backup_purpose=purpose)
         after = state['updated_at']
         backup = self.adapter.backup(request, challenge, purpose, fence)
+        dashboard_local = getattr(self.adapter, 'deployment_backup_storage', None) == 'mainwp-dashboard-local'
         if (not isinstance(backup, dict) or backup.get('challenge') != challenge
                 or backup.get('target') != vars(self.target) or backup.get('database_verified') is not True
-                or (self.target.environment != 'local' and backup.get('remote_verified') is not True)
+                or (dashboard_local and (backup.get('dashboard_local_verified') is not True
+                                         or backup.get('remote_verified') is not False))
+                or (not dashboard_local and self.target.environment != 'local' and backup.get('remote_verified') is not True)
                 or type(backup.get('verified_at')) not in (int, float)
                 or not math.isfinite(backup['verified_at']) or not after <= backup['verified_at'] <= self.clock()):
             raise Blocked('A fresh, verified database backup for this target and deployment challenge is required')
         nonce = match(backup.get('nonce'), r'[A-Za-z0-9_.:-]{1,160}', 'provider backup nonce')
-        return {'nonce': nonce, 'challenge': challenge, 'target': vars(self.target), 'database_verified': True,
-                'remote_verified': backup.get('remote_verified') is True, 'purpose': purpose,
-                'verified_at': backup['verified_at']}
+        receipt = {'nonce': nonce, 'challenge': challenge, 'target': vars(self.target), 'database_verified': True,
+                   'remote_verified': backup.get('remote_verified') is True, 'purpose': purpose,
+                   'verified_at': backup['verified_at']}
+        if dashboard_local:
+            receipt['dashboard_local_verified'] = True
+            snapshots = state.setdefault('deployment_snapshots', [])
+            if any(row['nonce'] == nonce for row in snapshots):
+                raise Blocked('MainWP reused a snapshot from a different backup challenge')
+            snapshots.append(receipt)
+        return receipt
 
     def backup_available(self, request, backup, *, fresh=False):
         return (backup is not None and (not fresh or self.fresh(backup))
@@ -436,12 +487,21 @@ class Controller:
                 result = 'passed'
             self.event(state, phase, result, observed_release=current, recovered=True)
         elif phase == 'rollback':
+            retry = self.backup_recovery(request, intents[phase])
             # Selecting the baseline is only one part of rollback. Re-enter
             # rollback for scoped refresh and verification, never advance forward.
-            self.event(state, phase, 'reconciled', observed_release=current, recovered=True)
+            self.event(state, phase, 'reconciled', observed_release=current, recovered=True, **retry)
         elif phase:
-            self.event(state, phase, 'reconciled', observed_release=current, recovered=True)
+            retry = self.backup_recovery(request, intents[phase]) if phase == 'backup' else {}
+            self.event(state, phase, 'reconciled', observed_release=current, recovered=True, **retry)
         self.event(state, 'recover', 'passed', recovered_phase=phase, observed_release=current)
+
+    def backup_recovery(self, request, intent):
+        hook = getattr(self.adapter, 'recover_backup_intent', None)
+        if (hook is not None and 'backup_challenge' in intent and not intent.get('rollback_backup')
+                and hook(request, intent) is True):
+            return {'retry_backup_challenge': intent['backup_challenge']}
+        return {}
 
     def rollback(self, request, state, current, fence):
         if self.result(state, 'activate') != 'passed' or (state['selected_migrations'] and self.result(state, 'migrate') is not None):
@@ -449,7 +509,8 @@ class Controller:
         if current not in (state['desired'], state['baseline']):
             raise Blocked('Rollback compare-and-switch failed: selected release changed')
         state['rollback_state'] = 'in-progress'
-        self.event(state, 'rollback', 'running', observed_release=current)
+        retry = state['phases'].get('rollback', {}).get('retry_backup_challenge')
+        self.event(state, 'rollback', 'running', observed_release=current, retry_backup_challenge=retry)
         try:
             backup = self.backup_for(request, state, 'rollback', 'rollback', fence)
             self.require_backup(request, backup, fresh=True)
