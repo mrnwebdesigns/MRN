@@ -88,12 +88,28 @@ export class ProtectedCodeQa {
   async status(ticket, authorize) {
     const api = await this.github.scoped(this.policy.repository, 'qaRead', authorize);
     const run = await api(`/actions/runs/${ticket.runId}`);
-    requireThat(run.id === ticket.runId && run.run_attempt === 1 && run.repository?.id === this.github.repositories[this.policy.repository]
-      && run.repository?.full_name === this.policy.repository && run.head_repository?.id === run.repository.id
-      && run.event === 'workflow_dispatch' && run.head_branch === 'main' && run.head_sha === ticket.workflowCommit
-      && run.workflow_id === ticket.workflowId && run.path === `.github/workflows/${this.workflowFile()}`
-      && run.display_title === this.runName(ticket.requestId) && run.actor?.login === this.policy.actor && run.triggering_actor?.login === this.policy.actor,
-    'QA_PROVENANCE', 'QA status belongs to another run, actor, workflow or request.');
+    const context = {
+      runId: run?.id === ticket.runId, attempt: run?.run_attempt === 1,
+      repositoryId: run?.repository?.id === this.github.repositories[this.policy.repository],
+      repositoryName: run?.repository?.full_name === this.policy.repository,
+      headRepository: run?.head_repository?.id === run?.repository?.id,
+      event: run?.event === 'workflow_dispatch', branch: run?.head_branch === 'main', commit: run?.head_sha === ticket.workflowCommit,
+      workflowId: run?.workflow_id === ticket.workflowId, workflowPath: run?.path === '.github/workflows/' + this.workflowFile(),
+      actor: run?.actor?.login === this.policy.actor, triggeringActor: run?.triggering_actor?.login === this.policy.actor,
+    };
+    const mismatches = Object.keys(context).filter(name => !context[name]);
+    requireThat(mismatches.length === 0, 'QA_PROVENANCE', 'QA run provenance mismatch: ' + mismatches.join(', ') + '.');
+    if (run.display_title !== this.runName(ticket.requestId)) {
+      // GitHub briefly exposes the workflow name before evaluating run-name.
+      // This exact queued placeholder is pending for at most 30 seconds. No
+      // artifacts, receipt or execution are trusted until the exact name binds.
+      const created = typeof run.created_at === 'string' ? Date.parse(run.created_at) : NaN, at = Date.now();
+      requireThat(this.workflowFile() === 'content-qa.yml' && run.name === 'MRN content qualification'
+        && run.display_title === 'MRN content qualification' && run.status === 'queued' && run.conclusion === null
+        && Number.isFinite(created) && created <= at + 5000 && at - created <= 30000,
+      'QA_PROVENANCE', 'QA run provenance mismatch: display_title.');
+      return { status: 'running', url: ticket.url };
+    }
     if (run.status !== 'completed') return { status: 'running', url: ticket.url };
     requireThat(run.conclusion === 'success', 'QA_FAILED', 'The protected QA workflow did not pass. No live change is permitted.');
     const artifacts = await api(`/actions/runs/${ticket.runId}/artifacts?per_page=100`);

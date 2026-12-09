@@ -244,3 +244,65 @@ test('public workflow validates opaque data locally without revealing rejected v
     assert.equal(result.stderr, 'CONTENT_APPROVAL_BINDING_REJECTED\n'); assert.doesNotMatch(result.stderr, /PRIVATE-CONTENT-SENTINEL/);
   }
 });
+
+
+function queuedContentStatusFixture() {
+  const f = contentQaFixture(), repository = f.policy.repository;
+  const ticket = { runId: 7, requestId: '1'.repeat(32), workflowId: 42,
+    workflowCommit: f.policy.workflowCommit, url: 'https://github.com/example/7' };
+  const run = { id: 7, run_attempt: 1, repository: { id: 99, full_name: repository }, head_repository: { id: 99 },
+    event: 'workflow_dispatch', head_branch: 'main', head_sha: ticket.workflowCommit,
+    workflow_id: 42, path: '.github/workflows/content-qa.yml',
+    display_title: 'MRN content qualification', name: 'MRN content qualification',
+    actor: { login: f.policy.actor }, triggering_actor: { login: f.policy.actor },
+    status: 'queued', conclusion: null, created_at: new Date(Date.now() - 1000).toISOString() };
+  const calls = [];
+  const api = async route => {
+    calls.push(route);
+    if (route === '/actions/runs/7') return structuredClone(run);
+    assert.equal(route, '/actions/runs/7/artifacts?per_page=100');
+    return { total_count: 1, artifacts: [{ id: 8, name: 'receipt-7-1', expired: false, size_in_bytes: 1234,
+      workflow_run: { id: 7, head_sha: ticket.workflowCommit } }] };
+  };
+  const qa = new ProtectedContentQa({ repositories: { [repository]: 99 }, scoped: async () => api }, f.policy);
+  return { qa, ticket, run, calls };
+}
+
+test('queued GitHub content workflow-name placeholder waits without trusting artifacts, then requires the exact request name', async () => {
+  const f = queuedContentStatusFixture();
+  assert.equal((await f.qa.status(f.ticket, async () => {})).status, 'running');
+  assert.deepEqual(f.calls, ['/actions/runs/7']);
+  f.run.display_title = 'MRN Content QA ' + f.ticket.requestId;
+  f.run.name = f.run.display_title; f.run.status = 'in_progress';
+  assert.equal((await f.qa.status(f.ticket, async () => {})).status, 'running');
+  assert.ok(!f.calls.some(x => x.includes('artifacts')));
+  f.run.status = 'completed'; f.run.conclusion = 'success';
+  assert.equal((await f.qa.status(f.ticket, async () => {})).status, 'receipt_available');
+  assert.equal(f.calls.filter(x => x.includes('artifacts')).length, 1);
+});
+
+test('content metadata initialization never tolerates foreign provenance, request substitution or a nonqueued result', async () => {
+  const changes = [
+    { actor: { login: 'other[bot]' } }, { triggering_actor: { login: 'other[bot]' } },
+    { id: 8 }, { run_attempt: 2 }, { repository: { id: 100, full_name: 'other/repository' } },
+    { head_repository: { id: 100 } }, { event: 'push' }, { head_branch: 'other' },
+    { head_sha: '0'.repeat(40) }, { workflow_id: 43 }, { path: '.github/workflows/code-qa.yml' },
+    { display_title: 'MRN Content QA ' + '2'.repeat(32) }, { name: 'Untrusted workflow' },
+    { status: 'in_progress' }, { status: 'completed', conclusion: 'success' }, { conclusion: 'success' },
+    { created_at: 'invalid' }, { created_at: new Date(Date.now() - 31000).toISOString() },
+    { created_at: new Date(Date.now() + 60000).toISOString() },
+  ];
+  for (const change of changes) {
+    const f = queuedContentStatusFixture(); Object.assign(f.run, change);
+    await assert.rejects(() => f.qa.status(f.ticket, async () => {}), { code: 'QA_PROVENANCE' });
+    assert.ok(!f.calls.some(x => x.includes('artifacts')));
+  }
+});
+
+test('content metadata placeholder has a fixed thirty-second boundary', async t => {
+  let now = 1700000000000; t.mock.method(Date, 'now', () => now);
+  const f = queuedContentStatusFixture(); f.run.created_at = new Date(now - 30000).toISOString();
+  assert.equal((await f.qa.status(f.ticket, async () => {})).status, 'running');
+  now++;
+  await assert.rejects(() => f.qa.status(f.ticket, async () => {}), { code: 'QA_PROVENANCE' });
+});
