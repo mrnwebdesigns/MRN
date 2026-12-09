@@ -94,7 +94,8 @@ test('protected runtime enrollment never replaces the accepted keyless source ba
  const original=JSON.parse(readFileSync(new URL('./runtime/editorial-sources.json',import.meta.url)));
  const protectedSource=JSON.parse(readFileSync(new URL('./runtime/protected-editorial-sources.json',import.meta.url)));
  assert.equal(original.runner.commit,'82782c9df6f982af9daadb1248b3a1c6877b71ed');
- assert.equal(protectedSource.runner.commit,'756c4802b76c583a415e615bb2497ea43c88044e');
+ // Reviewed PR 17 head 756c480; merge tree 1a5ed48c39d9cc2078861065d06f4141d34fadd2 is identical.
+ assert.equal(protectedSource.runner.commit,'1d986a3b6948da2e2710b22b76a9644614b6be76');
  assert.deepEqual(protectedSource.provider,original.provider);assert.deepEqual(protectedSource.transport,original.transport);
  const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
  assert.match(source,/protectedQa\|\|protectedKey \? '.\/protected-editorial-sources.json' : '.\/editorial-sources.json'/);
