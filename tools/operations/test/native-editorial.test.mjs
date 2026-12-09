@@ -1,5 +1,7 @@
 // Offline composition boundaries only; this is never native acceptance evidence.
 import test from 'node:test';
+import { generateKeyPair, jwtVerify, SignJWT } from 'jose';
+import { nativeEditorialRequester } from './runtime/native-editorial.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -330,4 +332,42 @@ test('compatible transport pin preserves the frozen baseline and rejects applica
   assert.deepEqual(editorialTransportRevision(original,candidate,observed),candidate);
   for(const mutation of [{commit:'d'.repeat(40)},{parent:'d'.repeat(40)},{packageLockSha256:'d'.repeat(64)},{changedFiles:['package-lock.json','src/index.ts']}])assert.throws(()=>editorialTransportRevision(original,candidate,{...observed,...mutation}));
   for(const mutation of [{repository:'other/transport'},{baselineCommit:'d'.repeat(40)},{extra:true}])assert.throws(()=>editorialTransportRevision(original,{...candidate,...mutation},observed));
+});
+
+
+test('native requests refresh expired fixture sessions without changing identity, consent or token lifetime', async () => {
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  let now = 1700000000; const minted = [];
+  const token = async (subject, overrides) => {
+    minted.push({ subject, overrides });
+    return new SignJWT({ scope: 'mrn:operations', ...overrides }).setProtectedHeader({ alg: 'RS256' })
+      .setIssuer('https://fixture.invalid/').setAudience('https://fixture.invalid/mcp')
+      .setSubject('google-oauth2|' + subject).setIssuedAt(now).setExpirationTime(now + 600).sign(privateKey);
+  };
+  const verify = bearer => jwtVerify(bearer, publicKey, { issuer: 'https://fixture.invalid/',
+    audience: 'https://fixture.invalid/mcp', currentDate: new Date(now * 1000) });
+  const call = async (bearer, method, params) => ({ bearer, method, params, payload: (await verify(bearer)).payload });
+  const alice = nativeEditorialRequester(token, call, '111111'), bob = nativeEditorialRequester(token, call, '222222');
+  const original = await alice('tools/call', { name: 'inspect_content_record' });
+  now += 601;
+  await assert.rejects(verify(original.bearer), error => error.code === 'ERR_JWT_EXPIRED');
+  const fresh = await alice('tools/call', { name: 'get_operation', _meta: { subject: 'google-oauth2|222222' } });
+  assert.ok(fresh.bearer !== original.bearer);
+  assert.equal(fresh.payload.sub, original.payload.sub);
+  assert.equal(fresh.payload.scope, 'mrn:operations mrn:operations:write');
+  assert.equal(fresh.payload.exp - fresh.payload.iat, 600);
+  const other = await bob('tools/call', { name: 'approve_operation' });
+  assert.equal(other.payload.sub, 'google-oauth2|222222');
+  assert.equal(other.payload.scope, 'mrn:operations');
+  assert.equal(other.payload.exp - other.payload.iat, 600);
+  assert.deepEqual(minted.map(x => x.subject), ['111111', '111111', '222222']);
+});
+
+test('native requester preserves an authentication rejection without automatic retry or identity fallback', async () => {
+  let tokens = 0, calls = 0;
+  const request = nativeEditorialRequester(async subject => { tokens++; assert.equal(subject, '111111'); return 'synthetic-token'; },
+    async () => { calls++; return { status: 401 }; }, '111111');
+  assert.deepEqual(await request('tools/list', {}), { status: 401 });
+  assert.equal(tokens, 1); assert.equal(calls, 1);
+  assert.throws(() => nativeEditorialRequester(() => {}, () => {}, '999999'), /NATIVE_EDITORIAL_REQUESTER/);
 });

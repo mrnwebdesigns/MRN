@@ -354,10 +354,18 @@ export function editorialFailure(error, stage) {
     undefinedFunction: /Call to undefined function ([A-Za-z0-9_\\]+)\(/.exec(stderr)?.[1] ?? null };
 }
 
+// Human reviews and real QA can outlast one synthetic access token. Mint a
+// fresh ten-minute fixture token per deliberate request; never extend expiry,
+// retry a rejected request, or grant Bob the owner's write consent.
+export function nativeEditorialRequester(token, call, subject) {
+  assert.ok(['111111', '222222'].includes(subject), 'NATIVE_EDITORIAL_REQUESTER');
+  const overrides = Object.freeze(subject === '111111' ? { scope: 'mrn:operations mrn:operations:write' } : {});
+  return async (method, params) => call(await token(subject, overrides), method, params);
+}
 export async function checkNativeEditorial({ fixture, token, call, toolResult, pass, service, store, report, network }) {
-  const alice = await token('111111', { scope: 'mrn:operations mrn:operations:write' });
-  const bob = await token('222222'); // Approved member, deliberately lacking write scope.
-  const invoke = async (name, args, bearer = alice) => toolResult(await call(bearer, 'tools/call', { name, arguments: args }));
+  const alice = nativeEditorialRequester(token, call, '111111');
+  const bob = nativeEditorialRequester(token, call, '222222');
+  const invoke = async (name, args, requester = alice) => toolResult(await requester('tools/call', { name, arguments: args }));
   const settle = async id => { await service.jobs.get(id); return invoke('get_operation', { operationId: id }); };
   report.runtimeProvider = fixture.runtimeProvider;
   report.runtimeRunner = fixture.runtimeRunner;
@@ -366,7 +374,7 @@ export async function checkNativeEditorial({ fixture, token, call, toolResult, p
   if(fixture.ssh){report.childExecutionTransport='ssh-wp-cli';report.sshPreflight=fixture.sshPreflight;}
   const previewOnly = process.env.MRN_EDITORIAL_PREVIEW_ONLY === '1';
   assert.ok(['0', '1'].includes(process.env.MRN_EDITORIAL_PREVIEW_ONLY ?? '0'));
-  if (fixture.acf) return checkNativeAcfEditorial({ fixture, bob, invoke, call, settle, pass, store, report, network, previewOnly });
+  if (fixture.acf) return checkNativeAcfEditorial({ fixture, bob, invoke, settle, pass, store, report, network, previewOnly });
   for (const p of fixture.profiles) {
     const protectedBefore = fixture.fingerprint();
     const input = { website: origin, environment: 'development', target: p.target };
@@ -374,7 +382,7 @@ export async function checkNativeEditorial({ fixture, token, call, toolResult, p
     const change = p.target.field === 'post_title' ? 'Reviewed native MCP title' : '<p>Reviewed native MCP <strong>body</strong>.</p>';
     const pending = await invoke('prepare_content_edit', { ...input, expectedSnapshotSha256: before.snapshot_sha256, newValue: change, reason: 'Owned disposable MCP editorial acceptance', requestKey: `native-editorial-${p.target.field}` });
     const prepared = await settle(pending.id); assert.equal(prepared.status, 'prepared', JSON.stringify(prepared.error));
-    const denied = await call(bob, 'tools/call', { name: 'approve_operation', arguments: { operationId: prepared.id, planDigest: prepared.planDigest } });
+    const denied = await bob('tools/call', { name: 'approve_operation', arguments: { operationId: prepared.id, planDigest: prepared.planDigest } });
     assert.equal(denied.body.result.isError, true);
     if (previewOnly) {
       assert.deepEqual((await invoke('inspect_content_record', input)).snapshot, before.snapshot);
@@ -424,7 +432,7 @@ export function editorialManagementProfile({ site, capture, providerSource, lock
     adapter: 'content-management-v1', acf_path: path, provider_source: source };
 }
 
-async function checkNativeAcfEditorial({ fixture, bob, invoke, call, settle, pass, store, report, network, previewOnly }) {
+async function checkNativeAcfEditorial({ fixture, bob, invoke, settle, pass, store, report, network, previewOnly }) {
   assert.equal(fixture.profiles.length,1);
   const p=fixture.profiles[0], input={ website:origin, environment:'development', target:p.target };
   const fingerprint=fixture.fingerprint(), before=await invoke('inspect_content_record',input);
@@ -437,7 +445,7 @@ async function checkNativeAcfEditorial({ fixture, bob, invoke, call, settle, pas
   const prepare=await invoke('prepare_content_edit',{ ...input, expectedSnapshotSha256:before.snapshot_sha256,
     acfPatch:{path:p.acf_path,value:'Reviewed native ACF copy é雪'},reason:'Owned licensed Flexible Content text edit',requestKey:'native-editorial-acf-text' });
   const prepared=await settle(prepare.id);assert.equal(prepared.status,'prepared',JSON.stringify(prepared.error));
-  const denied=await call(bob,'tools/call',{name:'approve_operation',arguments:{operationId:prepared.id,planDigest:prepared.planDigest}});
+  const denied=await bob('tools/call',{name:'approve_operation',arguments:{operationId:prepared.id,planDigest:prepared.planDigest}});
   assert.equal(denied.body.result.isError,true);
   if(previewOnly){
     assert.deepEqual((await invoke('inspect_content_record',input)).snapshot,before.snapshot);
