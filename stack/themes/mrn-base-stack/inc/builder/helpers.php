@@ -1548,6 +1548,38 @@ function mrn_base_stack_add_hero_layout_fields_to_layout( array $layout ) {
 }
 
 /**
+ * Offer the Hero's own looks on a cloned Basic hero layout's Display Style.
+ *
+ * A Basic hero row renders through template-parts/builder/hero.php with the 'hero' display contract, but its cloned
+ * layout carries the Content Basic layout's Display Style choices. A look registered for the Hero was then missing
+ * from the editor's choices, so saving the page in the editor reset the hero to Default.
+ *
+ * @param array<string, mixed> $layout Cloned ACF layout definition.
+ * @return array<string, mixed>
+ */
+function mrn_base_stack_use_hero_display_styles_on_layout( array $layout ) {
+	$layout_name = isset( $layout['name'] ) ? sanitize_key( (string) $layout['name'] ) : '';
+	if ( 'basic_block' !== $layout_name || empty( $layout['sub_fields'] ) || ! is_array( $layout['sub_fields'] ) ) {
+		return $layout;
+	}
+
+	$choices = mrn_base_stack_get_builder_layout_display_style_choices( 'hero' );
+	if ( array() === $choices ) {
+		return $layout;
+	}
+
+	foreach ( $layout['sub_fields'] as &$field ) {
+		if ( is_array( $field ) && 'display_style' === ( $field['name'] ?? '' ) && 'select' === ( $field['type'] ?? '' ) ) {
+			$field['choices']       = $choices;
+			$field['default_value'] = mrn_base_stack_normalize_builder_layout_display_style( '', 'hero', '', 'default' );
+		}
+	}
+	unset( $field );
+
+	return $layout;
+}
+
+/**
  * Clone selected top-level Content layouts for Hero field usage.
  *
  * @return array<string, array<string, mixed>>
@@ -1605,6 +1637,7 @@ function mrn_base_stack_get_hero_builder_layouts() {
 		$cloned_layout          = mrn_base_stack_add_hero_heading_fields_to_layout( $cloned_layout );
 		$cloned_layout          = mrn_base_stack_add_hero_sizing_fields_to_layout( $cloned_layout );
 		$cloned_layout          = mrn_base_stack_add_hero_layout_fields_to_layout( $cloned_layout );
+		$cloned_layout          = mrn_base_stack_use_hero_display_styles_on_layout( $cloned_layout );
 		// The Hero renderer supports four links; expose the same editable contract.
 		foreach ( $cloned_layout['sub_fields'] as &$hero_field ) {
 			if ( 'links' === ( $hero_field['name'] ?? '' ) && 'repeater' === ( $hero_field['type'] ?? '' ) ) {
