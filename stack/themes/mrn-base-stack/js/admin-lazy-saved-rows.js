@@ -12,7 +12,7 @@
 	Object.keys( config.rows || {} ).forEach( function( key ) {
 		var deferred = config.rows[ key ];
 		document.querySelectorAll( '.acf-field[data-key="' + key + '"] > .acf-input > .acf-flexible-content > .values > .layout' ).forEach( function( row ) {
-			var match = /^row-(\d+)$/.exec( row.getAttribute( 'data-id' ) || '' );
+			var match = ( row.getAttribute( 'data-id' ) || '' ).match( /^row-(\d+)$/ );
 			if ( ! match || ! deferred[ match[ 1 ] ] ) {
 				return;
 			}

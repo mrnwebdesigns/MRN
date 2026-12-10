@@ -97,9 +97,9 @@ add_action( 'admin_enqueue_scripts', 'mrn_base_stack_enqueue_lazy_saved_rows', 3
  * Reads internal_name, heading or label from the row's own fields, including
  * groups and clones, but not from nested repeater or flexible rows.
  *
- * @param array<string, mixed> $field Direct child field with its value.
+ * @param array<string, mixed>  $field Direct child field with its value.
  * @param array<string, string> $found Titles found so far, by name.
- * @param int                  $depth Recursion depth.
+ * @param int                   $depth Recursion depth.
  * @return void
  */
 function mrn_base_stack_lazy_saved_row_titles( array $field, array &$found, $depth = 0 ) {
@@ -215,11 +215,15 @@ add_action( 'admin_footer', 'mrn_base_stack_lazy_saved_rows_data', 5 );
  */
 function mrn_base_stack_lazy_saved_row_value( $post_id, array $field, $index, array $layout ) {
 	$row = array( 'acf_fc_layout' => $layout['name'] );
+	if ( ! function_exists( 'acf_get_value' ) ) {
+		return $row;
+	}
 	foreach ( (array) ( $layout['sub_fields'] ?? array() ) as $sub_field ) {
-		if ( acf_is_empty( $sub_field['name'] ?? '' ) ) {
+		$sub_name = (string) ( $sub_field['name'] ?? '' );
+		if ( '' === $sub_name ) {
 			continue;
 		}
-		$sub_field['name']        = "{$field['name']}_{$index}_{$sub_field['name']}";
+		$sub_field['name']        = "{$field['name']}_{$index}_{$sub_name}";
 		$row[ $sub_field['key'] ] = acf_get_value( $post_id, $sub_field );
 	}
 	return $row;
@@ -233,6 +237,9 @@ function mrn_base_stack_lazy_saved_row_value( $post_id, array $field, $index, ar
  * @return bool
  */
 function mrn_base_stack_lazy_saved_row_field_on_post( array $field, $post_id ) {
+	if ( ! function_exists( 'acf_get_field_group' ) || ! function_exists( 'acf_get_field_groups' ) ) {
+		return false;
+	}
 	$group = acf_get_field_group( $field['parent'] ?? 0 );
 	if ( ! is_array( $group ) ) {
 		return false;
@@ -259,8 +266,11 @@ function mrn_base_stack_ajax_saved_rows() {
 	if ( ! $post_id || ! wp_verify_nonce( $nonce, 'mrn_base_stack_saved_row_' . $post_id ) || ! current_user_can( 'edit_post', $post_id ) ) {
 		wp_send_json_error( array( 'message' => __( 'You cannot load this section.', 'mrn-base-stack' ) ), 403 );
 	}
-	if ( ! mrn_base_stack_lazy_saved_rows_enabled() || ! function_exists( 'acf_get_field_type' ) || ! function_exists( 'acf_get_metadata_by_field' ) ) {
+	$type = function_exists( 'acf_get_field_type' ) ? acf_get_field_type( 'flexible_content' ) : false;
+	if ( ! mrn_base_stack_lazy_saved_rows_enabled() || ! function_exists( 'acf_get_metadata_by_field' ) || ! function_exists( 'acf_set_form_data' ) || ! function_exists( 'acf_prepare_field' )
+		|| ! is_object( $type ) || ! is_callable( array( $type, 'get_layout' ) ) || ! is_callable( array( $type, 'pre_render_fields' ) ) || ! is_callable( array( $type, 'render_layout' ) ) ) {
 		wp_send_json_error( array( 'message' => __( 'The section editor is unavailable.', 'mrn-base-stack' ) ), 400 );
+		return;
 	}
 	$requested = isset( $_POST['rows'] ) && is_string( $_POST['rows'] ) ? json_decode( wp_unslash( $_POST['rows'] ), true ) : null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Each value is sanitized below.
 	if ( ! is_array( $requested ) || ! $requested || count( $requested ) > 50 ) {
@@ -268,7 +278,6 @@ function mrn_base_stack_ajax_saved_rows() {
 	}
 
 	acf_set_form_data( 'post_id', $post_id );
-	$type   = acf_get_field_type( 'flexible_content' );
 	$fields = array();
 	$rows   = array();
 	foreach ( $requested as $item ) {
@@ -367,7 +376,7 @@ function mrn_base_stack_refill_lazy_saved_rows( $post_id ) {
 	$in_place = ! $preview && is_numeric( $post_id ) && (int) $post_id === $source;
 	$type     = acf_get_field_type( 'flexible_content' );
 
-	foreach ( array_keys( $_POST['acf'] ) as $field_key ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified above.
+	foreach ( array_keys( $_POST['acf'] ) as $field_key ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput -- Nonce verified above; keys are only looked up as ACF field keys.
 		$rows  = $_POST['acf'][ $field_key ]; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput -- Nonce verified above; ACF sanitizes on save.
 		$field = is_string( $field_key ) && is_array( $rows ) ? acf_get_field( $field_key ) : false;
 		if ( ! is_array( $field ) || ! mrn_base_stack_is_lazy_saved_row_field( $field ) ) {
