@@ -187,6 +187,17 @@ function mrn_base_stack_get_header_search_fontawesome_choices() {
 }
 
 /**
+ * Delegate editorial ACF pages when their saves are scoped to that page.
+ *
+ * @return string Capability used for both rendering and editing.
+ */
+function mrn_base_stack_global_content_capability() {
+	return function_exists( 'mrn_editor_map_capabilities' ) && defined( 'ACF_VERSION' ) && version_compare( ACF_VERSION, '6.8.11', '>=' ) && function_exists( 'acf_restrict_save_input' )
+		? 'mrn_edit_global_content'
+		: 'edit_theme_options';
+}
+
+/**
  * Register theme-owned ACF options pages.
  */
 function mrn_base_stack_register_theme_options_pages() {
@@ -211,7 +222,7 @@ function mrn_base_stack_register_theme_options_pages() {
 			'page_title' => __( 'Header Utility Message', 'mrn-base-stack' ),
 			'menu_title' => __( 'Header Utility Message', 'mrn-base-stack' ),
 			'menu_slug'  => 'mrn-header-utility-message',
-			'capability' => 'edit_theme_options',
+			'capability' => mrn_base_stack_global_content_capability(),
 			'redirect'   => false,
 			'position'   => 62,
 			'icon_url'   => 'dashicons-megaphone',
@@ -223,10 +234,22 @@ function mrn_base_stack_register_theme_options_pages() {
 			'page_title' => __( 'Business Information', 'mrn-base-stack' ),
 			'menu_title' => __( 'Business Information', 'mrn-base-stack' ),
 			'menu_slug'  => 'mrn-business-information',
-			'capability' => 'edit_theme_options',
+			'capability' => mrn_base_stack_global_content_capability(),
 			'redirect'   => false,
 			'position'   => 63,
 			'icon_url'   => 'dashicons-building',
+		)
+	);
+
+	acf_add_options_page(
+		array(
+			'page_title' => __( 'Footer Copy', 'mrn-base-stack' ),
+			'menu_title' => __( 'Footer Copy', 'mrn-base-stack' ),
+			'menu_slug'  => 'mrn-footer-copy',
+			'capability' => mrn_base_stack_global_content_capability(),
+			'redirect'   => false,
+			'position'   => 63.5,
+			'icon_url'   => 'dashicons-edit',
 		)
 	);
 }
@@ -895,8 +918,6 @@ function mrn_base_stack_get_theme_header_footer_config_field_groups( $section ) 
 			'text' => array(
 				'label'  => __( 'Footer Text', 'mrn-base-stack' ),
 				'fields' => array(
-					'field_mrn_theme_footer_copyright_text',
-					'field_mrn_theme_footer_legal_text',
 				),
 			),
 		);
@@ -2969,24 +2990,6 @@ function mrn_base_stack_register_theme_options_field_groups() {
 						'default_value' => 0,
 						'ui'            => 1,
 					),
-					array(
-						'key'           => 'field_mrn_theme_footer_copyright_text',
-						'label'         => __( 'Copyright Text', 'mrn-base-stack' ),
-						'name'          => 'footer_copyright_text',
-						'type'          => 'text',
-						'instructions'  => __( 'Optional custom copyright line. Leave blank to use the site name and current year.', 'mrn-base-stack' ),
-						'default_value' => '',
-					),
-					array(
-						'key'           => 'field_mrn_theme_footer_legal_text',
-						'label'         => __( 'Legal Text', 'mrn-base-stack' ),
-						'name'          => 'footer_legal_text',
-						'type'          => 'textarea',
-						'instructions'  => __( 'Optional legal/supporting text below the footer menus.', 'mrn-base-stack' ),
-						'rows'          => 3,
-						'new_lines'     => 'br',
-						'default_value' => '',
-					),
 				)
 			),
 			'location'              => array(
@@ -3004,6 +3007,42 @@ function mrn_base_stack_register_theme_options_field_groups() {
 			'label_placement'       => 'top',
 			'instruction_placement' => 'label',
 			'active'                => true,
+		)
+	);
+
+	acf_add_local_field_group(
+		array(
+			'key'      => 'group_mrn_footer_copy',
+			'title'    => __( 'Footer Copy', 'mrn-base-stack' ),
+			'fields'   => array(
+				array(
+					'key'           => 'field_mrn_theme_footer_copyright_text',
+					'label'         => __( 'Copyright Text', 'mrn-base-stack' ),
+					'name'          => 'footer_copyright_text',
+					'type'          => 'text',
+					'instructions'  => __( 'Optional custom copyright line. Leave blank to use the site name and current year.', 'mrn-base-stack' ),
+					'default_value' => '',
+				),
+				array(
+					'key'           => 'field_mrn_theme_footer_legal_text',
+					'label'         => __( 'Legal Text', 'mrn-base-stack' ),
+					'name'          => 'footer_legal_text',
+					'type'          => 'textarea',
+					'instructions'  => __( 'Optional legal/supporting text below the footer menus.', 'mrn-base-stack' ),
+					'rows'          => 3,
+					'new_lines'     => 'br',
+					'default_value' => '',
+				),
+			),
+			'location' => array(
+				array(
+					array(
+						'param'    => 'options_page',
+						'operator' => '==',
+						'value'    => 'mrn-footer-copy',
+					),
+				),
+			),
 		)
 	);
 

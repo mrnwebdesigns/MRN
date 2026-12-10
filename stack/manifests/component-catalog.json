@@ -208,7 +208,7 @@
       "data": {
         "cron": [],
         "external_services": [],
-        "options": [],
+        "options": ["mrn_editor_roles_version", "mrn_editor_ame_menu_version"],
         "routes": [],
         "tables": []
       },
@@ -235,7 +235,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "1.0.34"
+      "version": "1.0.35"
     },
     {
       "classification": "platform",
@@ -470,7 +470,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "1.0.34"
+      "version": "1.0.35"
     },
     {
       "classification": "platform-loader",
