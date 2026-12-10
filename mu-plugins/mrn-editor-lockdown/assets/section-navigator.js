@@ -212,12 +212,15 @@
 				}
 				var name = label.querySelector( 'label' ), text = ( index + 1 ) + ' · ' + nestedTitle( item, name ? name.textContent.trim() : labels.component );
 				if ( header.textContent !== text ) { header.textContent = text; }
-				function state() { header.setAttribute( 'aria-expanded', String( ! item.classList.contains( '-collapsed' ) ) ); update(); }
+				function state() {
+					var expanded = String( ! item.classList.contains( '-collapsed' ) );
+					if ( header.getAttribute( 'aria-expanded' ) !== expanded ) { header.setAttribute( 'aria-expanded', expanded ); }
+				}
 				if ( ! nestedRows.has( item ) ) {
 					nestedRows.add( item );
 					// Existing subsections start compact once; new rows and editing choices stay open.
 					if ( ! addedNestedRows.has( item ) && ! item.classList.contains( '-collapsed' ) ) { field.collapse( window.jQuery( item ) ); }
-					new MutationObserver( state ).observe( item, { attributes: true, attributeFilter: [ 'class' ] } );
+					new MutationObserver( function() { state(); update(); } ).observe( item, { attributes: true, attributeFilter: [ 'class' ] } );
 				}
 				state();
 			} );
