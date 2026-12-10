@@ -16,10 +16,6 @@ OWNER = "mrnwebdesigns-stack"
 ROOT = Path("/home") / OWNER / "htdocs" / HOST
 COMPONENTS = ("mrn-admin-ui-css", "mrn-editor-lockdown", "mrn-dashboard-support")
 BOOTSTRAP = "mu-plugins/000-mrn-admin-editor-pilot.php"
-THEME_FILES = ("themes/mrn-base-stack/inc/builder/performance.php",
-               "themes/mrn-base-stack/inc/template-functions.php",
-               "themes/mrn-base-stack/functions.php",
-               "themes/mrn-base-stack/style.css")
 PACKAGE = Path(__file__).resolve().parent
 STATE = PACKAGE / "transaction.json"
 
@@ -29,7 +25,7 @@ def digest(path):
 def permitted(name):
     parts = PurePosixPath(name).parts
     return (not name.startswith("/") and ".." not in parts and
-            (name == BOOTSTRAP or name in THEME_FILES or
+            (name == BOOTSTRAP or
              (len(parts) >= 3 and parts[0] == "mu-plugins" and
               parts[1] in COMPONENTS and "tests" not in parts and
               (Path(name).suffix in (".php", ".css", ".js", ".svg", ".png") or

@@ -91,21 +91,6 @@ class TransactionTests(unittest.TestCase):
         D.verify_files(self.manifest, "before")
         self.assertTrue(self.identity()["pilot"])
 
-    def test_theme_version_files_are_restored_with_helpers(self):
-        for name in D.THEME_FILES:
-            previous = self.root / "wp-content" / name
-            previous.parent.mkdir(parents=True, exist_ok=True)
-            previous.write_text("/* reviewed 1.6.21 */")
-            candidate = self.package / "payload" / name
-            candidate.parent.mkdir(parents=True, exist_ok=True)
-            candidate.write_text("/* candidate 1.6.22 */")
-            self.manifest["files"][name] = dict(before=D.digest(previous), after=D.digest(candidate))
-        (self.package / "manifest.json").write_text(json.dumps(self.manifest))
-        self.run_mode("install")
-        D.verify_files(self.manifest, "after")
-        self.run_mode("rollback")
-        D.verify_files(self.manifest, "before")
-
     def test_failed_activation_restores_every_file(self):
         self.patch("identity", lambda: dict(pilot=False))
         with self.assertRaisesRegex(RuntimeError, "did not activate"):

@@ -1,6 +1,25 @@
 # MRN Stack Backup Policy
 
-## Scheduled Backups
+## MainWP Scheduled Backups
+
+- MainWP owns the schedule for enrolled P&P sites. Match each site to the
+  roster by exact URL, require verified SSH access, and exclude Hummingbird
+  and Kinsta from this rollout. Non-P&P sites remain outside this schedule.
+- Run file and database backups in the overnight window. Retain seven daily,
+  four weekly, and twelve monthly recovery points. The monthly task runs on
+  the 14th of each calendar month. Apply retention through MainWP.
+- Send encrypted snapshots to the private Backblaze B2 bucket using the
+  directory layout MainWP generates. Use MainWP to confirm successful delivery
+  and removal of the local archive. Check backup failures before retiring any
+  previous schedule for that site.
+- During cutover, verify B2 delivery and local cleanup for each site. Keep
+  the Updraft backup gate wherever guarded maintenance or deployment still
+  relies on it. Retire the legacy schedule and site-side policy only through
+  an approved per-site rollout that preserves the active backup gates.
+- Historical S3 backups remain available for the approved one-month hold.
+  Decommissioning the legacy schedule does not delete those recovery points.
+
+## Legacy Updraft Scheduled Backups
 
 - This scheduled remote-backup policy applies only to sites marked **Yes** for
   P&P in the MRN Website Information source. MainWP targets must be reconciled
@@ -122,12 +141,10 @@
 ## Deployments
 
 - Before every non-dry-run write to a shared development, staging, or production
-  WordPress runtime, create and verify a database-only remote backup. This
-  includes code-only theme, plugin, and MU-plugin deployments. This applies
-  unconditionally, including development/review environments that otherwise
-  skip the routine daily schedule above — it protects against the write
-  itself, not time-based drift, so it does not depend on the scheduled-backup
-  cadence.
+  WordPress runtime, create and verify a database-only backup. This includes
+  code-only theme, plugin, and MU-plugin deployments and development/review
+  sites that skip the daily schedule. The backup must be remote unless the
+  exact deployment uses the qualified MainWP Dashboard-only path below.
 - Use Git for code rollback; the database backup protects WordPress state,
   configuration, and schema that can still be affected during plugin loading.
 - Deployment helpers must pass `--with-db-backup` for shared development,
@@ -139,14 +156,33 @@
   prerequisites are ready; the deployment job performs and verifies the backup
   immediately before its first remote write.
 - For an enrolled Kinsta environment, the Kinsta Native Provider Exception
-  replaces the database-only Updraft gate in this section. For every other
-  shared development, staging, or production environment, the Updraft gate
-  remains mandatory.
+  replaces the database-only Updraft gate in this section. For other shared development, staging, or production environments, the
+  Updraft gate remains mandatory unless enrolled in the MainWP deployment
+  snapshot path below.
+
+### MainWP deployment snapshots
+
+- A qualified, explicitly enrolled site may use a fresh database-only snapshot
+  stored on the MainWP Dashboard's verified private, encrypted-at-rest storage
+  for a guarded v1 deployment. Bind the exact site, origin, deployment and
+  backup challenge to its snapshot ID. Verify the local archive is readable,
+  intact and restorable before allowing any deployment write.
+- Use a dedicated manual MainWP task with no remote destination for the
+  deployment. Keep the snapshot available across interruptions and failures.
+  Delete only the deployment's own snapshots after verified deployment,
+  verified rollback or an authorized abort before activation. Confirm archive
+  removal and record it in the signed deployment journal. Retry failed cleanup
+  separately from activation and verification.
+- Qualify the full lifecycle on staging before enrollment, including blocking
+  on backup failure and retaining a snapshot during a failed deployment. The
+  standard B2 backup schedules continue independently. Unenrolled workflows
+  keep their current backup gate.
 
 ## Development Workflow
 
-- Routine scheduled, manual, and pre-deploy backups share the time-bucketed
-  retention policy. They must not be exempted from pruning.
+- Routine scheduled and manual backups use the time-bucketed retention policy.
+  Updraft pre-deploy backups also use that policy. MainWP deployment snapshots
+  follow the deployment cleanup rules above.
 - Use **Always Keep** only for a named milestone before risky work.
 - Remove Always Keep protection when that milestone is no longer useful.
 - Never scan a shared bucket root; remotely scanned imports are exempt from

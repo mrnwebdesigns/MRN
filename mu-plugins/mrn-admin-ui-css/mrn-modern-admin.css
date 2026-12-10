@@ -51,7 +51,7 @@ body.mrn-modern-admin { background: var(--mrn-admin-canvas); color: var(--mrn-ad
 .mrn-admin-list .tablenav .actions { padding-right: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
 .mrn-admin-list .tablenav .actions select { float: none; margin: 0; }
 .mrn-admin-list .tablenav-pages { margin-top: 4px; }
-.mrn-admin-list .wp-list-table { border: 1px solid var(--mrn-admin-line); border-collapse: separate; border-spacing: 0; box-shadow: none; }
+.mrn-admin-list .wp-list-table { width: 100%; box-sizing: border-box; border: 1px solid var(--mrn-admin-line); border-collapse: separate; border-spacing: 0; box-shadow: none; }
 .mrn-admin-list .wp-list-table :is(th,td) { padding: 16px 12px; }
 .mrn-admin-list .wp-list-table :is(thead,tfoot) :is(th,td) { background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-muted); }
 .mrn-admin-list .wp-list-table tbody tr:not(.inline-edit-row) { background: var(--mrn-admin-surface); }

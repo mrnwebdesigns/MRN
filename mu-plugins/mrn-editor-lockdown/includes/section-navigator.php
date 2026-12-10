@@ -8,14 +8,14 @@
 defined( 'ABSPATH' ) || exit;
 
 /**
- * One switch disables the pilot on Local Hub and the exact approved review hosts.
+ * One switch disables the pilot on Local Hub and the exact approved pilot hosts.
  *
  * @return bool
  */
 function mrn_editor_experience_enabled() {
 	$host = (string) wp_parse_url( home_url(), PHP_URL_HOST );
 	return defined( 'MRN_EDITOR_EXPERIENCE_ENABLED' ) && true === MRN_EDITOR_EXPERIENCE_ENABLED
-		&& ( str_ends_with( $host, '.localhost' ) || in_array( $host, array( 'admin-editor-pilot.mrndev.io', 'mrnwebdesigns.mrndev.io' ), true ) );
+		&& ( str_ends_with( $host, '.localhost' ) || in_array( $host, array( 'admin-editor-pilot.mrndev.io', 'mrnwebdesigns.mrndev.io', 'mrnwebdesigns.com' ), true ) );
 }
 
 /**

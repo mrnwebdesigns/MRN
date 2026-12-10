@@ -1,8 +1,8 @@
 # Stack Version
 
 ## Candidate Release
-- Stack release: `2026.12.08-fleet-auto-a6d435ff62ed`
-- Release date: `2026-12-08`
+- Stack release: `2026.12.10-fleet-auto-ea4882e4d861`
+- Release date: `2026-12-10`
 - Status: `source snapshot; qualification/publication evidence establishes Fleet readiness; site rollout separate`
 
 ## Included MRN-Owned Components
@@ -16,7 +16,7 @@
 | `mrn-admin-data-post-types-loader` | `0.3.0` |
 | `mrn-admin-ui-css` | `3.2.4` |
 | `mrn-announcements` | `1.8.2` |
-| `mrn-base-stack` | `1.6.21` |
+| `mrn-base-stack` | `1.6.22` |
 | `mrn-base-stack-child` | `1.1.0` |
 | `mrn-comment-management` | `1.3.0` |
 | `mrn-config-helper` | `0.1.75` |

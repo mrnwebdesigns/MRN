@@ -1,4 +1,4 @@
-"""Offline package contract: fresh 1.6.21 base, complete metadata, scoped updates."""
+"""Offline package contract: component-only full installs, scoped updates."""
 import contextlib
 import importlib.util
 import io
@@ -13,7 +13,6 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parents[2]
-BASE = "0ae5fc21b7e063334ed70a7efb5b38f8bd88813f"
 SPEC = importlib.util.spec_from_file_location("deploy", HERE / "deploy.py")
 DEPLOY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(DEPLOY)
@@ -39,13 +38,6 @@ class BuildTests(unittest.TestCase):
             self.entries.append(entry)
             self.put(self.source / entry, b"<?php // candidate")
             self.put(self.before / entry, b"<?php // previous")
-        self.base = {}
-        for name in DEPLOY.THEME_FILES:
-            content = subprocess.check_output(["git", "show", BASE + ":stack/" + name], cwd=SOURCE)
-            self.base[name] = content
-            self.put(self.before / name, content)
-            self.put(self.source / "stack" / name, (SOURCE / "stack" / name).read_bytes())
-
     @staticmethod
     def put(path, content):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -56,8 +48,6 @@ class BuildTests(unittest.TestCase):
             return b""
         if args[1] == "ls-files":
             return "\n".join(p for p in self.entries if p.rsplit("/", 1)[0] in args[2:])
-        if args[1] == "show":
-            return self.base[args[2].split(":stack/", 1)[1]]
         if args[1] == "rev-parse":
             return "a" * 40
         self.fail("Unexpected Git command: " + repr(args))
@@ -70,27 +60,14 @@ class BuildTests(unittest.TestCase):
         import json
         return json.loads((self.output / "manifest.json").read_text())
 
-    def test_full_install_includes_helpers_and_matching_version_files(self):
+    def test_full_install_includes_only_components_and_bootstrap(self):
         manifest = self.run_build()
-        expected = set(self.entries) | set(DEPLOY.THEME_FILES) | {DEPLOY.BOOTSTRAP}
+        expected = set(self.entries) | {DEPLOY.BOOTSTRAP}
         self.assertEqual(set(manifest["files"]), expected)
-        self.assertEqual(manifest["theme_before_version"], "1.6.21")
-        self.assertEqual(manifest["theme_after_version"], "1.6.22")
         for name, record in manifest["files"].items():
             self.assertTrue(DEPLOY.permitted(name))
             self.assertEqual(record["before"], DEPLOY.digest(self.before / name))
             self.assertEqual(record["after"], DEPLOY.digest(self.output / "payload" / name))
-
-    def test_drifted_or_missing_theme_snapshot_fails_before_build(self):
-        file = self.before / DEPLOY.THEME_FILES[0]
-        for content in (b"<?php // drift", None):
-            if content is None:
-                file.unlink()
-            else:
-                file.write_bytes(content)
-            with self.assertRaisesRegex(SystemExit, "fresh reviewed Fleet 1.6.21"):
-                self.run_build()
-            self.assertFalse(self.output.exists())
 
     def test_component_update_excludes_theme_and_opt_in(self):
         manifest = self.run_build("--update-component", DEPLOY.COMPONENTS[0],
