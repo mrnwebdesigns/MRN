@@ -6,7 +6,7 @@
   },
   "runner": {
     "repository": "mrnwebdesigns/mrn-code-qa-runner",
-    "commit": "5711900fa3a7ec5d82beb6a270e2381f614199f4"
+    "commit": "3ee6b5148daada091f465ad6d03c12baf72b9e5d"
   },
   "transport": {
     "repository": "mrnwebdesigns/mainwp-mcp",

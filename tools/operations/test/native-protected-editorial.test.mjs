@@ -99,7 +99,7 @@ test('protected runtime enrollment never replaces the accepted keyless source ba
  assert.equal(original.runner.commit,'82782c9df6f982af9daadb1248b3a1c6877b71ed');
  // Independently reviewed PR 20 head 5805d5f; merged tree 208f63c is identical.
  // Earlier core acceptance retains its immutable 1d986a3 source receipt.
- assert.equal(protectedSource.runner.commit,'5711900fa3a7ec5d82beb6a270e2381f614199f4');
+ assert.equal(protectedSource.runner.commit,'3ee6b5148daada091f465ad6d03c12baf72b9e5d');
  assert.deepEqual(protectedSource.provider,original.provider);
  assert.equal(original.transport.commit,'6c6248615453d72b9de97221c3778df58dda9ad8');
  assert.equal(original.transport.packageLockSha256,'733a59c763cc9f87c05f354d3e89db9be5d0cbacb760ec1131a70fdf6e63b99a');
