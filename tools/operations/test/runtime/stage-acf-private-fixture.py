@@ -39,6 +39,18 @@ def need(condition):
         raise ValueError('Private ACF custody or integrity refused')
 
 
+def repository_for(env):
+    mode = env.get('MRN_DISPOSABLE_PROTECTED_QA', '0')
+    need(mode in ('0', '1'))
+    need(not any(env.get(key) for key in ('MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY',
+                                        'MRN_CONTENT_QA_ED25519_PRIVATE_KEY', 'MRN_CODE_QA_ED25519_PRIVATE_KEY')))
+    if mode == '1':
+        need(env.get('GITHUB_RUN_ATTEMPT') == '1' and env.get('MRN_EDITORIAL_PREVIEW_ONLY') == '0')
+        need(env.get('MRN_DISPOSABLE_CONTENT_SSH', '0') == '0')
+        return 'mrnwebdesigns/mrn-code-qa-runner', 1416143362
+    return REPOSITORY, None
+
+
 def validate(path):
     mark('archive-custody')
     info = path.lstat()
@@ -75,6 +87,7 @@ def main():
     need(os.environ.get('MRN_DISPOSABLE_EDITORIAL_ACF') == '1' and os.environ.get('GH_TOKEN'))
     asset = os.environ.get('MRN_ACF_PRO_ASSET_ID', '')
     need(re.fullmatch(r'[1-9][0-9]{0,19}', asset))
+    repository, repository_id = repository_for(os.environ)
     mark('runtime-root')
     root = Path(os.environ['RUNNER_TEMP'])
     need(root.is_dir() and not root.is_symlink())
@@ -82,11 +95,12 @@ def main():
     def api(path):
         return json.loads(subprocess.check_output(['gh', 'api', path], env=env, stderr=subprocess.PIPE, timeout=60))
     mark('repository-metadata')
-    repo = api('repos/' + REPOSITORY)
+    repo = api('repos/' + repository)
     mark('repository-private')
-    need(repo['private'] is True and repo['full_name'] == REPOSITORY)
+    need(repo['private'] is True and repo['full_name'] == repository)
+    need(repository_id is None or repo['id'] == repository_id)
     mark('asset-metadata')
-    metadata = api('repos/' + REPOSITORY + '/releases/assets/' + asset)
+    metadata = api('repos/' + repository + '/releases/assets/' + asset)
     mark('asset-identity')
     need(metadata['id'] == int(asset) and metadata['size'] == SIZE and metadata['state'] == 'uploaded')
     mark('private-directory')
@@ -101,7 +115,7 @@ def main():
         resource.setrlimit(resource.RLIMIT_FSIZE, (16 * 1048576, 16 * 1048576))
     with destination.open('xb') as stream:
         mark('asset-download')
-        subprocess.run(['gh', 'api', 'repos/' + REPOSITORY + '/releases/assets/' + asset, '-H', 'Accept: application/octet-stream'],
+        subprocess.run(['gh', 'api', 'repos/' + repository + '/releases/assets/' + asset, '-H', 'Accept: application/octet-stream'],
                        env=env, stdout=stream, stderr=subprocess.PIPE, check=True, timeout=120, preexec_fn=bounded)
     validate(destination)
     mark('output')

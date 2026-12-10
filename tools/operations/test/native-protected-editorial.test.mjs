@@ -81,11 +81,13 @@ test('protected App custody fails closed and removes key material before any chi
  assert.throws(()=>takeNativeProtectedCredential(env),/KEY_MISMATCH/);
  assert.equal(Object.hasOwn(env,'MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY'),false);
 });
-test('hosted protected mode is explicit, independently gated and cannot use the SSH/ACF fixture path',()=>{
+test('hosted protected mode is explicit, independently gated and cannot use the SSH fixture path',()=>{
  const workflow=readFileSync(new URL('../../../.github/workflows/operations-ci.yml',import.meta.url),'utf8');
  assert.match(workflow,/editorial_protected_qa:/);
  assert.match(workflow,/EDITORIAL_PROTECTED_QA.*true/);
- assert.match(workflow,/EDITORIAL_ACF.*false.*EDITORIAL_SSH.*false/);
+ assert.match(workflow,/EDITORIAL_EXECUTE.*true.*EDITORIAL_SSH.*false/);
+ assert.match(workflow,/MRN_DISPOSABLE_PROTECTED_QA:.*inputs.editorial_protected_qa/);
+ assert.match(workflow,/native-acf-child\.json/);
  assert.match(workflow,/pinNativeRuntime/);
  const source=readFileSync(new URL('./runtime/check-provider.mjs',import.meta.url),'utf8');
  assert.ok(source.indexOf('takeNativeProtectedCredential(process.env)')<source.indexOf('await nativeEditorialFixture'));

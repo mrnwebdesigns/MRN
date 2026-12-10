@@ -862,6 +862,9 @@ jobs:
           GH_TOKEN: ${{ steps.source-token.outputs.token }}
           GH_DEBUG: ''
           MRN_DISPOSABLE_EDITORIAL_ACF: '1'
+          MRN_DISPOSABLE_PROTECTED_QA: ${{ inputs.editorial_protected_qa && '1' || '0' }}
+          MRN_EDITORIAL_PREVIEW_ONLY: ${{ inputs.editorial_execute && '0' || '1' }}
+          MRN_DISPOSABLE_CONTENT_SSH: ${{ inputs.editorial_ssh && '1' || '0' }}
           MRN_ACF_PRO_ASSET_ID: ${{ inputs.acf_pro_asset_id }}
         run: python3 tools/operations/test/runtime/stage-acf-private-fixture.py
       - name: Exercise MCP previews or independently approved disposable edits
@@ -878,7 +881,7 @@ jobs:
           [[ "$EDITORIAL_EXECUTE" == true || "$EDITORIAL_EXECUTE" == false ]]
           [[ "$EDITORIAL_PROTECTED_QA" == true || "$EDITORIAL_PROTECTED_QA" == false ]]
           if [[ "$EDITORIAL_PROTECTED_QA" == true ]]; then
-            [[ "$EDITORIAL_EXECUTE" == true && "$EDITORIAL_ACF" == false && "$EDITORIAL_SSH" == false ]]
+            [[ "$EDITORIAL_EXECUTE" == true && "$EDITORIAL_SSH" == false ]]
             [[ -n "$MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY" ]]
             export MRN_DISPOSABLE_PROTECTED_QA=1
           else
@@ -932,10 +935,16 @@ jobs:
         if: always()
         run: |
           python3 - <<'PY_CLEAN'
-          import hashlib, pathlib
+          import hashlib, pathlib, os
           root = pathlib.Path('.runtime/runner/profiles')
           for p in root.glob('native-editorial-*.json'):
               assert p.is_file() and not p.is_symlink() and p.stat().st_nlink == 1
+              p.unlink()
+          p = root / 'native-acf-child.json'
+          if p.exists():
+              info = p.lstat()
+              assert p.is_file() and not p.is_symlink() and info.st_nlink == 1
+              assert info.st_uid == os.getuid() and (info.st_mode & 0o777) == 0o600
               p.unlink()
           PY_CLEAN
       - name: Remove this job's private licensed archive

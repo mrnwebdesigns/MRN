@@ -53,6 +53,17 @@ class Delivery(unittest.TestCase):
                     delivery.main()
                 gh.assert_not_called()
 
+    def test_protected_delivery_is_fixed_to_reviewed_private_runner_without_expanding_legacy_delivery(self):
+        self.assertEqual(delivery.repository_for({}), ('mrnwebdesigns/mrn-mainwp-operations-api', None))
+        env = dict(MRN_DISPOSABLE_PROTECTED_QA='1', GITHUB_RUN_ATTEMPT='1', MRN_EDITORIAL_PREVIEW_ONLY='0')
+        self.assertEqual(delivery.repository_for(env), ('mrnwebdesigns/mrn-code-qa-runner', 1416143362))
+        for patch_env in (dict(MRN_DISPOSABLE_PROTECTED_QA='true'), dict(GITHUB_RUN_ATTEMPT='2'),
+                          dict(MRN_EDITORIAL_PREVIEW_ONLY='1'), dict(MRN_DISPOSABLE_CONTENT_SSH='1'),
+                          dict(MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY='synthetic'),
+                          dict(MRN_CONTENT_QA_ED25519_PRIVATE_KEY='synthetic'), dict(MRN_CODE_QA_ED25519_PRIVATE_KEY='synthetic')):
+            with self.subTest(patch=list(patch_env)):
+                with self.assertRaises(ValueError): delivery.repository_for(dict(env, **patch_env))
+
     def test_fixed_content_integrity_permissions_links_and_version_remain_mandatory(self):
         def archive(version):
             result = io.BytesIO()
