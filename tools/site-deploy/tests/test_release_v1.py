@@ -248,6 +248,102 @@ class Phases(Project):
         for phase in ('preflight', 'backup', 'activate'):
             self.assertEqual(self.run_phase(phase)['phases'][phase]['result'], 'passed')
 
+    def use_dashboard_backup(self):
+        from release_v1.mainwp_backup import MainWPDeploymentBackups
+        self.snapshots = {}
+        self.delete_failure = False
+        self.fail_start_after_creation = False
+        self.backup_failure = False
+        self.controller.adapter = MainWPDeploymentBackups(
+            self.adapter, self.target, 42, ['/protected/mainwp-site-42'], clock=lambda: self.now,
+        )
+        self.gateway = patch('release_v1.mainwp_backup.subprocess.run', side_effect=self.dashboard_command)
+        self.gateway.start()
+        self.addCleanup(self.gateway.stop)
+
+    def dashboard_command(self, command, *, input, **kwargs):
+        self.assertEqual(command, ('/protected/mainwp-site-42',))
+        data = json.loads(input)
+        self.assertEqual((data['site_id'], data['origin'], data['deployment_id']), (42, self.target.origin, 'run-1'))
+        key = data['challenge']
+        self.adapter.calls.append('mainwp:' + data['action'])
+        status = 'missing'
+        row = self.snapshots.get(key)
+        if data['action'] == 'start':
+            self.assertIsNone(data['snapshot_id'])
+            if self.backup_failure:
+                return subprocess.CompletedProcess(command, 1, '', 'private diagnostic')
+            if row is None:
+                row = {'snapshot_id': len(self.snapshots) + 1, 'status': 'complete'}
+                self.snapshots[key] = row
+            if self.fail_start_after_creation:
+                self.fail_start_after_creation = False
+                raise subprocess.TimeoutExpired(command, 30)
+        if data['action'] == 'delete':
+            self.assertEqual(data['snapshot_id'], row['snapshot_id'])
+            if self.delete_failure:
+                return subprocess.CompletedProcess(command, 1, '', 'private diagnostic')
+            row['status'] = 'deleted'
+        return subprocess.CompletedProcess(command, 0, json.dumps({**data, 'status': status, **(row or {})}), '')
+
+    def test_dashboard_backup_fails_closed_before_writes(self):
+        self.use_dashboard_backup()
+        self.backup_failure = True
+        self.run_phase('preflight')
+        with self.assertRaisesRegex(Blocked, 'backup did not pass'):
+            self.run_phase('backup')
+        self.assertNotIn('activate', self.adapter.calls)
+
+    def test_dashboard_keeps_backup_on_failed_proof_and_cleans_exact_snapshot_after_acceptance(self):
+        self.use_dashboard_backup()
+        self.activate()
+        self.adapter.fail_proof = [Blocked('Wrong stylesheet')]
+        with self.assertRaisesRegex(Blocked, 'retry only proof'):
+            self.run_phase('proof')
+        self.assertEqual([row['status'] for row in self.snapshots.values()], ['complete'])
+        for phase in ('proof', 'migrate', 'refresh', 'verify'):
+            result = self.run_phase(phase)
+        self.assertEqual([row['status'] for row in self.snapshots.values()], ['deleted'])
+        self.assertEqual(result['phases']['cleanup']['deleted'], ['1'])
+        self.run_phase('cleanup')
+        self.assertEqual(self.adapter.calls.count('mainwp:delete'), 1)
+
+    def test_dashboard_cleanup_retry_does_not_repeat_verification_or_write(self):
+        self.use_dashboard_backup()
+        self.activate()
+        for phase in ('proof', 'migrate', 'refresh'):
+            self.run_phase(phase)
+        self.delete_failure = True
+        with self.assertRaisesRegex(Blocked, 'cleanup is pending'):
+            self.run_phase('verify')
+        self.assertEqual(self.controller.status()['next'], 'cleanup')
+        self.assertEqual([row['status'] for row in self.snapshots.values()], ['complete'])
+        self.delete_failure = False
+        self.assertEqual(self.run_phase('cleanup')['phases']['cleanup']['deleted'], ['1'])
+        self.assertEqual(self.adapter.calls.count('verify'), 1)
+        self.assertEqual(self.adapter.calls.count('activate'), 1)
+
+    def test_dashboard_interrupted_start_reuses_exact_challenge(self):
+        self.use_dashboard_backup()
+        self.fail_start_after_creation = True
+        self.run_phase('preflight')
+        with self.assertRaisesRegex(Blocked, 'backup did not pass'):
+            self.run_phase('backup')
+        self.assertEqual([row['status'] for row in self.snapshots.values()], ['complete'])
+        self.run_phase('recover', confirmed=self.target.origin)
+        self.assertEqual(self.run_phase('backup')['backup']['nonce'], '1')
+        self.assertEqual(len(self.snapshots), 1)
+
+    def test_dashboard_verified_rollback_cleans_original_and_rollback_snapshots(self):
+        self.use_dashboard_backup()
+        self.activate()
+        self.adapter.fail_proof = [Blocked('Wrong stylesheet')]
+        with self.assertRaises(Blocked):
+            self.run_phase('proof')
+        result = self.run_phase('rollback', confirmed=self.target.origin)
+        self.assertEqual(result['current_release'], BASELINE)
+        self.assertEqual(result['phases']['cleanup']['deleted'], ['1', '2'])
+
     def test_one_command_deploy_resumes_only_remaining_phases_and_completed_replay_writes_nothing(self):
         from release_v1.cli import deploy_remaining
         self.adapter.fail_proof = [Blocked('Wrong stylesheet')]
@@ -522,6 +618,7 @@ class Phases(Project):
         from release_v1.cli import configuration
         public = self.root / 'public-adapter'
         public.mkdir(mode=0o755)
+        public.chmod(0o755)
         script = public / 'adapter.py'
         script.write_text('raise RuntimeError("must never execute")')
         with self.assertRaisesRegex(Blocked, 'owner-only'):
@@ -537,6 +634,7 @@ def configure():
     target = Target(**{vars(self.target)!r})
     return dict(target=target, journal={str(self.journal.root)!r}, adapter=Adapter(target, lambda: 0))
 """)
+        script.chmod(0o600)
         before = sorted(os.listdir(self.journal.root))
         result = subprocess.check_output([sys.executable, str(TOOLS / 'mrn-site-release'), 'status', '--adapter', str(script)],
                                          env={**os.environ, 'MRN_RELEASE_RECEIPT_KEY': (b'a' * 32).hex()}, text=True)

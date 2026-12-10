@@ -95,7 +95,7 @@ def main(argv=None):
     add_package_args(inspect_parser)
     inspect_parser.add_argument('--archive', required=True)
     inspect_parser.add_argument('--sha256', required=True)
-    for phase in ('status', 'deploy', *PHASES, 'recover', 'rollback', 'abort'):
+    for phase in ('status', 'deploy', *PHASES, 'recover', 'rollback', 'abort', 'cleanup'):
         command = commands.add_parser(phase)
         command.add_argument('--adapter', required=True)
         if phase != 'status':

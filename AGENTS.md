@@ -125,7 +125,7 @@ MRN Updraft backup policy:
 - Use **Always Keep** only for an explicitly named milestone before risky work, and remove that protection when the milestone is no longer useful.
 - Never scan a shared S3 bucket root. Updraft treats backups discovered by remote scan as imported and exempts them from automatic retention.
 - Never delete shared-root remote objects until ownership is proven. When correcting a legacy shared prefix, first isolate the site, then clear only stale local history or delete individually verified site-owned objects.
-- Before any non-dry-run write to a shared development/review, staging, or production WordPress runtime, the deployment workflow must create and verify a labeled, database-only Updraft backup sent to the configured remote destination. Local Hub runtime writes are exempt. A Git push or QA pass does not satisfy this gate by itself.
+- Before any non-dry-run write to a shared development/review, staging, or production WordPress runtime, the deployment workflow must create and verify a labeled database-only backup through its qualified provider under the canonical backup policy. Use the MainWP Dashboard-only snapshot and cleanup path only for an explicitly enrolled v1 deployment. Local Hub runtime writes are exempt. A Git push or QA pass does not satisfy this gate by itself.
 - QA remains read-only: it verifies backup-policy/deploy readiness and reports blockers. The deployment helper or deployment job performs the required backup immediately before the write.
 - If a push triggers automatic deployment, verify that the deployment job contains the backup-and-verification gate before allowing the push/deploy workflow to proceed.
 
