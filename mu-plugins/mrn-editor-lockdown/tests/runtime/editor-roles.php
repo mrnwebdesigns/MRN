@@ -19,7 +19,7 @@ $assert = static function ( $expected, $actual, $message ) {
 
 $users    = array();
 $previous = get_current_user_id();
-$token    = wp_generate_password( 12, false, false );
+$token    = bin2hex( random_bytes( 8 ) );
 $create   = static function ( $role ) use ( &$users, $token ) {
 	$id = wp_insert_user(
 		array(
@@ -65,6 +65,12 @@ try {
 		}
 	}
 	wp_set_current_user( $editor );
+	foreach ( array( 'mrn-business-information', 'mrn-header-utility-message', 'mrn-footer-copy', 'mrn-404-page' ) as $slug ) {
+		$page = acf_get_options_page( $slug );
+		$assert( 'mrn_edit_global_content', $page['capability'] ?? '', "ACF page uses the content capability: {$slug}" );
+	}
+	$settings_page = acf_get_options_page( 'mrn-theme-header-footer' );
+	$assert( 'edit_theme_options', $settings_page['capability'] ?? '', 'Layout options retain theme-admin authorization' );
 	$assert( false, current_user_can( 'create_users' ), 'Editor cannot create accounts' );
 	$assert( true, current_user_can( 'edit_user', $editor ), 'Editor retains profile access' );
 	$assert( false, current_user_can( 'edit_user', $subscriber ), 'Editor cannot edit another user' );
@@ -95,14 +101,14 @@ try {
 		array(
 			'username' => "roles-qa-{$token}-invited",
 			'email'    => "roles-qa-{$token}@example.test",
-			'password' => wp_generate_password(),
+			'password' => wp_generate_password( 32, false ) . 'Aa!42',
 			'roles'    => array( 'editor' ),
 		)
 	);
 	if ( isset( $created->get_data()['id'] ) ) {
 		$users[] = (int) $created->get_data()['id'];
 	}
-	$assert( 201, $created->get_status(), 'REST allows creating a regular Editor' );
+	$assert( 201, $created->get_status(), 'REST allows creating a regular Editor. Error code: ' . ( $created->get_data()['code'] ?? 'none' ) );
 
 	$editor_user = get_userdata( $editor );
 	$editor_user->add_cap( 'manage_options' );

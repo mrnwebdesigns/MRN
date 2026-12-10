@@ -192,7 +192,7 @@ function mrn_base_stack_get_header_search_fontawesome_choices() {
  * @return string Capability used for both rendering and editing.
  */
 function mrn_base_stack_global_content_capability() {
-	return function_exists( 'mrn_editor_map_capabilities' ) && defined( 'ACF_VERSION' ) && version_compare( ACF_VERSION, '6.8.11', '>=' ) && function_exists( 'acf_restrict_save_input' )
+	return function_exists( 'mrn_editor_map_capabilities' ) && defined( 'ACF_VERSION' ) && version_compare( ACF_VERSION, '6.8.7', '>=' )
 		? 'mrn_edit_global_content'
 		: 'edit_theme_options';
 }

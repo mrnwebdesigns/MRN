@@ -23,7 +23,7 @@ unchanged optional-asset loading path.
 
 - **Editor** (`editor`) can publish and maintain ordinary Stack content
   and media. The parent theme delegates Business Information, Header Utility
-  Message, Footer Copy and 404 content with ACF PRO 6.8.11 or newer. Theme
+  Message, Footer Copy and 404 content with ACF PRO 6.8.7 or newer. Theme
   layout, plugin configuration, unfiltered HTML and destructive content actions
   require administrator access.
 - **Editor-Advanced** (`mrn_editor_advanced`) adds delegated user management
