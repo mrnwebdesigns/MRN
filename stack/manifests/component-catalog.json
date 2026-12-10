@@ -208,7 +208,10 @@
       "data": {
         "cron": [],
         "external_services": [],
-        "options": ["mrn_editor_roles_version", "mrn_editor_ame_menu_version"],
+        "options": [
+          "mrn_editor_roles_version",
+          "mrn_editor_ame_menu_version"
+        ],
         "routes": [],
         "tables": []
       },
