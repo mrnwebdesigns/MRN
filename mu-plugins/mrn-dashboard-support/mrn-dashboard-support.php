@@ -13,7 +13,7 @@
 defined( 'ABSPATH' ) || exit;
 
 if ( ! defined( 'MRN_DASHBOARD_SUPPORT_VERSION' ) ) {
-	define( 'MRN_DASHBOARD_SUPPORT_VERSION', '1.3.0' );
+	define( 'MRN_DASHBOARD_SUPPORT_VERSION', '1.3.3' );
 }
 
 /**
