@@ -2,10 +2,16 @@
 /**
  * Plugin Name: MRN Admin UI CSS
  * Description: Unified admin UI CSS loader for wp-admin.
- * Version: 3.2.4
+ * Version: 3.3.13
  */
 
 defined('ABSPATH') || exit;
+
+require_once __DIR__ . '/modern-admin.php';
+require_once __DIR__ . '/appearance.php';
+require_once __DIR__ . '/editor-appearance.php';
+require_once __DIR__ . '/page-header.php';
+require_once __DIR__ . '/login.php';
 
 if (!function_exists('mrn_admin_ui_contract_version')) {
   /**
@@ -63,6 +69,45 @@ add_action('admin_enqueue_scripts', function ($hook) {
 
   if (!defined('WPMU_PLUGIN_DIR')) {
     return;
+  }
+
+  // The bounded Local Hub editor pilot has its own scoped presentation. Keep
+  // global clipping, tab offsets and promotional suppression out of its form.
+  if (function_exists('mrn_editor_experience_screen') && mrn_editor_experience_screen()) {
+    $pilot_file = __DIR__ . '/mrn-editor-workspace.css';
+    wp_enqueue_style('mrn-admin-tokens', content_url('mu-plugins/mrn-admin-ui-css/mrn-admin-tokens.css'), array('common'), (string) filemtime(__DIR__ . '/mrn-admin-tokens.css'));
+    wp_enqueue_style('mrn-editor-workspace', content_url('mu-plugins/mrn-admin-ui-css/mrn-editor-workspace.css'), array('mrn-admin-tokens'), (string) filemtime($pilot_file));
+    return;
+  }
+
+  $modern_scope = mrn_admin_ui_modern_screen();
+  $screen = get_current_screen();
+  // Core resolves/persists the requested Media mode before admin_enqueue_scripts.
+  // Reuse that preference so Grid and Add Media load no row-action assets.
+  $media_actions = mrn_admin_appearance_enabled() && $screen && 'upload' === $screen->id && 'upload' === $screen->base
+    && 'list' === get_user_option('media_library_mode');
+  if ($modern_scope || $media_actions) {
+    wp_enqueue_style('mrn-admin-tokens', content_url('mu-plugins/mrn-admin-ui-css/mrn-admin-tokens.css'), array('common'), (string) filemtime(__DIR__ . '/mrn-admin-tokens.css'));
+    if ($modern_scope) {
+      wp_enqueue_style('mrn-modern-admin', content_url('mu-plugins/mrn-admin-ui-css/mrn-modern-admin.css'), array('mrn-admin-tokens'), (string) filemtime(__DIR__ . '/mrn-modern-admin.css'));
+    }
+    // Native menus and these settings forms contain no row-action tables. Unknown MRN
+    // screens retain the shared enhancer; taxonomy/native lists still receive it.
+    $page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+    $form_only = in_array($modern_scope, array('menus', 'wpforms-entries'), true) || ('settings' === $modern_scope && ($screen->id === 'options-general' || in_array($page, array('mrn-business-information', 'mrn-theme-header-footer', 'mrn-header-utility-message', 'mrn-config-helper'), true)));
+    if ('dashboard' !== $modern_scope && !$form_only) {
+      wp_enqueue_style('mrn-row-actions', content_url('mu-plugins/mrn-admin-ui-css/row-actions.css'), array('mrn-admin-tokens'), (string) filemtime(__DIR__ . '/row-actions.css'));
+    }
+    if (!$form_only && 'dashboard' !== $modern_scope) {
+      wp_enqueue_script('mrn-modern-admin', content_url('mu-plugins/mrn-admin-ui-css/modern-admin.js'), array(), (string) filemtime(__DIR__ . '/modern-admin.js'), true);
+      wp_localize_script('mrn-modern-admin', 'mrnModernAdminLabels', array(
+        'selection' => __('%d selected · Choose a bulk action, then Apply.', 'mrn-admin-ui-css'),
+        'hint' => __('Select items to use bulk actions. Use each row’s Actions menu for individual items.', 'mrn-admin-ui-css'),
+        'actions' => __('Actions', 'mrn-admin-ui-css'),
+        'actionsFor' => __('Actions for %s', 'mrn-admin-ui-css'),
+      ));
+    }
+    if ($modern_scope) { return; }
   }
 
   // Never load this cleanup stylesheet on JS-heavy editor/app screens.
