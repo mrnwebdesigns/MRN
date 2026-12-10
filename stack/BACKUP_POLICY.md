@@ -1,6 +1,25 @@
 # MRN Stack Backup Policy
 
-## Scheduled Backups
+## MainWP Scheduled Backups
+
+- MainWP owns the schedule for enrolled P&P sites. Match each site to the
+  roster by exact URL, require verified SSH access, and exclude Hummingbird
+  and Kinsta from this rollout. Non-P&P sites remain outside this schedule.
+- Run file and database backups in the overnight window. Retain seven daily,
+  four weekly, and twelve monthly recovery points. The monthly task runs on
+  the 14th of each calendar month. Apply retention through MainWP.
+- Send encrypted snapshots to the private Backblaze B2 bucket using the
+  directory layout MainWP generates. Use MainWP to confirm successful delivery
+  and removal of the local archive. Check backup failures before retiring any
+  previous schedule for that site.
+- During cutover, verify B2 delivery and local cleanup for each site. Keep
+  the Updraft backup gate wherever guarded maintenance or deployment still
+  relies on it. Retire the legacy schedule and site-side policy only through
+  an approved per-site rollout that preserves the active backup gates.
+- Historical S3 backups remain available for the approved one-month hold.
+  Decommissioning the legacy schedule does not delete those recovery points.
+
+## Legacy Updraft Scheduled Backups
 
 - This scheduled remote-backup policy applies only to sites marked **Yes** for
   P&P in the MRN Website Information source. MainWP targets must be reconciled

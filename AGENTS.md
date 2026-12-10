@@ -116,12 +116,13 @@ Release baseline:
 - stack plugin parity check for UI/runtime-dependent releases (`stack/scripts/audit-config-helper-parity.sh`)
 - site-owner deploy readiness check (site-owner SSH + write access for the target live plugin/theme paths)
 
-MRN Updraft backup policy:
+MRN backup policy
+
 - Treat `stack/BACKUP_POLICY.md` as the canonical backup policy for all agent work in this repository.
-- Stack-managed staging and production sites use daily Updraft file/database backups with seven daily, four weekly, and twelve 30-day remote recovery points, local deletion after remote transfer, a four-set stranded-local safety cap, WordPress-core exclusion, deterministic 01:00-04:59 scheduling, and a unique S3 prefix ending in `sites/<sanitized-hostname>` (the full hostname with punctuation replaced by hyphens). UpdraftPlus Premium advanced retention is required; sites without it are noncompliant.
-- Development/review environments (for example `*.mrndev.io`) do not run that routine daily schedule; `mrn-updraft-local-retention` enforces `updraft_interval`/`updraft_interval_database` as `manual` there instead. The pre-deploy backup gate further below still applies unconditionally on every environment, including development/review — it protects against the write itself, not time-based drift, so it never depends on the scheduled-backup cadence.
+- Enrolled P&P sites use MainWP overnight schedules with encrypted Backblaze B2 storage, seven daily, four weekly, and twelve monthly recovery points. The monthly task runs on the 14th. Verify delivery and local archive removal before retiring the legacy schedule.
+- During cutover, follow the legacy Updraft section for sites still on that path. Keep any Updraft backup gate that guarded maintenance or deployment still uses. Development and review environments skip routine daily backups and follow the applicable deployment backup gate.
 - Development sites do not need to be added to MainWP. Use their dedicated site-owner SSH path when auditing or applying the policy manually.
-- Routine scheduled backups on staging/production, and every manual or pre-deploy backup on any environment, stay inside the time-bucketed retention policy and its numerical safety caps. Do not mark routine backups `always_keep`.
+- Apply the provider's retention rules to routine backups. Temporary MainWP deployment snapshots follow the cleanup rules in the backup policy. Do not mark routine backups `always_keep`.
 - Use **Always Keep** only for an explicitly named milestone before risky work, and remove that protection when the milestone is no longer useful.
 - Never scan a shared S3 bucket root. Updraft treats backups discovered by remote scan as imported and exempts them from automatic retention.
 - Never delete shared-root remote objects until ownership is proven. When correcting a legacy shared prefix, first isolate the site, then clear only stale local history or delete individually verified site-owned objects.
