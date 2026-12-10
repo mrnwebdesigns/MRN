@@ -1,7 +1,7 @@
 # Stack Version
 
 ## Candidate Release
-- Stack release: `2026.12.10-fleet-auto-ba0b6b2b81bc`
+- Stack release: `2026.12.10-fleet-auto-ea4882e4d861`
 - Release date: `2026-12-10`
 - Status: `source snapshot; qualification/publication evidence establishes Fleet readiness; site rollout separate`
 

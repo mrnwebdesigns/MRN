@@ -574,7 +574,7 @@
       "version": "0.1.2"
     }
   ],
-  "release_id": "2026.12.10-fleet-auto-ba0b6b2b81bc",
+  "release_id": "2026.12.10-fleet-auto-ea4882e4d861",
   "schema_version": 1,
   "scope": "new-site-bootstrap-inputs",
   "stack_plugin_count": 36
