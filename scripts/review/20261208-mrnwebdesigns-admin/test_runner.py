@@ -3,6 +3,8 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+import subprocess
+import time
 import unittest
 from unittest.mock import patch
 
@@ -59,6 +61,27 @@ class ProductionJobs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "inventory drift"):
             TX.activate(self.mu, self.work, self.manifest, rollback=True)
         self.assertTrue((self.mu / TX.BOOTSTRAP).exists())
+
+    def test_bootstrap_boundary(self):
+        for case in (
+            ("production", "mrnwebdesigns.com", "unset", "true"),
+            ("production", "mrnwebdesigns.com", "false", "false"),
+            ("production", "mrnwebdesigns.com", "true", "true"),
+            ("development", "mrnwebdesigns.com", "unset", "unset"),
+            ("production", "mrnwebdesigns.mrndev.io", "unset", "unset"),
+            ("production", "mrnwebdesigns.com.example.org", "unset", "unset"),
+        ):
+            with self.subTest(case=case):
+                subprocess.run(["php", str(HERE / "test_bootstrap.php"), *case], check=True)
+
+    def test_missing_or_stale_snapshot_is_refused(self):
+        path = self.root / "before.json"
+        for stamp in (None, int(time.time()) - 21601, int(time.time()) + 60):
+            path.write_text(json.dumps(dict(host=JOBS.HOST, captured_at=stamp,
+                                            components=self.manifest["before"])))
+            with self.assertRaisesRegex(ValueError, "expired"):
+                JOBS.package(self.root, "test", path)
+            self.assertFalse((self.root / "candidate.zip").exists())
 
     def test_gates_and_paths(self):
         def package(out, job, snapshot):

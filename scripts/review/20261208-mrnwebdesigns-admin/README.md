@@ -1,83 +1,24 @@
-# MRN Web Designs admin pilot review tooling
+# MRN Web Designs production admin pilot
 
-**Deployment is paused.** This branch is a draft source review, not an installed
-release. Claude owns the existing review-package rollbacks on
-`mrnwebdesigns.mrndev.io` and installation of Fleet/base theme 1.6.21.
-Do not reuse, modify, roll back, or reinstall those private packages from this
-task. A future installation requires a new owner go-ahead.
+Draft [MRN #510](https://github.com/mrnwebdesigns/MRN/pull/510) carries the three MU component candidates and the separate production opt-in. The parent-theme helpers are in [MRN #522](https://github.com/mrnwebdesigns/MRN/pull/522). The pilot package preserves the installed parent and child themes and the immutable Fleet lock.
 
-The ongoing source is `codex/admin-theme-20261209`. Keep later feedback on the
-same branch and PR. See the [consolidation record](../../../docs/admin-theme-consolidation.md)
-for archived receipts, QA, blockers and preservation details.
+## Owner-authorized install sequence
 
-## Future reinstall on Fleet 1.6.21
+1. Follow the deployment quickstart. Approve the exact production target and window. Confirm MainWP site 85 from the exact URL and refresh only that site. Confirm SiteGround placed-job policy accepts this job's commands and paths. Existing `upload`, `download`, `gate`, and `run` steps follow [site PR #56](https://github.com/mrnwebdesigns/mrnwebdesigns-site/pull/56). If policy rejects a command, stop for owner approval of the runner change.
+2. Create a private output directory outside the checkout. Build the read-only snapshot job with `python3 runner-jobs.py snapshot --id mrn-admin-pilot-before --out PRIVATE_DIR`. Place and start it on the approved runner using its manifest SHA-256. Retrieve `before.json`. Verify live Fleet release, component versions and tree hashes, loader, active child and parent before proceeding.
+3. At the reviewed clean commit, build the paired jobs with `python3 runner-jobs.py admin-pilot --id UNIQUE_INSTALL_ID --out PRIVATE_DIR --before PRIVATE_DIR/mrn-admin-pilot-before/before.json`, using the actual downloaded path. Review the package, package manifest and both job manifest hashes. Place the install job and retain the rollback job privately. Renew its runner expiry with a fresh reviewed manifest if needed.
+4. Start the install job quoting its manifest hash. After uploads to `$HOME/mrn-admin-pilot`, the runner pauses at `backup`. Use MainWP `start_database_backup_v1` with label `pre-UNIQUE_INSTALL_ID-install`. Poll `get_database_backup_status_v1` for that nonce and site 85. Confirm the database-only remote backup and matching fresh receipt. The placed runner gate is operator-attested. Continue only after verifying the receipt and recording the manifest digest alongside it.
+5. The install command checks exact production host, package and manifest digests, and all before-snapshot files. It moves the original trees into the private job directory, installs the new trees as the site owner with umask 022, and activates the bootstrap last. Run the job's `wp cache flush && wp sg purge` step. Verify component hashes and loaded state, both themes, REST and public health, login, responsive listings and editor save/reload.
+6. For rollback, authorize and place the matching rollback job, verify a fresh remote database-only backup with label `pre-UNIQUE_INSTALL_ID-rollback`, then continue. The job refuses installed or saved tree drift, removes the bootstrap first, restores the original directories by rename, and flushes caches. If any file step fails or is interrupted, inspect the exact job directory and runtime before continuing. Preserve the private before-state until the pilot is accepted.
 
-Only after the owner authorizes reinstallation:
+The old CloudPanel tool remains development-only and can build three-component packages. Its activation still requires separate authorization. Historical pilot refs and artifacts retain their original meaning.
 
-1. Follow `docs/MRN-DEPLOYMENT-QUICKSTART.md`. Confirm Claude's rollback is
-   finished, Fleet 1.6.21 is installed, the pilot is disabled, and the exact
-   development host/owner are `mrnwebdesigns.mrndev.io` /
-   `mrnwebdesigns-stack`. Reconfirm active child `mrnwebdesigns-child` and parent
-   `mrn-base-stack`.
-2. Use the approved site-owner route to take a **fresh read-only before-snapshot**
-   of `wp-content`, including the three component directories, the absent/present
-   bootstrap, and all four parent-theme files listed in `deploy.py`.
-   Never reuse a snapshot or rollback directory from an earlier review round.
-3. From clean committed MRN Engine source, build a new private package:
+## Fleet protection proposal
 
-   ```sh
-   python3 scripts/review/20261208-mrnwebdesigns-admin/build.py \
-     --before /private/fresh-fleet-1.6.21-wp-content \
-     --output /private/new-admin-theme-candidate
-   ```
+The loader returns raw expected/observed component evidence and exposes the `mrn_loader_runtime_report` filter. MainWP's `MRN_MainWP_Stack_Plugin_Updates::record_verified_overlay()` registers a trusted result in the Dashboard option `mrn_mainwp_stack_plugin_overlays_v1_<site_id>`. The Dashboard decorates fresh runtime reports with `approved_overlays` and `fleet_state`. Its current registration validates `standard-plugin` components. A full Stack verification clears that site's ledger. The ledger alone does not protect files from a full install.
 
-   A full build rejects missing or changed theme files against reviewed main
-   `0ae5fc21b7e063334ed70a7efb5b38f8bd88813f` (base theme 1.6.21).
-   It includes the two helper changes **and** `functions.php`/`style.css`,
-   preserving main's Swipe Cards and keeping both theme version declarations at
-   1.6.22. If Fleet has moved on, reconcile and qualify the source/baseline first;
-   do not weaken this check.
-4. Review the manifest and archive checksum, stage outside the public WordPress
-   root using registered alias `cloudpanel-mrnwebdesigns-stack`, then run the
-   new package's `deploy.py check`.
-5. The authorized `deploy.py install` must create and verify its own freshly
-   labeled, remote S3 database-only Updraft backup immediately before writing.
-   Failed backup, changed hashes, wrong host/owner/environment/theme or stale
-   transaction state prevents installation. Bootstrap activation is last.
-6. Verify installed hashes and versions, WordPress/REST health, public pages and
-   login, then signed-in navigation and native save/reload on desktop/tablet/
-   mobile. Record CPU and save latency separately; transport success is not
-   qualification. Keep Fleet gates closed until the remaining blockers close.
+Propose an explicit site-85 pilot hold before install. To automate protection, extend MainWP through a reviewed MU-overlay registration path authorized for the exact URL, these three slugs, the baseline release and lock checksum, install manifest/package checksum, and the fresh observed version, tree SHA-256, file count and loaded state. Keep raw drift evidence. Make Fleet's selective and full planning and execution honor the hold and refuse writes affecting the three components unless the operator explicitly ends the pilot or a verified new baseline contains them. Clear the records when exact rollback or adoption is verified. Any baseline, identity, or hash mismatch should surface as drift. No overlay or hold was applied.
 
-The package changes only the three components, four reviewed parent-theme files,
-and `000-mrn-admin-editor-pilot.php`. It does not activate a theme or mutate
-authored content. All source docs/tests and run evidence stay out of the payload.
+## Source QA
 
-## Recovery and subsequent updates
-
-Each new package owns its own manifest, before-files and transaction receipt.
-Its `deploy.py rollback` verifies installed candidate hashes, takes another
-verified remote database backup, and restores its exact before-state including
-theme version files. Do not use a new package to roll back an older package.
-
-For an already enabled pilot, `--update-component mrn-admin-ui-css` (repeatable
-for coordinated component updates) excludes the theme and bootstrap and preserves
-the existing opt-in on rollback. This option is **not** the first reinstall after
-the current rollback.
-
-The exact-host development bootstrap is opt-in. An existing false
-`MRN_EDITOR_EXPERIENCE_ENABLED` wins. Removing the bootstrap disables the pilot
-presentation; it does not revert the two ungated parent-theme helpers.
-
-## Offline verification
-
-```sh
-python3 -m unittest discover \
-  -s scripts/review/20261208-mrnwebdesigns-admin -p 'test_*.py'
-```
-
-The tests cover package scope, complete version metadata, the 1.6.21 snapshot
-guard, duplicate selectors, install/rollback, failure recovery, symlinks, replay,
-drift and backup refusal. They use temporary fixtures and never connect to dev.
-Historical 20261103/20261104 tools are retained for traceability, not substituted
-for this reinstall workflow.
+The host/constant harness passed enabled, disabled and unset modes. The production bootstrap passed exact-host/production, pre-existing false/true, wrong-environment, dev-host and lookalike cases. The offline package and transaction suite passed. The commit gate ran with Engine-local project roots because the stock roots file lists Mac paths. PHPStan was advisory because the snapshot lacks WP-CLI stubs. API runtime, browser, accessibility, page timing and Core Web Vitals are outside the static commit gate. The staged change added no handlers. Parity, license, rollout and broad theme/security suites are outside the task gate. PHPCBF is disabled, release-only version detection did not apply, and root JS/package tooling and PHPUnit were inapplicable. Component headers match their locks.

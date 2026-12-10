@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import time
 import zipfile
 
 HOST = "mrnwebdesigns.com"
@@ -37,6 +38,8 @@ def activate(mu, work, manifest, rollback=False):
     saved = work / "before"
     candidate = work / "candidate"
     retired = work / "retired"
+    if mu.stat().st_dev != work.stat().st_dev:
+        raise ValueError("Private rollback storage must be on the same filesystem")
     if rollback:
         if (not boot.is_file() or boot.is_symlink()
                 or hashlib.sha256(boot.read_bytes()).hexdigest() != manifest["bootstrap"]
@@ -46,9 +49,20 @@ def activate(mu, work, manifest, rollback=False):
             raise ValueError("Rollback refused: installed or saved inventory drift")
         retired.mkdir(mode=0o700)
         boot.rename(retired / BOOTSTRAP)
-        for slug in COMPONENTS:
-            (mu / slug).rename(retired / slug)
-            (saved / slug).rename(mu / slug)
+        moved = []
+        try:
+            for slug in COMPONENTS:
+                (mu / slug).rename(retired / slug)
+                moved.append(slug)
+                (saved / slug).rename(mu / slug)
+        except OSError:
+            for slug in reversed(moved):
+                if (mu / slug).exists():
+                    (mu / slug).rename(saved / slug)
+                (retired / slug).rename(mu / slug)
+            (retired / BOOTSTRAP).rename(boot)
+            retired.rmdir()
+            raise
         return
     if boot.exists() or boot.is_symlink() or saved.exists() or read_components(mu) != manifest["before"]:
         raise ValueError("Install refused: live drift or existing transaction")
@@ -106,7 +120,8 @@ def main():
         boot = mu / BOOTSTRAP
         if boot.exists() or boot.is_symlink():
             raise ValueError("Existing production bootstrap")
-        print(json.dumps({"host": HOST, "components": read_components(mu)}, sort_keys=True))
+        print(json.dumps({"host": HOST, "captured_at": int(time.time()),
+                          "components": read_components(mu)}, sort_keys=True))
         return
     import re
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", args.id or ""):
@@ -125,6 +140,13 @@ def main():
         if manifest["host"] != HOST or manifest["id"] != args.id:
             raise ValueError("Manifest target mismatch")
         if args.mode == "install":
+            age = time.time() - manifest["captured_at"]
+            if not 0 <= age <= 6 * 3600:
+                raise ValueError("Before-snapshot expired or has a future timestamp")
+            subprocess.run([
+                "wp", "eval",
+                "if ( defined( 'MRN_EDITOR_EXPERIENCE_ENABLED' ) ) { exit( 1 ); }",
+            ], cwd=root, check=True)
             package = work / "candidate.zip"
             if hashlib.sha256(package.read_bytes()).hexdigest() != manifest["package_sha256"]:
                 raise ValueError("Package integrity check failed")

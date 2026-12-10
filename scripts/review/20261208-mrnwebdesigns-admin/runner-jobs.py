@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 
 HERE = Path(__file__).resolve().parent
@@ -57,6 +58,9 @@ def package(output, job, before_file):
     before = json.loads(before_file.read_text())
     if before.get("host") != HOST or set(before["components"]) != set(COMPONENTS):
         raise ValueError("Fresh before-snapshot for all three components is required")
+    captured_at = before.get("captured_at")
+    if type(captured_at) is not int or not 0 <= time.time() - captured_at <= 6 * 3600:
+        raise ValueError("Before-snapshot expired or has a missing/future timestamp")
     if any(not tree for tree in before["components"].values()):
         raise ValueError("Snapshot contains an empty component")
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=SOURCE).strip():
@@ -85,7 +89,7 @@ def package(output, job, before_file):
         raise ValueError("Candidate contains an empty component")
     manifest = output / "manifest.json"
     manifest.write_text(json.dumps(dict(host=HOST, id=job, commit=commit,
-                                        before=before["components"], after=after,
+                                        captured_at=captured_at, before=before["components"], after=after,
                                         bootstrap=sha(bootstrap), package_sha256=sha(bundle)),
                                    indent=2, sort_keys=True) + "\n")
     return sha(manifest)
