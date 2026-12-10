@@ -112,6 +112,29 @@ Run `node tests/js/lazy-layouts.cjs` from the parent theme to check failed or
 malformed requests, retry, pending-save guards, conversion completion, and a
 layout limit reached by another editor action during an in-flight request.
 
+## Deferred saved builder rows
+
+Opt-in: define `MRN_EDITOR_LAZY_SECTIONS` as `true` (or return true from the
+`mrn_base_stack_lazy_saved_rows_enabled` filter). On an existing post's Classic
+Editor screen, saved rows after the first in each top-level Stack builder render
+ACF's row wrapper, hidden row inputs and handle only. Their fields load through
+ACF's own layout renderer when the row is shown; after the editor settles, the
+remaining rows are fetched in the background, several per request, so opening a
+row inserts it without waiting for the server.
+
+A row that was never opened posts no field values and ACF keeps its stored
+values. ACF stores rows by position, so a row moved, or saved to a preview,
+before it was opened is refilled from its stored values before ACF saves. If the
+stored rows no longer match the form, that builder is left as stored.
+
+`php tests/php/lazy-saved-rows.php` covers the render boundaries (first row,
+templates, nested rows, other owners, added rows), outline titles, and the save
+refill (in place, moved, after a deletion, preview, stale form, unverified
+form). Runtime qualification on an isolated Local Hub copy must check, with the
+feature on: no-change save, opening without editing, an edit in a loaded row,
+moving, deleting and duplicating unopened rows, preview, and saving while a row
+is loading. Compare every builder meta value before and after each action.
+
 ## Empty builders, 404 options and repeater safeguards
 
 On Platform's resolved `.localhost` runtime, run `builder-performance.php check`
