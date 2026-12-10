@@ -5,8 +5,9 @@ import { ProtectedContentQa, contentQaPolicySchema } from '../../src/content-qa.
 import { GithubApp } from '../../src/github.mjs';
 import { digest } from '../../src/contracts.mjs';
 import { createPrivateKey, createPublicKey } from 'node:crypto';
-import { readFileSync, lstatSync } from 'node:fs';
+import { readFileSync, lstatSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 export const nativeProtectedSigner = Object.freeze({
   actor: 'mrn-enhanced-mcp-qa[bot]', keyId: 'mrn-content-qa-20261205',
   publicKeyBase64: '4IgCejFT/Ca1aA95kd+jJyXZ+hk0uxKe9k9wtB3/qx0=',
@@ -22,23 +23,32 @@ export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, st
   // replaced by the old in-process fixture producer.
   assert.equal(qa?.constructor, ProtectedContentQa, 'NATIVE_PROTECTED_PRODUCER_REQUIRED');
   assert.equal(qa.github?.constructor, GithubApp, 'NATIVE_PROTECTED_APP_REQUIRED');
-  for (const method of ['dispatch', 'receipt', 'qualifyRequest', 'verifyReceipt', 'profile'])
+  for (const method of ['dispatch', 'receipt', 'qualifyRequest', 'verifyReceipt', 'profile', 'managementProfile'])
     assert.equal(qa[method], ProtectedContentQa.prototype[method], 'NATIVE_PROTECTED_PRODUCER_CHANGED');
   assert.equal(String(qa.github.appId), '6102884');
   assert.equal(qa.github.installationId, 190145461);
   assert.deepEqual(qa.github.repositories, {
     'mrnwebdesigns/MRN': 1202407760, 'mrnwebdesigns/mrn-code-qa-runner': 1416143362,
   });
-  assert.equal(profiles.length, 2);
-  assert.deepEqual(profiles.map(p=>p.target.field), ['post_title', 'post_content']);
+  const management=profiles.length===1&&profiles[0].target.kind==='wordpress-content';
+  if(management) {
+    const p=profiles[0];
+    assert.equal(p.site_id,1);assert.deepEqual(p.target,{kind:'wordpress-content',post_type:'page',post_id:5});
+    assert.deepEqual(p.acf_path,['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy']);
+    assert.equal(p.selector,'.mrn-native-acf-copy');
+    assert.equal(p.descriptor.sha256,'21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a');
+  } else {
+    assert.equal(profiles.length, 2);
+    assert.deepEqual(profiles.map(p=>p.target.field), ['post_title', 'post_content']);
+  }
   assert.ok(profiles.every(p=>p.site_url==='https://child.fixture.example.invalid'
-    && p.target.kind==='post' && p.target.post_type==='page'
+    && p.target.kind===(management?'wordpress-content':'post') && p.target.post_type==='page'
     && p.stable_selector.post_path==='native-child-fixture'));
   const expected=contentQaPolicySchema.parse({
     version:1, repository:'mrnwebdesigns/mrn-code-qa-runner', workflowCommit:runnerCommit,
     ...nativeProtectedSigner, engineCommit, approval:nativeProtectedApproval,
     profiles:profiles.map(p=>({siteUrl:p.site_url,profile:p.descriptor,
-      targets:[{target:p.target,selector:p.selector}]})),
+      targets:[{target:p.target,selector:p.selector,...(management?{acfPath:p.acf_path,providerSource:p.provider_source}:{})}]})),
   });
   assert.deepEqual(qa.policy, expected, 'NATIVE_PROTECTED_ENROLLMENT_MISMATCH');
   const tickets=new Map(), completed=new Set();
@@ -62,9 +72,10 @@ export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, st
       if(result.status==='qualified'&&!completed.has(request.request_id)) {
         assert.equal(result.envelope.key_id,nativeProtectedSigner.keyId);
         assert.match(result.claims.qa_report_sha256,/^[a-f0-9]{64}$/);
-        const p=profiles.find(x=>digest(x.target)===digest(request.target));
+        const view=request.kind==='content-management'?request.review:request;
+        const p=profiles.find(x=>digest(x.target)===digest(view.target));
         assert.ok(p);
-        stats.evidence.push({field:p.target.field,inverse:Boolean(request.rollback_operation_id),
+        stats.evidence.push({field:management?'acf-text':p.target.field,inverse:Boolean(view.rollback_operation_id),
           reportSha256:result.claims.qa_report_sha256,receiptSha256:digest(result.envelope),
           runId:ticket.runId,approvalRunId:ticket.approval.runId});
         stats.qa++;completed.add(request.request_id);
@@ -89,7 +100,14 @@ export function takeNativeProtectedCredential(env) {
   assert.equal(env.GITHUB_REF,'refs/heads/codex/enhanced-mcp-workflows');
   assert.equal(env.GITHUB_EVENT_NAME,'workflow_dispatch');assert.equal(env.GITHUB_RUN_ATTEMPT,'1');
   assert.equal(env.MRN_EDITORIAL_PREVIEW_ONLY,'0');
-  assert.ok(env.MRN_DISPOSABLE_EDITORIAL_ACF!=='1'&&env.MRN_DISPOSABLE_CONTENT_SSH!=='1');
+  assert.ok(env.MRN_DISPOSABLE_CONTENT_SSH!=='1');
+  assert.ok(['0','1'].includes(env.MRN_DISPOSABLE_EDITORIAL_ACF??'0'),'NATIVE_PROTECTED_ACF_MODE');
+  if(env.MRN_DISPOSABLE_EDITORIAL_ACF==='1') {
+    assert.equal(env.MRN_DISPOSABLE_ACF_REQUIRE_PRO,'1','NATIVE_PROTECTED_ACF_CUSTODY');
+    assert.equal(env.MRN_DISPOSABLE_ACF_PRO_VERSION,'6.8.7','NATIVE_PROTECTED_ACF_CUSTODY');
+    assert.equal(env.MRN_DISPOSABLE_ACF_PRO_SHA256,'5eeb3d73df64c12e2929782906e5c33aaf584899619ee93227319be070d9e315','NATIVE_PROTECTED_ACF_CUSTODY');
+    assert.ok(typeof env.MRN_DISPOSABLE_ACF_PRO_ARCHIVE==='string'&&env.MRN_DISPOSABLE_ACF_PRO_ARCHIVE.length>0,'NATIVE_PROTECTED_ACF_CUSTODY');
+  }
   assert.ok(typeof pem==='string'&&Buffer.byteLength(pem)<=8192,'NATIVE_PROTECTED_CREDENTIAL_REQUIRED');
   let key;try{key=createPrivateKey(pem);}catch{assert.fail('NATIVE_PROTECTED_CREDENTIAL_INVALID');}
   assert.ok(key.asymmetricKeyType==='rsa'&&key.asymmetricKeyDetails.modulusLength>=2048,'NATIVE_PROTECTED_KEY_TYPE');
@@ -97,19 +115,35 @@ export function takeNativeProtectedCredential(env) {
     '67807b1c04da54cd94c2353109670676ce9aec2b881ec4414262c579cd2e5327','NATIVE_PROTECTED_KEY_MISMATCH');
   return key;
 }
-export function nativeProtectedProducer(key,root,runnerCommit,lock) {
-  const path=join(root,'profiles/native-editorial-enrollment.json'),stat=lstatSync(path);
+export async function nativeProtectedProducer(key,root,runnerCommit,lock,{acf=false}={}) {
+  const path=join(root,acf?'profiles/native-acf-enrollment.json':'profiles/native-editorial-enrollment.json'),stat=lstatSync(path);
   assert.ok(stat.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size<=262144,'NATIVE_PROTECTED_ENROLLMENT_CUSTODY');
-  const enrolled=JSON.parse(readFileSync(path));
+  const enrolled=acf?await nativeProtectedAcfEnrollment(root):JSON.parse(readFileSync(path));
   assert.equal(enrolled.schema,1);assert.equal(enrolled.sources?.provider?.commit,'5e5e621759bd4bb596f1c9903ab77936fe087969');
   assert.equal(enrolled.sources?.gateway?.commit,'1a909a5833c61502ba28c751e4f704f39009ec3f');
-  assert.equal(enrolled.profiles.length,2);
-  const profiles=['post_title','post_content'].map(field=>{
+  assert.equal(enrolled.profiles.length,acf?1:2);
+  const profiles=acf?enrolled.profiles:['post_title','post_content'].map(field=>{
     const matches=enrolled.profiles.filter(p=>p.target.field===field);assert.equal(matches.length,1);return matches[0];
   });
   const policy=contentQaPolicySchema.parse({version:1,repository:'mrnwebdesigns/mrn-code-qa-runner',
     workflowCommit:runnerCommit,...nativeProtectedSigner,engineCommit:lock.engine_commit,approval:nativeProtectedApproval,
-    profiles:profiles.map(p=>({siteUrl:p.site_url,profile:p.descriptor,targets:[{target:p.target,selector:p.selector}]}))});
+    profiles:profiles.map(p=>({siteUrl:p.site_url,profile:p.descriptor,targets:[{target:p.target,selector:p.selector,...(acf?{acfPath:p.acf_path,providerSource:p.provider_source}:{})}]}))});
   return new ProtectedContentQa(new GithubApp({appId:6102884,installationId:190145461,privateKey:key,
     repositories:{'mrnwebdesigns/MRN':1202407760,'mrnwebdesigns/mrn-code-qa-runner':1416143362}}),policy);
+}
+
+// Only a source-pinned runner can supply these immutable, independently captured
+// fixture contexts. A request or artifact never establishes policy authority.
+export async function nativeProtectedAcfEnrollment(root) {
+  const {nativeAcfEnrollment}=await import(pathToFileURL(join(root,'test/content-native-acf-enrollment.mjs')));
+  return nativeAcfEnrollment(readFileSync(join(root,'profiles/native-acf-enrollment.json')),
+    readFileSync(join(root,'profiles/native-acf-template.json')));
+}
+export async function stageNativeProtectedAcfProfile(root,archive,observedBytes) {
+  const {reconstructStagedNativeAcf}=await import(pathToFileURL(join(root,'test/native-acf-staging.mjs')));
+  const bytes=reconstructStagedNativeAcf(root,archive,'forward');
+  assert.ok(bytes.equals(observedBytes),'NATIVE_PROTECTED_RENDERER_DRIFT');
+  const path='profiles/native-acf-child.json',file=join(root,path);
+  writeFileSync(file,bytes,{flag:'wx',mode:0o600});
+  return {path,file,sha256:digest(bytes)};
 }

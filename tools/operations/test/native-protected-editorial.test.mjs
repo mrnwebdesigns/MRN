@@ -35,7 +35,7 @@ test('native protected mode admits only the existing real producer and exact app
    f=>{f.qa={...f.qa};}]) {const f=fixture();mutate(f);assert.throws(()=>nativeProtectedQa(f.qa,f.options));}
 });
 test('ephemeral dispatch or signing overrides cannot enter native protected mode',()=>{
- for(const method of ['dispatch','receipt','qualifyRequest','verifyReceipt','profile']) {
+ for(const method of ['dispatch','receipt','qualifyRequest','verifyReceipt','profile','managementProfile']) {
   const f=fixture();f.qa[method]=async()=>({status:'qualified'});assert.throws(()=>nativeProtectedQa(f.qa,f.options),/PRODUCER_CHANGED/);
  }
 });
@@ -60,7 +60,8 @@ test('old keyless composition remains separate and cannot claim protected QA',()
  assert.match(source,/if \(!protectedQa\) \{\s+qa.dispatch/);
  assert.match(source,/protectedQaVerified: fixture.protectedQa/);
  assert.match(source,/NATIVE_PROTECTED_RENDERER_DRIFT/);
- assert.match(source,/NATIVE_PROTECTED_ACF_NOT_ENROLLED/);
+ assert.match(source,/nativeProtectedAcfEnrollment/);
+ assert.match(source,/stageNativeProtectedAcfProfile/);
 });
 
 test('protected App custody fails closed and removes key material before any child can inherit it',()=>{
@@ -107,4 +108,33 @@ test('protected runtime enrollment never replaces the accepted keyless source ba
  assert.match(driver,/protectedKey \? '.\/protected-editorial-sources.json' : '.\/editorial-sources.json'/);
  const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
  assert.match(source,/protectedQa\|\|protectedKey \? '.\/protected-editorial-sources.json' : '.\/editorial-sources.json'/);
+});
+
+test('licensed ACF protected mode keeps the same real producer, purpose and independent approval guards',()=>{
+ const f=fixture(),source=Object.fromEntries(['child/content-acf.php','child/content-fields.php','child/content-records.php',
+  'includes/class-mrn-mainwp-content-management.php','includes/class-mrn-mainwp-content-source.php','release-source.json'].map(k=>[k,'c'.repeat(64)]));
+ const p={site_id:1,site_url:'https://child.fixture.example.invalid',target:{kind:'wordpress-content',post_type:'page',post_id:5},
+  stable_selector:{post_type:'page',post_path:'native-child-fixture'},acf_path:['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy'],
+  descriptor:{sha256:'21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a',runtime_context_sha256:'21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a',runtime_url:'https://mrn-qa.internal:9443'},
+  selector:'.mrn-native-acf-copy',provider_source:source};
+ f.options.profiles=[p];f.qa.policy.profiles=[{siteUrl:p.site_url,profile:p.descriptor,targets:[{target:p.target,selector:p.selector,acfPath:p.acf_path,providerSource:source}]}];
+ assert.deepEqual(nativeProtectedQa(f.qa,f.options).policy,f.qa.policy);
+ const original=structuredClone({profiles:f.options.profiles,policy:f.qa.policy});
+ for(const change of [q=>{q.target.post_id=125;},q=>{q.site_id=125;},q=>{q.acf_path[1]=1;},q=>{q.selector='.qa-content';},q=>{q.descriptor.sha256='e'.repeat(64);}]) {
+  f.options.profiles=structuredClone(original.profiles);f.qa.policy=structuredClone(original.policy);
+  change(f.options.profiles[0]);assert.throws(()=>nativeProtectedQa(f.qa,f.options));
+ }
+ f.qa.managementProfile=()=>({});assert.throws(()=>nativeProtectedQa(f.qa,f.options),/PRODUCER_CHANGED/);
+});
+test('ACF flags cannot skip original archive pins or authorize another App key',()=>{
+ const base={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'mrnwebdesigns/MRN',GITHUB_REF:'refs/heads/codex/enhanced-mcp-workflows',
+  GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',MRN_EDITORIAL_PREVIEW_ONLY:'0',MRN_DISPOSABLE_PROTECTED_QA:'1',
+  MRN_DISPOSABLE_EDITORIAL_ACF:'1',MRN_DISPOSABLE_ACF_REQUIRE_PRO:'1',MRN_DISPOSABLE_ACF_PRO_VERSION:'6.8.7',
+  MRN_DISPOSABLE_ACF_PRO_SHA256:'5eeb3d73df64c12e2929782906e5c33aaf584899619ee93227319be070d9e315',MRN_DISPOSABLE_ACF_PRO_ARCHIVE:'/owned/job-private/acf.zip'};
+ for(const patch of [{},{MRN_DISPOSABLE_ACF_REQUIRE_PRO:'0'},{MRN_DISPOSABLE_ACF_PRO_VERSION:'6.8.11'},
+  {MRN_DISPOSABLE_ACF_PRO_SHA256:'a'.repeat(64)},{MRN_DISPOSABLE_ACF_PRO_ARCHIVE:''},{MRN_DISPOSABLE_CONTENT_SSH:'1'}]) {
+  const env={...base,...patch,MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY:key.export({format:'pem',type:'pkcs8'})};
+  assert.throws(()=>takeNativeProtectedCredential(env),Object.keys(patch).length?undefined:/KEY_MISMATCH/);
+  assert.equal(Object.hasOwn(env,'MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY'),false);
+ }
 });

@@ -17,7 +17,7 @@ import { responseEvidence } from '../../src/probe.mjs';
 import { payload, toolNames } from '../../src/mainwp.mjs';
 import { acfScalar } from '../../src/content.mjs';
 import { nativeProfileCapturePhp } from './native-content.mjs';
-import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedProducer } from './native-protected-editorial.mjs';
+import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedProducer, nativeProtectedAcfEnrollment, stageNativeProtectedAcfProfile } from './native-protected-editorial.mjs';
 export const nativeEditorialParityProjectionPhp = `if(($v["success"]??false)!==true){echo wp_json_encode(array("success"=>false,"stage"=>in_array($v["stage"]??null,array("input","activation","core","extensions","roots","render_options","metadata","encoding"),true)?$v["stage"]:"withheld"));return;}$c=static function($x)use(&$c){if(is_array($x)){if(array_keys($x)!==range(0,count($x)-1))ksort($x,SORT_STRING);foreach($x as&$y)$y=$c($y);}return $x;};$h=array();foreach(($v["manifest"]??array())as$k=>$x)$h[$k]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));foreach(($v["manifest"]["render_options"]??array())as$x)$h["render_options:".$x["key"]]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));$meta=array();foreach(($v["manifest"]["target_meta"]??array())as$x)$meta[hash("sha256",wp_json_encode($x["key"],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS))]=array("sha256"=>hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS)),"types"=>array_column($x["values"],"type"));echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null,"sections"=>$h,"metadata"=>(object)$meta,"runtime"=>array("extensions"=>array_column($v["manifest"]["php_extensions"],"name"),"languagePresent"=>array_values(array_filter($v["manifest"]["render_options"],static function($x){return $x["key"]==="WPLANG";}))[0]["present"])));`;
 const origin = 'https://child.fixture.example.invalid';
 const options = ['WPLANG', 'blog_charset', 'blogdescription', 'blogname', 'html_type', 'mainwp_child_changes_logs_enabled', 'mainwp_child_recent_custom_cpt_ids_limit', 'permalink_structure', 'show_on_front'];
@@ -31,7 +31,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   assert.ok(Number.isSafeInteger(hostedRunId) && hostedRunId > 0);
   const acf = process.env.MRN_DISPOSABLE_EDITORIAL_ACF === '1';
   const ssh = process.env.MRN_DISPOSABLE_CONTENT_SSH === '1';
-  if (protectedQa || protectedKey) { assert.ok(!(protectedQa&&protectedKey)); assert.equal(acf, false, 'NATIVE_PROTECTED_ACF_NOT_ENROLLED'); assert.equal(ssh, false); assert.equal(process.env.MRN_EDITORIAL_PREVIEW_ONLY, '0'); }
+  if (protectedQa || protectedKey) { assert.ok(!(protectedQa&&protectedKey)); assert.equal(ssh, false); assert.equal(process.env.MRN_EDITORIAL_PREVIEW_ONLY, '0'); }
   const sshPreflight = ssh ? JSON.parse(readFileSync(join(privateDirectory,'ssh-preflight.json'))) : null;
   if(ssh){assert.equal(sshPreflight.result,'PASS');assert.equal(sshPreflight.internal_network,true);assert.equal(sshPreflight.public_listener,false);assert.equal(sshPreflight.production_credentials,false);}
   const root = resolve(process.env.MRN_GATEWAY_RUNNER_SOURCE);
@@ -41,7 +41,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), compatible.runner.commit);
   assert.equal(execFileSync('git', ['-C', root, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim(), '');
   const lock = JSON.parse(readFileSync(join(root, 'runtime/lock.json')));
-  if(protectedKey) protectedQa=nativeProtectedProducer(protectedKey,root,compatible.runner.commit,lock);
+  if(protectedKey) protectedQa=await nativeProtectedProducer(protectedKey,root,compatible.runner.commit,lock,{acf});
   const contracts = await import(pathToFileURL(join(root, 'src/content-contracts.mjs')));
   const site = JSON.parse(readFileSync(join(privateDirectory, 'native-site.json')));
   assert.equal(site.site_url, origin);
@@ -74,9 +74,11 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   capture.profile.checks.find(x => x.path === '/native-child-fixture/').required_text = ['MRN isolated QA'];
   // This composition qualifies core DB content, never legacy file mutation.
   capture.profile.covered_paths = [capture.qa_path];
-  const profilePath = protectedQa ? 'profiles/native-editorial-child.json' : 'profiles/native-editorial-owned.json', profileFile = join(root, profilePath);
+  const profilePath = protectedQa ? (acf?'profiles/native-acf-child.json':'profiles/native-editorial-child.json') : 'profiles/native-editorial-owned.json', profileFile = join(root, profilePath);
   const profileBytes = Buffer.from(delegationCanonical(editorialSeedProfile(capture.profile)));
-  if (protectedQa) {
+  if (protectedQa && acf) {
+    await stageNativeProtectedAcfProfile(root,process.env.MRN_DISPOSABLE_ACF_PRO_ARCHIVE,profileBytes);
+  } else if (protectedQa) {
     const stat=lstatSync(profileFile);assert.ok(stat.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size<=48*1048576);
     assert.ok(readFileSync(profileFile).equals(profileBytes),'NATIVE_PROTECTED_RENDERER_DRIFT');
   } else writeFileSync(profileFile, profileBytes, { flag: 'wx', mode: 0o600 });
@@ -100,6 +102,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
       ownership: 'wordpress-post', covered_fields: [field], requires_render_assertions: true };
     return p;
   });
+  if(protectedQa&&acf)assert.deepEqual(profiles,(await nativeProtectedAcfEnrollment(root)).profiles,'NATIVE_PROTECTED_ENROLLMENT_MISMATCH');
   let keyId, publicKeyBase64;
   if(protectedQa) ({keyId, publicKeyBase64}=nativeProtectedSigner);
   else {
@@ -124,7 +127,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     : new ProtectedContentQa(null,qaPolicy);
   const owner = { schema: 1, enabled: true, repository: 'mrnwebdesigns/mrn-code-qa-runner', repository_id: 1416143362,
     actors: ['native-fixture[bot]'], profiles };
-  const privateProfiles = protectedQa ? [] : [{ path: profileFile, sha256: digest(profileBytes) }];
+  const privateProfiles = protectedQa&&!acf ? [] : [{ path: profileFile, sha256: digest(profileBytes) }];
   if (!protectedQa) {
   qa.dispatch = async (request, authorize) => {
     await authorize(); qa.qualifyRequest(request);
@@ -472,8 +475,9 @@ async function checkNativeAcfEditorial({ fixture, bob, invoke, settle, pass, sto
   const audit=store.db.prepare('SELECT subject,identity FROM audit WHERE event=? AND outcome=?').all('content:prepare','prepared');
   assert.equal(audit.length,previewOnly?1:2);assert.ok(audit.every(x=>x.subject==='google-oauth2|111111'&&JSON.parse(x.identity).googleSubject==='111111'));
   Object.assign(report,{scope:previewOnly?'owned-native-acf-preview':'owned-native-acf-edit',actualQaRuns:fixture.stats.qa,contentWriteVerified:!previewOnly,
-    contentRollbackVerified:!previewOnly,nativeRecoveryVerified:!previewOnly,protectedQaVerified:false,liveGoogleVerified:false,
-    syntheticInputs:['OAuth/Directory identities','ephemeral fixture signer only'],productionCredentials:false,acfVersion:'6.8.7',completeAcfStateVerified:true});
+    contentRollbackVerified:!previewOnly,nativeRecoveryVerified:!previewOnly,protectedQaVerified:fixture.protectedQa,liveGoogleVerified:false,
+    syntheticInputs:fixture.protectedQa?['OAuth/Directory identities']:['OAuth/Directory identities','ephemeral fixture signer only'],productionCredentials:false,acfVersion:'6.8.7',completeAcfStateVerified:true});
+  if(fixture.protectedQa){assert.equal(new Set(fixture.stats.evidence.map(x=>x.runId)).size,2);assert.equal(new Set(fixture.stats.evidence.map(x=>x.approvalRunId)).size,2);}
   pass(previewOnly?'Actual MCP licensed Flexible Content preview with real isolated QA; exact post/meta unchanged':'Actual MCP licensed Flexible Content text forward/inverse with native operation-bound DB recovery and complete raw restoration');
 }
 
