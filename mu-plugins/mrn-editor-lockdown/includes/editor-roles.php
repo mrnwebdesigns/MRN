@@ -143,7 +143,18 @@ function mrn_editor_assignable_roles() {
 }
 
 /**
- * Intersect AME and core role choices with the Stack's assignment policy.
+ * Allow native user management only for a single-site Editor-Advanced account.
+ *
+ * @param WP_User $user Account to check.
+ * @return bool
+ */
+function mrn_editor_can_delegate_users( WP_User $user ) {
+	return array( 'mrn_editor_advanced' ) === array_values( $user->roles ) && ! is_multisite();
+}
+
+/**
+ * Enforce the Stack allowlist even when AME uses capability comparisons for
+ * roles with no explicit configuration.
  *
  * @param array $roles Roles returned by earlier filters.
  * @return array
@@ -153,7 +164,7 @@ function mrn_editor_limit_role_assignments( $roles ) {
 	if ( ! mrn_editor_is_managed( $actor ) ) {
 		return $roles;
 	}
-	return array_intersect_key( $roles, mrn_editor_assignable_roles() );
+	return mrn_editor_can_delegate_users( $actor ) ? mrn_editor_assignable_roles() : array();
 }
 add_filter( 'editable_roles', 'mrn_editor_limit_role_assignments', PHP_INT_MAX );
 
@@ -225,7 +236,7 @@ function mrn_editor_filter_capabilities( $allcaps, $caps, $args, WP_User $user )
 	$allowed = array_merge( mrn_editor_content_capabilities(), mrn_editor_optional_form_capabilities() );
 	$allcaps = array_intersect_key( $allcaps, array_fill_keys( $allowed, true ) );
 
-	if ( array( 'mrn_editor_advanced' ) === array_values( $user->roles ) && ! is_multisite() ) {
+	if ( mrn_editor_can_delegate_users( $user ) ) {
 		$allcaps['list_users']    = true;
 		$allcaps['edit_users']    = true;
 		$allcaps['promote_users'] = true;
