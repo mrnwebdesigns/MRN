@@ -286,6 +286,39 @@
 		return cached;
 	}
 
+	function getSelectValueKey( $select ) {
+		var value = $select.val();
+
+		if ( $.isArray( value ) ) {
+			return JSON.stringify( value );
+		}
+
+		return null === value || undefined === value ? '' : String( value );
+	}
+
+	function getSelectBaselineKey( $select ) {
+		var selected;
+
+		if ( $select.data( 'mrnChoicesSignature' ) ) {
+			return getSelectValueKey( $select );
+		}
+
+		// Before the first rebuild, compare with the saved value the server
+		// marked selected. A saved value outside the static choices renders no
+		// selected option, and the browser then shows the first choice instead.
+		selected = $select.find( 'option' ).filter( function() {
+			return this.defaultSelected;
+		} ).map( function() {
+			return this.value;
+		} ).get();
+
+		if ( $select.prop( 'multiple' ) ) {
+			return JSON.stringify( selected );
+		}
+
+		return selected.length ? String( selected[ selected.length - 1 ] ) : '';
+	}
+
 	function rebuildSelectOptions( $select, choices, selectedValue, options ) {
 		var settings = $.extend(
 			{
@@ -392,7 +425,7 @@
 		} );
 	}
 
-	function updateSelectUi( $field ) {
+	function updateSelectUi( $field, valueChanged ) {
 		var $select = getContentListSelect( $field );
 
 		if ( ! $field || ! $field.length || ! $select.length ) {
@@ -435,7 +468,11 @@
 			} );
 		}
 
-		$select.trigger( 'change' );
+		// Rebuilding the choices alone is not an edit. Announcing it would mark
+		// the ACF form changed and make a no-change save copy a full revision.
+		if ( valueChanged ) {
+			$select.trigger( 'change' );
+		}
 	}
 
 	function syncContentListFilters( context ) {
@@ -472,6 +509,7 @@
 			} );
 
 			if ( $displayModeSelect.length ) {
+				var displayModeBefore = getSelectBaselineKey( $displayModeSelect );
 				var displayMode = $displayModeSelect.val() || '';
 
 				if ( displayMode && ! Object.prototype.hasOwnProperty.call( allowedDisplayModes, displayMode ) ) {
@@ -487,12 +525,13 @@
 					blankLabel: 'Use Row Settings'
 				} );
 
-				if ( displayModeUiChanged ) {
+				if ( displayModeUiChanged && getSelectValueKey( $displayModeSelect ) !== displayModeBefore ) {
 					$displayModeSelect.trigger( 'change' );
 				}
 			}
 
 			if ( $displayStyleSelect.length ) {
+				var displayStyleBefore = getSelectBaselineKey( $displayStyleSelect );
 				var displayStyle = $displayStyleSelect.val() || '';
 
 				if ( displayStyle && ! Object.prototype.hasOwnProperty.call( allowedDisplayStyles, displayStyle ) ) {
@@ -504,12 +543,13 @@
 					blankLabel: 'Use Content Default'
 				} );
 
-				if ( displayStyleUiChanged ) {
+				if ( displayStyleUiChanged && getSelectValueKey( $displayStyleSelect ) !== displayStyleBefore ) {
 					$displayStyleSelect.trigger( 'change' );
 				}
 			}
 
 			if ( $taxonomySelect.length ) {
+				var taxonomyBefore = getSelectBaselineKey( $taxonomySelect );
 				var hasTaxonomies = Object.keys( allowedTaxonomies ).length > 0;
 				var $taxonomyNote = $taxonomyField.find( '.mrn-content-list-taxonomy-note' ).first();
 
@@ -539,11 +579,12 @@
 				} );
 
 				if ( taxonomyUiChanged ) {
-					updateSelectUi( $taxonomyField );
+					updateSelectUi( $taxonomyField, getSelectValueKey( $taxonomySelect ) !== taxonomyBefore );
 				}
 			}
 
 			if ( $termsSelect.length ) {
+				var termsBefore = getSelectBaselineKey( $termsSelect );
 				var selectedTerms = $termsSelect.val();
 				var availableTerms = getCachedTermOptions( $termsSelect );
 				var allowedTerms = {};
@@ -565,7 +606,7 @@
 				termsUiChanged = rebuildSelectOptions( $termsSelect, allowedTerms, selectedTerms );
 
 				if ( termsUiChanged ) {
-					updateSelectUi( $termsField );
+					updateSelectUi( $termsField, getSelectValueKey( $termsSelect ) !== termsBefore );
 				}
 			}
 
