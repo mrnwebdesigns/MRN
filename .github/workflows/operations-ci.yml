@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       editorial_protected_qa:
-        description: Use the actual protected content producer for the disposable title/body workflow
+        description: Use the actual protected content producer for disposable core or approved ACF fixture workflows
         type: boolean
         default: false
       editorial_execute:
@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       acf_pro_asset_id:
-        description: Numeric asset ID in the existing private provider repository; never a URL or key
+        description: Numeric asset ID in the mode-pinned private fixture repository; never a URL or key
         type: string
         default: ''
       phase3_fixture_preflight:
