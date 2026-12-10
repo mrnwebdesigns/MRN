@@ -553,7 +553,11 @@ apply_ame_container_json() {
     printf '%s\n' "${cli_output}"
     echo "AME container import complete via wp admin-menu-editor import."
     if ! apply_ame_roles_component_from_container "${import_file}"; then
-      echo "WARNING: AME roles-and-capabilities follow-up import failed." >&2
+      echo "AME roles-and-capabilities follow-up import failed." >&2
+      if [[ -n "${temp_import_file}" ]]; then
+        rm -f "${temp_import_file}"
+      fi
+      return 1
     fi
     if [[ -n "${temp_import_file}" ]]; then
       rm -f "${temp_import_file}"

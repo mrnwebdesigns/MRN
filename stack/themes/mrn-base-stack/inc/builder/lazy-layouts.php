@@ -14,7 +14,7 @@
  * @return void
  */
 function mrn_base_stack_enqueue_lazy_builder_layouts( $hook_suffix ) {
-	$options_editor = str_ends_with( $hook_suffix, '_page_mrn-404-page' ) && current_user_can( 'edit_theme_options' );
+	$options_editor = str_ends_with( $hook_suffix, '_page_mrn-404-page' ) && current_user_can( mrn_base_stack_global_content_capability() );
 	if ( ( ! $options_editor && ! in_array( $hook_suffix, array( 'post.php', 'post-new.php' ), true ) ) || ! class_exists( '\ACF\Pro\Fields\FlexibleContent\Layout' ) || ! function_exists( 'mrn_base_stack_admin_is_safe_acf_editor_helper_screen' ) ) {
 		return;
 	}
@@ -136,7 +136,7 @@ function mrn_base_stack_ajax_builder_layout() {
 	$target    = isset( $_POST['post_id'] ) && is_scalar( $_POST['post_id'] ) ? sanitize_text_field( (string) wp_unslash( $_POST['post_id'] ) ) : '';
 	$post_id   = 'options' === $target ? 'options' : ( ctype_digit( $target ) ? absint( $target ) : 0 );
 	$nonce     = isset( $_POST['nonce'] ) && is_string( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
-	$can_edit  = 'options' === $post_id ? current_user_can( 'edit_theme_options' ) : ( $post_id && current_user_can( 'edit_post', $post_id ) );
+	$can_edit  = 'options' === $post_id ? current_user_can( mrn_base_stack_global_content_capability() ) : ( $post_id && current_user_can( 'edit_post', $post_id ) );
 	if ( ! wp_verify_nonce( $nonce, 'acf_field_flexible_content_' . $field_key ) || ! $can_edit ) {
 		wp_send_json_error( array( 'message' => __( 'You cannot load this layout.', 'mrn-base-stack' ) ), 403 );
 	}

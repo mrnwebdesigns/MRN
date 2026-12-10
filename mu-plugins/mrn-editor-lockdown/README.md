@@ -19,6 +19,34 @@ Duplicator uses its existing Classic Editor media picker there. Set the
 `mrn_editor_lockdown_defer_command_palette` filter to false to restore the
 unchanged optional-asset loading path.
 
+## Stack editor roles
+
+- **Editor** (`editor`) can publish and maintain ordinary Stack content
+  and media. The parent theme delegates Business Information, Header Utility
+  Message, Footer Copy and 404 content with ACF PRO 6.8.11 or newer. Theme
+  layout, plugin configuration, unfiltered HTML and destructive content actions
+  require administrator access.
+- **Editor-Advanced** (`mrn_editor_advanced`) adds delegated user management
+  on single-site installs. Only Editor, Author, Contributor and Subscriber
+  roles with approved capabilities are assignable. Administrators, peers,
+  mixed-role accounts, accounts with direct grants and application-password
+  accounts are protected. User deletion and application-password changes are
+  administrator operations within these roles.
+- **WPForms** uses its native access controls. Both roles can create and edit
+  their own forms and view submissions for forms they own. Viewing the list
+  of shared forms lets editors embed existing forms. A site administrator
+  can separately enable editing shared forms or viewing their entries under
+  WPForms Settings → Access. Entry viewing includes export, and form editing
+  can change notification recipients. Review those effects before opting in.
+
+The Stack AME export carries both role definitions, the editable-role list
+and the admin menu defaults. The installer imports only the two managed roles.
+Role administration capabilities are supplied by this MU plugin at runtime.
+Keep the MU component active whenever deploying the roles. The one-time
+upgrade normalizes existing role grants and removes legacy Stack menu
+overrides for WPForms and the delegated content pages. Back up the site and
+its current AME settings before applying the release.
+
 ## QA Engine
 
 Run plugin-scoped QA with full static analysis:

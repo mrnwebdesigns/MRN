@@ -111,6 +111,11 @@ def qualify(repo, standalone, built, settings, evidence, selected):
                                max_input_vars=10000)
     try:
         fixture.start()
+        role_check = Path(repo) / 'mu-plugins/mrn-editor-lockdown/tests/runtime/editor-roles.php'
+        roles = fixture.php('require ' + repr(str(role_check)) + ';')
+        if roles != {'passed': True}:
+            raise ReleaseError('Installed editor roles failed qualification')
+        write(evidence / 'editor-roles.json', roles)
         fixture.assert_clean_diagnostics()
         browser = fixture.browser_input()
         browser['login_url'] = fixture.inventory['login_url']
