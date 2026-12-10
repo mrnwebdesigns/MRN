@@ -1,6 +1,6 @@
 {
   "authority": "Checksum- and tree-locked standard-plugin releases available to explicit one-site Stack component plans. Registration never authorizes a site write or changes the immutable Stack release identity.",
-  "catalog_updated": "2026-12-09",
+  "catalog_updated": "2026-12-10",
   "releases": [
     {
       "current_distribution": "standard-bootstrap",
@@ -2439,6 +2439,93 @@
         "preserve_active_state": true
       },
       "version": "0.13.31"
+    },
+    {
+      "current_distribution": "catalog-only",
+      "package": {
+        "filename": "mrn-mainwp-operations-api-0.14.0-7af693a22e59.zip",
+        "main_file": "mrn-mainwp-operations-api/mrn-mainwp-operations-api.php",
+        "path": "releases/stack-plugins/mrn-mainwp-operations-api-0.14.0-7af693a22e59.zip",
+        "sha256": "bde483428d39ecf41ab38ea10c0931b7cf27f5c66b4f363de72570ded177d65a",
+        "size_bytes": 229840
+      },
+      "runtime_type": "standard-plugin",
+      "slug": "mrn-mainwp-operations-api",
+      "source": {
+        "git_commit": "7af693a22e590732cbf3eb68ffd7b8e4c5db855b",
+        "path": "/Users/khofmeyer/Development/MRN-plugins/mrn-mainwp-operations-api",
+        "repository": "mrnwebdesigns/mrn-mainwp-operations-api"
+      },
+      "target_tier": "dashboard-only",
+      "tree": {
+        "file_count": 52,
+        "hash_algorithm": "sha256-tree-v1",
+        "sha256": "c6aa232f57683a7e9405bf1b4f755b471bce19029941d7f9ed224afa22bfa740"
+      },
+      "update_policy": {
+        "mode": "upgrade-only",
+        "new_install": "requires-separate-owner-authorization-and-plan",
+        "preserve_active_state": true
+      },
+      "version": "0.14.0"
+    },
+    {
+      "current_distribution": "catalog-only",
+      "package": {
+        "filename": "mrn-mainwp-operations-api-0.15.0-747ed65fcf6a.zip",
+        "main_file": "mrn-mainwp-operations-api/mrn-mainwp-operations-api.php",
+        "path": "releases/stack-plugins/mrn-mainwp-operations-api-0.15.0-747ed65fcf6a.zip",
+        "sha256": "fd66f964bb8f241960bb7728c6aed28d9e8fcd075127ea94a164992f9c76cf1b",
+        "size_bytes": 232163
+      },
+      "runtime_type": "standard-plugin",
+      "slug": "mrn-mainwp-operations-api",
+      "source": {
+        "git_commit": "747ed65fcf6a6fab4563f26f0d6585981bec66b1",
+        "path": "/Users/khofmeyer/Development/MRN-plugins/mrn-mainwp-operations-api",
+        "repository": "mrnwebdesigns/mrn-mainwp-operations-api"
+      },
+      "target_tier": "dashboard-only",
+      "tree": {
+        "file_count": 52,
+        "hash_algorithm": "sha256-tree-v1",
+        "sha256": "ef46d03fd12ff5d479b5803bee35ce8a80416248aa0240d367b61c4f29ce4ce2"
+      },
+      "update_policy": {
+        "mode": "upgrade-only",
+        "new_install": "requires-separate-owner-authorization-and-plan",
+        "preserve_active_state": true
+      },
+      "version": "0.15.0"
+    },
+    {
+      "current_distribution": "catalog-only",
+      "package": {
+        "filename": "mrn-mainwp-operations-api-0.15.1-9e9ca17463af.zip",
+        "main_file": "mrn-mainwp-operations-api/mrn-mainwp-operations-api.php",
+        "path": "releases/stack-plugins/mrn-mainwp-operations-api-0.15.1-9e9ca17463af.zip",
+        "sha256": "a445c21096a1c8c4cb452e394a61a2389d2c0d3e541c467a962c0b3003ff4fdf",
+        "size_bytes": 232278
+      },
+      "runtime_type": "standard-plugin",
+      "slug": "mrn-mainwp-operations-api",
+      "source": {
+        "git_commit": "9e9ca17463afd7a4dfb071e2d775b357f24ec01d",
+        "path": "/Users/khofmeyer/Development/MRN-plugins/mrn-mainwp-operations-api",
+        "repository": "mrnwebdesigns/mrn-mainwp-operations-api"
+      },
+      "target_tier": "dashboard-only",
+      "tree": {
+        "file_count": 52,
+        "hash_algorithm": "sha256-tree-v1",
+        "sha256": "766f330fbd4d89a4e2c6bbade0b8f4b161866cf48cf91fe1a8545b5bccce72f1"
+      },
+      "update_policy": {
+        "mode": "upgrade-only",
+        "new_install": "requires-separate-owner-authorization-and-plan",
+        "preserve_active_state": true
+      },
+      "version": "0.15.1"
     }
   ],
   "schema_version": 1
