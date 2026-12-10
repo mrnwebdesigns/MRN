@@ -59,7 +59,7 @@ body.mrn-modern-admin { background: var(--mrn-admin-canvas); color: var(--mrn-ad
 .mrn-admin-list .wp-list-table .check-column { width: 30px; }
 /* Let content use remaining space; a fixed percentage can inflate the checkbox column. */
 .mrn-admin-list .wp-list-table .column-title { width: auto; min-width: 240px; }
-.mrn-admin-list .wp-list-table .row-title { font-size: 15px; line-height: 1.5; }
+.mrn-admin-list .wp-list-table .row-title { font-size: 15px; line-height: 1.5; text-decoration: underline; text-underline-offset: 2px; }
 .mrn-admin-list .wp-list-table .row-actions { position: static; color: var(--mrn-admin-muted); padding-top: 7px; line-height: 1.7; }
 /* Match the shared Actions control's footprint before its initializer runs. */
 .mrn-admin-list .wp-list-table .row-actions:not(.mrn-row-action-popover) { min-height: 36px; }
