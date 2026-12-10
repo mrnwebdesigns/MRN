@@ -56,8 +56,8 @@ test('bounded profile parser, redaction and cleanup failure tests', () => {
 
 test('ordinary integration workflow matches its reviewed checksum and profile stop precedes capture', () => {
   const candidate = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
-  assert.equal(createHash('sha256').update(candidate).digest('hex'), '0e963efce4b6b09cdb3e98cf4da6d47663c26532649a62bd86c9d54034c20225');
-  // Reverse only the exact protected-editorial delta in a disposable directory.
+  assert.equal(createHash('sha256').update(candidate).digest('hex'), '40530f07e7c5d7f7376785d92daab2dd2bdf812f29873985f353160e6aa847c7');
+  // Reverse only the exact protected-editorial/ACF fixture delta in a disposable directory.
   // Both original provenance checks below remain byte-for-byte enforced.
   const directory=mkdtempSync(join(tmpdir(),'mrn-workflow-baseline-'));
   let normal;
