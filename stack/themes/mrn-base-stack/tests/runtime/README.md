@@ -164,6 +164,29 @@ deleting a row and then editing a row that shifted, duplicating then moving,
 a title change, a form made stale by another editor, an ACF validation error,
 a server failure, a status change (native), and the feature off (native).
 
+## Save transactions
+
+Opt-in: define `MRN_EDITOR_SAVE_TRANSACTION` as `true` (or return true from the
+`mrn_base_stack_save_transaction_enabled` filter). In wp-admin, each ACF save of
+a post (`acf/save_post`, first to last callback) and each copy of values into a
+new revision (`_wp_put_post_revision`, first to last callback) runs in one
+database transaction instead of committing every value on its own. Every
+WordPress, ACF and plugin hook still runs. A request that ends inside a group
+rolls the group back, so a half-written builder never lands. The post's
+metadata cache is cleared after each commit or rollback.
+
+While an ACF group is open, the post's runtime metadata cache is updated with
+each write instead of being reloaded before the next write. Keys holding
+several values are left for a reload, and sites with a persistent object cache
+keep core behaviour.
+
+`php tests/php/save-transaction.php` covers when a group opens, commits and
+rolls back, and the cache updates. Runtime qualification on an isolated Local
+Hub copy must repeat the save-in-place and deferred-row checks with the flag on,
+comparing every builder value after each save, and must show that a request
+that dies after ACF wrote a moved builder leaves the stored builder unchanged
+(with the flag off the same case leaves it half written).
+
 ## Empty builders, 404 options and repeater safeguards
 
 On Platform's resolved `.localhost` runtime, run `builder-performance.php check`
