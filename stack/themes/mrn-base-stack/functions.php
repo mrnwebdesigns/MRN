@@ -9,7 +9,7 @@
 
 if ( ! defined( '_S_VERSION' ) ) {
 	// Replace the version number of the theme on each release.
-	define( '_S_VERSION', '1.6.26' );
+	define( '_S_VERSION', '1.6.27' );
 }
 
 /**
@@ -604,6 +604,7 @@ add_filter( 'mrn_universal_sticky_bar_post_types', 'mrn_base_stack_add_editorial
 
 require_once get_template_directory() . '/inc/admin-acf-assets.php';
 require_once get_template_directory() . '/inc/editor-save-in-place.php';
+require_once get_template_directory() . '/inc/editor-save-transaction.php';
 
 /**
  * Enqueue gallery-specific editor behavior on gallery edit screens.
