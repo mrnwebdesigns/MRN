@@ -135,6 +135,35 @@ feature on: no-change save, opening without editing, an edit in a loaded row,
 moving, deleting and duplicating unopened rows, preview, and saving while a row
 is loading. Compare every builder meta value before and after each action.
 
+## Save in place
+
+Opt-in: define `MRN_EDITOR_SAVE_IN_PLACE` as `true` (or return true from the
+`mrn_base_stack_save_in_place_enabled` filter). On a published post's Classic
+Editor screen, Update sends WordPress's own edit form in the background after
+ACF validation and every other submit handler have let it through. post.php
+runs its normal editpost path and every save hook; only its final redirect is
+answered with JSON, so the editor stays open. Publishing, scheduling, status,
+visibility, password or date changes, previews and Update and View submit
+natively.
+
+After a save the editor unlocks its buttons, resumes autosave and marks the
+saved state as unchanged, unless something was edited while the save ran. With
+deferred saved rows, the answer carries each builder's stored layouts; unopened
+rows then post the stored position they now hold. Each builder posts a token of
+the stored rows its unopened rows point at, and a save whose token no longer
+matches is refused before anything is written (JSON for a save in place, a 409
+page otherwise). If a save does not confirm, unopened rows stop loading until
+the page is reloaded.
+
+`php tests/php/save-in-place.php` covers when a save is answered in place;
+`php tests/php/lazy-saved-rows.php` covers the position map and stale forms.
+Runtime qualification on an isolated Local Hub copy must check, with both
+features on, comparing every builder value after each save: two saves in a
+row, two edits of one row, moving unopened rows twice and then opening them,
+deleting a row and then editing a row that shifted, duplicating then moving,
+a title change, a form made stale by another editor, an ACF validation error,
+a server failure, a status change (native), and the feature off (native).
+
 ## Empty builders, 404 options and repeater safeguards
 
 On Platform's resolved `.localhost` runtime, run `builder-performance.php check`
