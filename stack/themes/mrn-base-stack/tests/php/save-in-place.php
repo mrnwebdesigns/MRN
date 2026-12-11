@@ -39,6 +39,17 @@ function get_permalink( $post ) { return 'https://example.test/page/'; }
 function wp_revisions_enabled( $post ) { return true; }
 function wp_get_post_revisions( $id, $args ) { return array( 7, 8, 9 ); }
 function wp_send_json_success( $data ) { throw new MRN_Test_JSON( $data ); }
+function wp_send_json_error( $data ) { throw new MRN_Test_JSON( array( 'error' => $data ) ); }
+function absint( $value ) { return abs( (int) $value ); }
+$GLOBALS['mrn_test_valid']     = true;
+$GLOBALS['mrn_test_validated'] = 0;
+function acf_validate_save_post() {
+	$GLOBALS['mrn_test_validated']++;
+	return $GLOBALS['mrn_test_valid'];
+}
+function acf_get_validation_errors() {
+	return $GLOBALS['mrn_test_valid'] ? false : array( array( 'input' => 'acf[field_a]', 'message' => 'Refused.' ) );
+}
 
 require dirname( __DIR__, 2 ) . '/inc/editor-save-in-place.php';
 
@@ -69,5 +80,29 @@ $data = mrn_sip_respond( array( 'mrn_save_in_place' => '1', '_wpnonce' => 'good'
 mrn_sip_expect( is_array( $data ), 'A verified in-place save is answered with JSON.' );
 mrn_sip_expect( 'Page updated.' === $data['message'] && 'publish' === $data['status'] && $location === $data['location'], 'The answer carries the message, status and native destination.' );
 mrn_sip_expect( 3 === $data['revisions'] && 'https://example.test/page/' === $data['viewUrl'], 'The answer carries the revision count and view link.' );
+
+// ACF validation runs inside an in-place save that skipped ACF's own request.
+function mrn_sip_validate( array $post ) {
+	$_POST                         = $post;
+	$GLOBALS['mrn_test_validated'] = 0;
+	try {
+		mrn_base_stack_save_in_place_validate();
+		return 'continue';
+	} catch ( MRN_Test_JSON $json ) {
+		return $json->data;
+	}
+}
+$marked = array( 'mrn_save_in_place' => '1', 'mrn_save_in_place_validate' => '1', 'action' => 'editpost', 'post_ID' => '42', '_wpnonce' => 'good' );
+mrn_sip_expect( 'continue' === mrn_sip_validate( $marked ) && 1 === $GLOBALS['mrn_test_validated'], 'Valid values let the save continue after one validation.' );
+$GLOBALS['mrn_test_valid'] = false;
+$refused                   = mrn_sip_validate( $marked );
+mrn_sip_expect( is_array( $refused ) && 'invalid' === $refused['error']['code'] && 'acf[field_a]' === $refused['error']['errors'][0]['input'], 'Refused values are answered with ACF errors before anything is saved.' );
+mrn_sip_expect( 'continue' === mrn_sip_validate( array_diff_key( $marked, array( 'mrn_save_in_place_validate' => 1 ) ) ) && 0 === $GLOBALS['mrn_test_validated'], 'A save that ACF validated in the browser is not validated again here.' );
+mrn_sip_expect( 'continue' === mrn_sip_validate( array( '_wpnonce' => 'bad' ) + $marked ) && 0 === $GLOBALS['mrn_test_validated'], 'An unverified request is left to the native checks.' );
+mrn_sip_expect( 'continue' === mrn_sip_validate( array( 'action' => 'trash' ) + $marked ) && 0 === $GLOBALS['mrn_test_validated'], 'Only editpost is validated.' );
+$GLOBALS['mrn_test_enabled'] = false;
+mrn_sip_expect( 'continue' === mrn_sip_validate( $marked ) && 0 === $GLOBALS['mrn_test_validated'], 'Nothing runs while the feature is off.' );
+$GLOBALS['mrn_test_enabled'] = true;
+$GLOBALS['mrn_test_valid']   = true;
 
 echo "save in place: ok\n";

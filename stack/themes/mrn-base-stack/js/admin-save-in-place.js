@@ -6,7 +6,7 @@
 		return;
 	}
 
-	var saving = false, leaving = false, edits = 0, guarded = false, toast = null, timer = 0;
+	var saving = false, leaving = false, folded = false, edits = 0, guarded = false, toast = null, timer = 0;
 
 	// Count edits so a change made while a save is running keeps the page marked as changed.
 	[ 'input', 'change' ].forEach( function( type ) {
@@ -85,9 +85,22 @@
 		}
 	}
 
+	// ACF's validator for this form, when ACF validates it in the browser.
+	function validator() {
+		if ( typeof acf === 'undefined' || ! acf.validation || ! acf.validation.active || typeof acf.getBlockFormValidator !== 'function' ) {
+			return null;
+		}
+		return acf.getBlockFormValidator( $( form ) );
+	}
+
 	// Undo what WordPress and ACF do to the form when it is about to leave the page.
-	function unlock() {
-		if ( typeof acf !== 'undefined' && acf.validation && typeof acf.validation.reset === 'function' ) {
+	// keepErrors leaves ACF's validator showing the errors it is about to display.
+	function unlock( keepErrors ) {
+		if ( keepErrors ) {
+			if ( typeof acf !== 'undefined' && typeof acf.unlockForm === 'function' ) {
+				acf.unlockForm( $( form ) );
+			}
+		} else if ( typeof acf !== 'undefined' && acf.validation && typeof acf.validation.reset === 'function' ) {
 			acf.validation.reset( $( form ) );
 		}
 		$( '#submitpost' ).find( ':submit, a.submitdelete, #post-preview' ).removeClass( 'disabled' ).prop( 'disabled', false );
@@ -160,6 +173,39 @@
 		saving = false;
 		announce( result.message, 'success', result.viewUrl ? [ { label: config.view, href: result.viewUrl } ] : [] );
 	}
+	// The values passed ACF's validation inside the save: what ACF does after its own request.
+	function passed() {
+		var check = validator();
+		if ( ! check ) {
+			return;
+		}
+		if ( check.has( 'notice' ) ) {
+			check.get( 'notice' ).update( { type: 'success', text: acf.__( 'Validation successful' ), timeout: 1000 } );
+		}
+		acf.doAction( 'validation_success', $( form ), check );
+	}
+	// ACF refused the values and nothing was saved: show the errors the way ACF does.
+	function invalid( errors ) {
+		var check = validator();
+		if ( ! check || ! errors.length ) {
+			failed( config.failed, false );
+			return;
+		}
+		document.dispatchEvent( new CustomEvent( 'mrn:save-in-place-failed', { detail: { uncertain: false } } ) );
+		unlock( true );
+		saving = false;
+		hide();
+		check.clearErrors();
+		check.addErrors( errors );
+		check.set( 'status', 'invalid' );
+		acf.doAction( 'validation_failure', $( form ), check );
+		check.showErrors();
+		check.clearErrors();
+		stillChanged();
+		if ( wp.a11y && wp.a11y.speak && check.has( 'notice' ) ) {
+			wp.a11y.speak( check.get( 'notice' ).$el.text(), 'assertive' );
+		}
+	}
 	function failed( message, uncertain ) {
 		document.dispatchEvent( new CustomEvent( 'mrn:save-in-place-failed', { detail: { uncertain: uncertain } } ) );
 		unlock();
@@ -176,10 +222,23 @@
 
 	function save( submitter ) {
 		saving = true;
-		var started = edits;
+		var started = edits, fold = folded;
+		folded = false;
+		if ( fold ) {
+			// What ACF does around its own validation request, in the same order.
+			acf.doAction( 'validation_begin', $( form ) );
+			acf.doAction( 'submit', $( form ) );
+		}
 		if ( window.tinymce ) {
 			window.tinymce.triggerSave();
 		}
+		// A row ACF is still animating out has left the editor, but its inputs
+		// are still in the form until the animation ends: leave them out.
+		form.querySelectorAll( '.acf-temp-remove, .acf-remove-element' ).forEach( function( node ) {
+			node.querySelectorAll( 'input, select, textarea' ).forEach( function( input ) {
+				input.disabled = true;
+			} );
+		} );
 		var data;
 		try {
 			data = new FormData( form, submitter );
@@ -190,6 +249,9 @@
 			data.append( submitter.name, submitter.value );
 		}
 		data.append( 'mrn_save_in_place', '1' );
+		if ( fold ) {
+			data.append( 'mrn_save_in_place_validate', '1' );
+		}
 		document.dispatchEvent( new CustomEvent( 'mrn:save-in-place-start' ) );
 		announce( config.saving, 'progress' );
 
@@ -206,7 +268,12 @@
 			} );
 		} ).then( function( json ) {
 			if ( json && json.success && json.data ) {
+				if ( fold ) {
+					passed();
+				}
 				succeeded( json.data, edits !== started );
+			} else if ( json && json.data && json.data.code === 'invalid' ) {
+				invalid( json.data.errors || [] );
 			} else if ( json && json.data && json.data.code === 'stale' ) {
 				// Refused before anything was written.
 				failed( json.data.message, false );
@@ -219,14 +286,33 @@
 	}
 
 	function bind() {
-		// Delegated after ACF's own submit handler, so validation has passed and
-		// every other handler has let the submission through.
+		// Bound on the form, so it runs before ACF's delegated submit handler. An
+		// in-place save validates inside its own request: mark ACF's validator as
+		// passed so ACF lets the submission through without a separate request.
+		$( form ).on( 'submit.mrn-save-in-place', function( event ) {
+			folded = false;
+			if ( saving || leaving || event.isDefaultPrevented() || ! eligible( event.originalEvent && event.originalEvent.submitter ) ) {
+				return;
+			}
+			var check = validator();
+			if ( check && check.get( 'status' ) !== 'validating' ) {
+				check.set( 'status', 'valid' );
+				folded = true;
+			}
+		} );
+		// Delegated after ACF's own submit handler, so every other handler has
+		// let the submission through.
 		$( document ).on( 'submit', 'form#post', function( event ) {
 			if ( saving ) {
 				event.preventDefault();
 				return;
 			}
 			if ( event.isDefaultPrevented() ) {
+				if ( folded ) {
+					// Another handler stopped this submission; ACF validates the next one.
+					folded = false;
+					validator().set( 'status', '' );
+				}
 				return;
 			}
 			var submitter = event.originalEvent && event.originalEvent.submitter;
