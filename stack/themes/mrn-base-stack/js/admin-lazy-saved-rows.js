@@ -7,6 +7,9 @@
 
 	var config = mrnLazySavedRows, stubs = [], queue = [], active = 0, pending = 0, frame = 0, settled = false;
 	var cache = {}, prefetching = null, LIMIT = 2, BATCH = 3;
+	// While a save in place runs, stored positions are changing: hold section
+	// requests, and ignore any answer to a request sent before it.
+	var holding = false, blocked = false, generation = 0, tokens = {};
 
 	// Tag deferred rows before other editor scripts index the builder.
 	Object.keys( config.rows || {} ).forEach( function( key ) {
@@ -28,6 +31,19 @@
 	if ( ! stubs.length ) {
 		return;
 	}
+	// Each builder posts a token of the stored rows its unopened rows point at.
+	var form = document.getElementById( 'post' );
+	Object.keys( config.state || {} ).forEach( function( key ) {
+		if ( ! form ) {
+			return;
+		}
+		var input = document.createElement( 'input' );
+		input.type = 'hidden';
+		input.name = 'mrn_lazy_saved_rows_state[' + key + ']';
+		input.value = config.state[ key ];
+		form.appendChild( input );
+		tokens[ key ] = input;
+	} );
 
 	function isStub( row ) {
 		return row && row.classList.contains( 'mrn-lazy-row' );
@@ -68,10 +84,11 @@
 		setStatus( row, message || config.failed, true );
 		settle( row, false );
 	}
-	function insert( row, html ) {
-		var key = row.getAttribute( 'data-mrn-lazy-field' ), index = row.getAttribute( 'data-mrn-lazy-index' ), id = row.getAttribute( 'data-id' );
+	function insert( row, html, index ) {
+		var key = row.getAttribute( 'data-mrn-lazy-field' ), id = row.getAttribute( 'data-id' );
 		if ( id !== 'row-' + index ) {
-			// A duplicated row: use ACF's own renaming rules for its new row id.
+			// A duplicated row, or one whose stored position changed in a save in
+			// place: use ACF's own renaming rules for this row's id.
 			html = html.split( key + '][row-' + index + ']' ).join( key + '][' + id + ']' ).split( key + '-row-' + index ).join( key + '-' + id );
 		}
 		var $loaded = $( $.parseHTML( html, document, true ) ).filter( '.layout' );
@@ -106,6 +123,7 @@
 		return row.getAttribute( 'data-mrn-lazy-field' ) + ':' + row.getAttribute( 'data-mrn-lazy-index' );
 	}
 	function request( rows ) {
+		var sent = generation;
 		return $.ajax( {
 			url: acf.get( 'ajaxurl' ),
 			type: 'POST',
@@ -120,9 +138,13 @@
 				} ) )
 			}
 		} ).then( function( response ) {
+			if ( sent !== generation ) {
+				return { stale: true };
+			}
 			if ( response && response.success && response.data && response.data.rows ) {
 				Object.keys( response.data.rows ).forEach( function( id ) {
 					cache[ id ] = response.data.rows[ id ];
+					cache[ id ].index = id.split( ':' ).pop();
 				} );
 			}
 			return response;
@@ -134,14 +156,16 @@
 		delete cache[ rowId( row ) ];
 		if ( ! row.isConnected ) {
 			settle( row, false );
+		} else if ( blocked ) {
+			fail( row, config.reload );
 		} else if ( entry && typeof entry.html === 'string' ) {
-			insert( row, entry.html );
+			insert( row, entry.html, entry.index );
 		} else {
 			fail( row, ( entry && entry.error ) || message );
 		}
 	}
 	function pump() {
-		while ( active < LIMIT && queue.length ) {
+		while ( ! holding && active < LIMIT && queue.length ) {
 			fetchRow( queue.shift() );
 		}
 	}
@@ -149,6 +173,12 @@
 		active++;
 		row.mrnLazyState = 'loading';
 		request( [ row ] ).done( function( response ) {
+			if ( response && response.stale ) {
+				// Sent before a save in place moved the stored rows: ask again after it.
+				row.mrnLazyState = 'queued';
+				queue.push( row );
+				return;
+			}
 			deliver( row, response && response.data && response.data.message );
 		} ).fail( function( xhr ) {
 			var data = xhr && xhr.responseJSON && xhr.responseJSON.data;
@@ -175,6 +205,10 @@
 		row.mrnLazyState = 'queued';
 		pending++;
 		row.setAttribute( 'aria-busy', 'true' );
+		if ( blocked ) {
+			fail( row, config.reload );
+			return;
+		}
 		if ( cache[ rowId( row ) ] ) {
 			deliver( row );
 			return;
@@ -191,6 +225,9 @@
 	// Fetch unopened rows in the background, a few per request, so the
 	// builder field definition is built once per request rather than per row.
 	function prefetch() {
+		if ( holding || blocked || prefetching ) {
+			return;
+		}
 		var rows = stubs.filter( function( row ) {
 			return row.isConnected && ! row.mrnLazyState && ! cache[ rowId( row ) ];
 		} ).slice( 0, BATCH );
@@ -281,6 +318,78 @@
 			} );
 		} );
 	}, 200 );
+
+	function rowsOf( key ) {
+		return Array.prototype.slice.call( document.querySelectorAll( '.acf-field[data-key="' + key + '"] > .acf-input > .acf-flexible-content > .values > .layout:not(.acf-clone)' ) );
+	}
+	// Tell the save which stored position an unopened row now holds, when its id no longer says so.
+	function setPosition( row, key, position ) {
+		var id = row.getAttribute( 'data-id' ), name = 'mrn_lazy_saved_rows_index[' + key + '][' + id + ']';
+		var input = row.querySelector( ':scope > input.mrn-lazy-position' );
+		row.setAttribute( 'data-mrn-lazy-index', String( position ) );
+		if ( id === 'row-' + position ) {
+			if ( input ) {
+				input.remove();
+			}
+			return;
+		}
+		if ( ! input ) {
+			input = document.createElement( 'input' );
+			input.type = 'hidden';
+			input.className = 'mrn-lazy-position';
+			row.insertBefore( input, row.firstChild );
+		}
+		input.name = name;
+		input.value = String( position );
+	}
+	document.addEventListener( 'mrn:save-in-place-start', function() {
+		holding = true;
+		generation++;
+	} );
+	// After a save in place the stored rows are in the editor's order.
+	document.addEventListener( 'mrn:saved-in-place', function( event ) {
+		var builders = ( event.detail && event.detail.builders ) || {};
+		Object.keys( tokens ).forEach( function( key ) {
+			var stored = builders[ key ], rows = rowsOf( key ), moved = {};
+			if ( ! stored || ! Array.isArray( stored.layouts ) || rows.length !== stored.layouts.length || rows.some( function( row, position ) {
+				return row.getAttribute( 'data-layout' ) !== stored.layouts[ position ];
+			} ) ) {
+				event.detail.reload = true;
+				return;
+			}
+			rows.forEach( function( row, position ) {
+				if ( ! isStub( row ) ) {
+					return;
+				}
+				var before = key + ':' + row.getAttribute( 'data-mrn-lazy-index' );
+				if ( cache[ before ] ) {
+					moved[ key + ':' + position ] = cache[ before ];
+					delete cache[ before ];
+				}
+				setPosition( row, key, position );
+			} );
+			Object.keys( moved ).forEach( function( id ) {
+				cache[ id ] = moved[ id ];
+			} );
+			tokens[ key ].value = stored.token;
+		} );
+		holding = false;
+		pump();
+		prefetch();
+	} );
+	document.addEventListener( 'mrn:save-in-place-failed', function( event ) {
+		holding = false;
+		if ( event.detail && event.detail.uncertain ) {
+			// The stored rows may have changed: unopened rows can no longer be loaded safely.
+			blocked = true;
+			queue.splice( 0 ).forEach( function( row ) {
+				fail( row, config.reload );
+			} );
+			return;
+		}
+		pump();
+		prefetch();
+	} );
 
 	acf.addFilter( 'validation_complete', function( result, $form ) {
 		if ( pending && $form.attr( 'id' ) === 'post' ) {

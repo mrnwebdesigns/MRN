@@ -12,6 +12,13 @@
  * rows by position, so a row that was moved, or saved to a preview, before it
  * was opened is refilled from its stored values before ACF saves.
  *
+ * Each builder with unopened rows posts a token of its stored row layouts. A
+ * save whose token no longer matches the stored rows is refused before anything
+ * is written, so one row's values are never written over another's. After a
+ * save in place the editor keeps its rows; unopened rows then post the stored
+ * position they now hold (mrn_lazy_saved_rows_index), since their row ids
+ * still carry the position they were rendered at.
+ *
  * @package mrn-base-stack
  */
 
@@ -57,6 +64,39 @@ function &mrn_base_stack_lazy_saved_rows_state() {
  */
 function mrn_base_stack_is_lazy_saved_row_field( array $field ) {
 	return function_exists( 'mrn_base_stack_is_lazy_builder_field' ) && mrn_base_stack_is_lazy_builder_field( $field );
+}
+
+/**
+ * Token of a builder's stored row layouts, in order.
+ *
+ * @param mixed $stored Stored layouts from acf_get_metadata_by_field().
+ * @return string
+ */
+function mrn_base_stack_lazy_saved_rows_token( $stored ) {
+	$layouts = is_array( $stored ) ? array_values( array_map( 'strval', $stored ) ) : array();
+	return md5( (string) wp_json_encode( $layouts ) );
+}
+
+/**
+ * Stored row layouts and token for a top-level builder field on a post.
+ *
+ * @param string $field_key Field key.
+ * @param int    $post_id   Post ID.
+ * @return array{layouts: array<int, string>, token: string}|null
+ */
+function mrn_base_stack_lazy_saved_rows_stored( $field_key, $post_id ) {
+	if ( ! function_exists( 'acf_get_field' ) || ! function_exists( 'acf_get_metadata_by_field' ) ) {
+		return null;
+	}
+	$field = acf_get_field( $field_key );
+	if ( ! is_array( $field ) || ! mrn_base_stack_is_lazy_saved_row_field( $field ) ) {
+		return null;
+	}
+	$stored = acf_get_metadata_by_field( $post_id, $field );
+	return array(
+		'layouts' => is_array( $stored ) ? array_values( array_map( 'strval', $stored ) ) : array(),
+		'token'   => mrn_base_stack_lazy_saved_rows_token( $stored ),
+	);
 }
 
 /**
@@ -189,10 +229,19 @@ function mrn_base_stack_lazy_saved_rows_data() {
 			$rows[ $field_key ][ (string) $index ] = array( 'title' => $title );
 		}
 	}
+	$tokens = array();
+	foreach ( array_keys( $rows ) as $field_key ) {
+		$stored = mrn_base_stack_lazy_saved_rows_stored( (string) $field_key, (int) $state['post'] );
+		if ( $stored ) {
+			$tokens[ $field_key ] = $stored['token'];
+		}
+	}
 	$data = array(
 		'postId'  => (int) $state['post'],
 		'nonce'   => wp_create_nonce( 'mrn_base_stack_saved_row_' . (int) $state['post'] ),
 		'rows'    => (object) $rows,
+		'state'   => (object) $tokens,
+		'reload'  => __( 'Reload the page to keep editing this section.', 'mrn-base-stack' ),
 		'loading' => __( 'Loading section…', 'mrn-base-stack' ),
 		'failed'  => __( 'This section could not be loaded. Open it again to retry, or reload the page.', 'mrn-base-stack' ),
 		'pending' => __( 'Wait for the section to finish loading before saving.', 'mrn-base-stack' ),
@@ -384,6 +433,7 @@ function mrn_base_stack_refill_lazy_saved_rows( $post_id ) {
 		}
 		$stored   = acf_get_metadata_by_field( $source, $field );
 		$stored   = is_array( $stored ) ? $stored : array();
+		$indexes  = isset( $_POST['mrn_lazy_saved_rows_index'][ $field_key ] ) && is_array( $_POST['mrn_lazy_saved_rows_index'][ $field_key ] ) ? wp_unslash( $_POST['mrn_lazy_saved_rows_index'][ $field_key ] ) : array(); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Nonce verified above; each value is checked as digits below.
 		$position = -1;
 		foreach ( $rows as $row_id => $row ) {
 			if ( 'acfcloneindex' === (string) $row_id || ! is_array( $row ) || ! isset( $row['acf_fc_layout'] ) ) {
@@ -393,7 +443,8 @@ function mrn_base_stack_refill_lazy_saved_rows( $post_id ) {
 			if ( ! preg_match( '/^row-(\d+)$/D', (string) $row_id, $match ) || ! mrn_base_stack_is_unopened_saved_row( $row ) ) {
 				continue;
 			}
-			$index = (int) $match[1];
+			// A row kept through a save in place posts the stored position it now holds.
+			$index = isset( $indexes[ $row_id ] ) && is_scalar( $indexes[ $row_id ] ) && ctype_digit( (string) $indexes[ $row_id ] ) ? (int) $indexes[ $row_id ] : (int) $match[1];
 			if ( $in_place && $index === $position ) {
 				continue;
 			}
@@ -415,3 +466,73 @@ function mrn_base_stack_refill_lazy_saved_rows( $post_id ) {
 	}
 }
 add_action( 'acf/save_post', 'mrn_base_stack_refill_lazy_saved_rows', 1 );
+
+/**
+ * Refuse a save whose builders no longer match the stored rows.
+ *
+ * The editor's unopened rows point at stored positions. If the stored rows
+ * changed since the form was rendered (or last saved in place), refilling them
+ * would write one row's values over another's, so nothing is saved.
+ *
+ * @return void
+ */
+function mrn_base_stack_reject_stale_lazy_saved_rows() {
+	// phpcs:disable WordPress.Security.NonceVerification.Missing -- Verified below before use.
+	if ( ! isset( $_SERVER['REQUEST_METHOD'] ) || 'POST' !== $_SERVER['REQUEST_METHOD'] || empty( $_POST['mrn_lazy_saved_rows'] ) || ! isset( $_POST['action'] ) || 'editpost' !== $_POST['action']
+		|| empty( $_POST['mrn_lazy_saved_rows_state'] ) || ! is_array( $_POST['mrn_lazy_saved_rows_state'] ) ) {
+		return;
+	}
+	$source = isset( $_POST['post_ID'] ) && is_scalar( $_POST['post_ID'] ) ? absint( wp_unslash( $_POST['post_ID'] ) ) : 0;
+	$nonce  = isset( $_POST['mrn_lazy_saved_rows_nonce'] ) && is_string( $_POST['mrn_lazy_saved_rows_nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['mrn_lazy_saved_rows_nonce'] ) ) : '';
+	$tokens = wp_unslash( $_POST['mrn_lazy_saved_rows_state'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Keys are looked up as field keys; values are compared to computed tokens.
+	$inline = ! empty( $_POST['mrn_save_in_place'] );
+	// phpcs:enable WordPress.Security.NonceVerification.Missing
+	if ( ! $source || ! wp_verify_nonce( $nonce, 'mrn_base_stack_lazy_saved_rows_' . $source ) || ! current_user_can( 'edit_post', $source ) ) {
+		return;
+	}
+	foreach ( $tokens as $field_key => $token ) {
+		$stored = is_string( $field_key ) && is_string( $token ) ? mrn_base_stack_lazy_saved_rows_stored( $field_key, $source ) : null;
+		if ( $stored && hash_equals( $stored['token'], $token ) ) {
+			continue;
+		}
+		$message = __( 'This page changed since it was opened, so nothing was saved. Reload the page and make your changes again.', 'mrn-base-stack' );
+		if ( $inline ) {
+			wp_send_json_error(
+				array(
+					'code'    => 'stale',
+					'message' => $message,
+				),
+				409
+			);
+		}
+		wp_die(
+			esc_html( $message ),
+			esc_html__( 'Page changed', 'mrn-base-stack' ),
+			array(
+				'response'  => 409,
+				'back_link' => true,
+			)
+		);
+	}
+}
+add_action( 'load-post.php', 'mrn_base_stack_reject_stale_lazy_saved_rows', 1 );
+
+/**
+ * Report each builder's stored rows after a save in place.
+ *
+ * @param array<string, mixed> $data Response data.
+ * @param WP_Post              $post Saved post.
+ * @return array<string, mixed>
+ */
+function mrn_base_stack_lazy_saved_rows_save_in_place_data( $data, $post ) {
+	// Runs only from the in-place answer, after core and the caller verified the editpost nonce.
+	$tokens = isset( $_POST['mrn_lazy_saved_rows_state'] ) && is_array( $_POST['mrn_lazy_saved_rows_state'] ) ? array_keys( wp_unslash( $_POST['mrn_lazy_saved_rows_state'] ) ) : array(); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Nonce verified by the caller; keys are looked up as field keys only.
+	foreach ( $tokens as $field_key ) {
+		$stored = is_string( $field_key ) ? mrn_base_stack_lazy_saved_rows_stored( $field_key, $post->ID ) : null;
+		if ( $stored ) {
+			$data['builders'][ $field_key ] = $stored;
+		}
+	}
+	return $data;
+}
+add_filter( 'mrn_base_stack_save_in_place_data', 'mrn_base_stack_lazy_saved_rows_save_in_place_data', 10, 2 );

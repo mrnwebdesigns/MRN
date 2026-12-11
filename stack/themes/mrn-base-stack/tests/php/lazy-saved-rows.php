@@ -22,6 +22,13 @@ function wp_verify_nonce( $nonce, $action ) { return 'good' === $nonce && 'mrn_b
 function current_user_can( ...$args ) { return true; }
 function acf_allow_unfiltered_html() { return true; }
 function acf_is_empty( $value ) { return '' === $value || null === $value; }
+function wp_json_encode( $value ) { return json_encode( $value ); }
+function __( $text ) { return $text; }
+function esc_html( $text ) { return $text; }
+function esc_html__( $text ) { return $text; }
+class MRN_Test_Stop extends Exception {}
+function wp_send_json_error( $data ) { throw new MRN_Test_Stop( 'json:' . $data['code'] ); }
+function wp_die( ...$args ) { throw new MRN_Test_Stop( "die" ); }
 
 require dirname( __DIR__, 2 ) . '/inc/builder/lazy-layouts.php';
 require dirname( __DIR__, 2 ) . '/inc/builder/lazy-saved-rows.php';
@@ -144,5 +151,38 @@ $_POST['mrn_lazy_saved_rows_nonce'] = 'bad';
 $before = $_POST;
 mrn_base_stack_refill_lazy_saved_rows( 42 );
 mrn_lazy_rows_expect( $before === $_POST, 'An unverified form is not refilled.' );
+
+// After a save in place, a row's id keeps the position it was rendered at; the posted map says where it is stored now.
+mrn_lazy_rows_post( array( 'row-0' => array( 'acf_fc_layout' => 'basic', 'field_heading' => 'Zero' ), 'row-2' => $stub( 'card' ), 'row-1' => $stub( 'card' ), 'row-3' => $stub( 'basic' ) ) );
+$_POST['mrn_lazy_saved_rows_index'] = array( 'field_mrn_page_content_rows' => array( 'row-2' => '1', 'row-1' => '2' ) );
+$before = $_POST;
+mrn_base_stack_refill_lazy_saved_rows( 42 );
+mrn_lazy_rows_expect( $before === $_POST, 'Rows at the stored position the map gives them are submitted unchanged.' );
+
+mrn_lazy_rows_post( array( 'row-0' => array( 'acf_fc_layout' => 'basic', 'field_heading' => 'Zero' ), 'row-1' => $stub( 'card' ), 'row-2' => $stub( 'card' ), 'row-3' => $stub( 'basic' ) ) );
+$_POST['mrn_lazy_saved_rows_index'] = array( 'field_mrn_page_content_rows' => array( 'row-1' => '2', 'row-2' => '1', 'row-3' => 'x' ) );
+mrn_base_stack_refill_lazy_saved_rows( 42 );
+$rows = $_POST['acf']['field_mrn_page_content_rows'];
+mrn_lazy_rows_expect( 'Two' === $rows['row-1']['field_heading'] && 'One' === $rows['row-2']['field_heading'], 'Rows are refilled from the stored position the map gives them.' );
+mrn_lazy_rows_expect( ! isset( $rows['row-3']['field_heading'] ), 'A malformed map entry falls back to the row id.' );
+
+// A form whose builder token no longer matches the stored rows is refused before anything is written.
+$_SERVER['REQUEST_METHOD'] = 'POST';
+function mrn_lazy_rows_stale( array $extra ) {
+	$_POST = array_merge( array( 'mrn_lazy_saved_rows' => '1', 'mrn_lazy_saved_rows_nonce' => 'good', 'post_ID' => '42', 'action' => 'editpost' ), $extra );
+	try {
+		mrn_base_stack_reject_stale_lazy_saved_rows();
+		return 'saved';
+	} catch ( MRN_Test_Stop $stop ) {
+		return $stop->getMessage();
+	}
+}
+$token = mrn_base_stack_lazy_saved_rows_token( $GLOBALS['mrn_test_stored'] );
+mrn_lazy_rows_expect( 'saved' === mrn_lazy_rows_stale( array( 'mrn_lazy_saved_rows_state' => array( 'field_mrn_page_content_rows' => $token ) ) ), 'A current form saves.' );
+mrn_lazy_rows_expect( 'saved' === mrn_lazy_rows_stale( array() ), 'A form without unopened rows saves.' );
+mrn_lazy_rows_expect( 'die' === mrn_lazy_rows_stale( array( 'mrn_lazy_saved_rows_state' => array( 'field_mrn_page_content_rows' => md5( 'old' ) ) ) ), 'A stale native save stops with a message.' );
+mrn_lazy_rows_expect( 'json:stale' === mrn_lazy_rows_stale( array( 'mrn_save_in_place' => '1', 'mrn_lazy_saved_rows_state' => array( 'field_mrn_page_content_rows' => md5( 'old' ) ) ) ), 'A stale save in place is answered with an error.' );
+mrn_lazy_rows_expect( 'die' === mrn_lazy_rows_stale( array( 'mrn_lazy_saved_rows_state' => array( 'field_unknown' => $token ) ) ), 'An unknown builder is refused.' );
+mrn_lazy_rows_expect( 'saved' === mrn_lazy_rows_stale( array( 'mrn_lazy_saved_rows_nonce' => 'bad', 'mrn_lazy_saved_rows_state' => array( 'field_mrn_page_content_rows' => md5( 'old' ) ) ) ), 'An unverified form is left to the native checks.' );
 
 echo "lazy saved rows: ok\n";
