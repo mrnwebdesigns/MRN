@@ -2024,7 +2024,7 @@
         "state": "confirmed-independent-dashboard"
       },
       "target_tier": "dashboard-only",
-      "version": "0.15.8"
+      "version": "0.15.10"
     },
     {
       "classification": "operations-policy",
