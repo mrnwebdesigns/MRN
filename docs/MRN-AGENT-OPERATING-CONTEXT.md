@@ -61,7 +61,7 @@ Locations:
 - MCP server: `<repo>/mcp-server/server.mjs`, run with `node` and `PRODUCTION_HUB_DIR` set to the repository path. Both Codex and Claude Code use this same implementation; do not create a second one.
 - Provider and key aliases: `<repo>/manifests/credential-model.json`.
 - 1Password vault/item mapping: `<repo>/manifests/onepassword-map.json` (for example Cloudflare maps to the `Production Hub - Cloudflare` item).
-- Useful scripts: `<repo>/scripts/onepassword_sync.py`, `<repo>/scripts/bootstrap-1password-production-hub.sh`, and `/Users/khofmeyer/Development/mrn-runcloud-stack/scripts/phase-1/sync-cloudflare-from-production-hub.sh`.
+- Useful scripts: `<repo>/scripts/onepassword_sync.py` and `<repo>/scripts/bootstrap-1password-production-hub.sh`.
 
 Available operations include hub overview, provider templates, import reports, missing-key summaries, and secure provider value lookup. Credential-retrieval rules are in section 3; do not restate them here.
 
@@ -73,7 +73,7 @@ If `op` is not authenticated in the MCP server environment, have the caller sign
 - MRN SSH is normally authenticated through the MRN/business 1Password account -> 1Password SSH Agent -> SSH client -> target host.
 - Private SSH keys are normally stored and managed in the MRN/business 1Password account and exposed to SSH through the 1Password SSH Agent, not loose private-key files in project repositories.
 - If an expected SSH identity is not available through the MRN/business account and SSH Agent, stop and report the missing credential rather than falling back to `thehofmeyers` or creating replacement key files.
-- For all MRN business, client, development, infrastructure, hosting, deployment, DNS, provider, API, SSH, RunCloud, DigitalOcean, Cloudflare, MainWP, Production Hub, WordPress, and related operations, use only the MRN/business 1Password account.
+- For all MRN business, client, development, infrastructure, hosting, deployment, DNS, provider, API, SSH, DigitalOcean, Cloudflare, MainWP, Production Hub, WordPress, and related operations, use only the MRN/business 1Password account.
 - The personal 1Password account `thehofmeyers` is explicitly out of scope for MRN operations and must never be searched or used to satisfy an MRN credential need.
 - If multiple 1Password accounts are available, explicitly target the MRN/business account before credential discovery.
 - Never fall back to `thehofmeyers`. If an MRN credential is missing from the MRN/business account, stop and report the missing credential as a configuration issue.
@@ -115,12 +115,8 @@ key files on disk:
 - Use project/host-specific tailscale aliases where defined in local SSH config and associated inventory.
 - Treat tailscale endpoints as environment endpoints, not production credentials.
 
-### RunCloud
-- Source for server/provisioning workflows is the MRN RunCloud stack repository and scripts.
-- RunCloud changes should follow that repo’s command and gating model.
-
 ### DigitalOcean
-- Treat as RunCloud-supported infrastructure dependency where stack manifests/scripts require it.
+- Treat as an infrastructure dependency where stack manifests/scripts require it.
 - Resolve account/project-specific live state dynamically before applying host assumptions.
 
 ### Cloudflare
@@ -263,7 +259,6 @@ Use this model to avoid conflating hosting architecture with stack release and c
 ### 1) PLATFORM GENERATION
 
 - LEGACY STACK = CloudPanel
-- FUTURE STACK = RunCloud
 
 Platform generation describes the hosting/runtime/deployment architecture and migration status.
 
@@ -292,13 +287,13 @@ Components within the stack are independently identified/versioned where applica
 
 When working on an MRN-managed WordPress site, always distinguish:
 
-1. Which PLATFORM GENERATION is it on? (CloudPanel or RunCloud)
+1. Which PLATFORM GENERATION or hosting provider is it on?
 2. Which STACK RELEASE/BASELINE is it aligned with? (compare against `stack/STACK_VERSION.md` and applicable manifests)
 3. Which COMPONENT VERSIONS are installed? (verify against the applicable stack baseline/catalog)
 
 Do not treat these three concepts as interchangeable.
 
-The Future/RunCloud stack is still under active development. Do not assume a stack release label means a completed Future/RunCloud architecture.
+Do not assume a stack release label means a completed platform architecture.
 
 Before stack-level deployment or migration:
 
@@ -470,7 +465,7 @@ Use the repo-level QA instructions in `AGENTS.md` as the detailed QA rule set; t
   - Warn the owner immediately, naming the specific branch(es) and/or files, before doing anything else with that component.
   - Treat this as a hard stop on adding that component to a rollout, deploy, release, stack manifest, or component catalog, the same weight as a failed QA or backup gate. Do not proceed with that inclusion until it is resolved.
   - Resume only after the owner explicitly resolves it (merges/deletes the branch, or commits/stashes/discards the changes) or explicitly authorizes a documented exception.
-- Applies across all MRN repositories, not only the primary stack repo, including Local Hub, QA Engine, Production Hub, the RunCloud stack repo, and pulled `MRN-sites/{slug}` site repos.
+- Applies across all MRN repositories, not only the primary stack repo, including Local Hub, QA Engine, Production Hub, and pulled `MRN-sites/{slug}` site repos.
 
 ## 12) Vendor bootstrap portability
 
