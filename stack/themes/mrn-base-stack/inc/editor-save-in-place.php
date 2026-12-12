@@ -11,6 +11,9 @@
  * Publishing, scheduling, status, visibility or date changes, previews and
  * other submit buttons keep WordPress's native submission.
  *
+ * ACF validation runs inside the save request instead of a separate one, and
+ * its errors are shown through ACF's own validator.
+ *
  * @package mrn-base-stack
  */
 
@@ -55,6 +58,41 @@ function mrn_base_stack_enqueue_save_in_place( $hook_suffix ) {
 	wp_add_inline_style( 'common', '.mrn-save-in-place-toast{position:fixed;z-index:100000;left:50%;bottom:24px;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));margin:0;padding:10px 16px;border-radius:4px;background:#1d2327;color:#fff;box-shadow:0 4px 16px rgba(0,0,0,.2)}.mrn-save-in-place-toast[hidden]{display:none}.mrn-save-in-place-toast.-error{background:#b32d2e}.mrn-save-in-place-toast button{margin-left:12px}' );
 }
 add_action( 'admin_enqueue_scripts', 'mrn_base_stack_enqueue_save_in_place', 32 );
+
+/**
+ * Validate ACF values inside an in-place save instead of a separate request.
+ *
+ * For an in-place save the editor skips ACF's own validation request and marks
+ * the save instead. ACF's validation then runs here, before post.php writes
+ * anything, exactly as its validation request would. Errors are answered in
+ * that request's shape and nothing is saved.
+ *
+ * @return void
+ */
+function mrn_base_stack_save_in_place_validate() {
+	// phpcs:disable WordPress.Security.NonceVerification.Missing -- Verified below before use.
+	if ( empty( $_POST['mrn_save_in_place'] ) || empty( $_POST['mrn_save_in_place_validate'] ) || ! isset( $_POST['action'] ) || 'editpost' !== $_POST['action'] ) {
+		return;
+	}
+	$post_id = isset( $_POST['post_ID'] ) && is_scalar( $_POST['post_ID'] ) ? absint( wp_unslash( $_POST['post_ID'] ) ) : 0;
+	$nonce   = isset( $_POST['_wpnonce'] ) && is_string( $_POST['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ) : '';
+	// phpcs:enable WordPress.Security.NonceVerification.Missing
+	if ( ! $post_id || ! mrn_base_stack_save_in_place_enabled() || ! function_exists( 'acf_validate_save_post' ) || ! function_exists( 'acf_get_validation_errors' )
+		|| ! wp_verify_nonce( $nonce, 'update-post_' . $post_id ) || ! current_user_can( 'edit_post', $post_id ) ) {
+		return;
+	}
+	if ( acf_validate_save_post() ) {
+		return;
+	}
+	wp_send_json_error(
+		array(
+			'code'   => 'invalid',
+			'errors' => acf_get_validation_errors(),
+		)
+	);
+}
+// After the stale-form check (priority 1), before post.php writes anything.
+add_action( 'load-post.php', 'mrn_base_stack_save_in_place_validate', 5 );
 
 /**
  * Answer an in-place save with JSON where WordPress would redirect.

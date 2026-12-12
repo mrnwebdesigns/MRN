@@ -146,6 +146,12 @@ answered with JSON, so the editor stays open. Publishing, scheduling, status,
 visibility, password or date changes, previews and Update and View submit
 natively.
 
+ACF validation runs inside that request instead of ACF's separate validation
+request: the editor marks ACF's validator as passed for the in-place submit, and
+post.php runs `acf_validate_save_post()` before anything is written. Errors come
+back in the validation request's shape and are shown through ACF's own
+validator; nothing is saved. Native submits keep ACF's own validation request.
+
 After a save the editor unlocks its buttons, resumes autosave and marks the
 saved state as unchanged, unless something was edited while the save ran. With
 deferred saved rows, the answer carries each builder's stored layouts; unopened
@@ -161,7 +167,8 @@ Runtime qualification on an isolated Local Hub copy must check, with both
 features on, comparing every builder value after each save: two saves in a
 row, two edits of one row, moving unopened rows twice and then opening them,
 deleting a row and then editing a row that shifted, duplicating then moving,
-a title change, a form made stale by another editor, an ACF validation error,
+a title change, a form made stale by another editor, an ACF validation error
+(same errors shown, nothing stored, no separate validation request),
 a server failure, a status change (native), and the feature off (native).
 
 ## Save transactions
