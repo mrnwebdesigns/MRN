@@ -146,11 +146,27 @@ mrn_base_stack_save_transaction_acf_end( 42 );
 $GLOBALS['mrn_test_cache']['post_meta:42'] = $seed;
 mrn_txn_expect( false === mrn_txn_write( 'update_post_meta', 'updated_post_meta', 8, 42, 'one', 6 ), 'Nothing is kept after the group closes.' );
 
+// A revision copy keeps the new revision's cache, so each copied value does not reload every earlier one.
+mrn_txn_reset();
+$GLOBALS['mrn_test_cache'] = array( 'post_meta:900' => array(), 'post_meta:42' => $seed );
+mrn_base_stack_save_transaction_revision_begin( 900 );
+mrn_txn_write( 'add_post_meta', 'added_post_meta', 20, 900, 'one', 'a' );
+$cache = mrn_txn_write( 'add_post_meta', 'added_post_meta', 21, 900, 'two', array( 3 ) );
+mrn_txn_expect( array( 'one' => array( 'a' ), 'two' => array( serialize( array( 3 ) ) ) ) === $cache, 'Copied values are appended to the kept revision cache.' );
+mrn_txn_expect( false === mrn_txn_write( 'update_post_meta', 'updated_post_meta', 8, 42, 'one', 'p' ), 'The parent keeps core behaviour during a revision copy.' );
+mrn_base_stack_save_transaction_revision_end( 900 );
+$GLOBALS['mrn_test_cache']['post_meta:900'] = array();
+mrn_txn_expect( false === mrn_txn_write( 'add_post_meta', 'added_post_meta', 22, 900, 'three', 'c' ), 'Nothing is kept after the revision group closes.' );
+
 // Persistent object caches are left alone.
 $GLOBALS['mrn_test_ext']                    = true;
 $GLOBALS['mrn_test_cache']['post_meta:42']  = $seed;
 mrn_base_stack_save_transaction_acf_begin( 42 );
 mrn_txn_expect( false === mrn_txn_write( 'update_post_meta', 'updated_post_meta', 8, 42, 'one', 6 ), 'A persistent cache is not kept.' );
 mrn_base_stack_save_transaction_acf_end( 42 );
+$GLOBALS['mrn_test_cache']['post_meta:900'] = array();
+mrn_base_stack_save_transaction_revision_begin( 900 );
+mrn_txn_expect( false === mrn_txn_write( 'add_post_meta', 'added_post_meta', 23, 900, 'one', 'a' ), 'A persistent cache is not kept for a revision copy.' );
+mrn_base_stack_save_transaction_revision_end( 900 );
 
 echo "save transaction: ok\n";

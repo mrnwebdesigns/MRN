@@ -15,8 +15,9 @@
  * metadata cache is cleared, so a persistent object cache cannot keep values
  * another request read while the transaction was open.
  *
- * While an ACF group is open, the post's runtime metadata cache is updated with
- * each write instead of being reloaded from the database before the next one.
+ * While a group is open, the written post's runtime metadata cache (the page
+ * for an ACF save, the new revision for a revision copy) is updated with each
+ * write instead of being reloaded from the database before the next one.
  *
  * @package mrn-base-stack
  */
@@ -155,7 +156,11 @@ function mrn_base_stack_save_transaction_revision_begin( $revision_id ) {
 	if ( ! $parent || ! mrn_base_stack_save_transaction_enabled() ) {
 		return;
 	}
-	mrn_base_stack_save_transaction_begin( 'revision:' . (int) $revision_id, array( (int) $revision_id, (int) $parent ) );
+	// The copy writes the revision's values one by one, so keep the revision's cache.
+	if ( mrn_base_stack_save_transaction_begin( 'revision:' . (int) $revision_id, array( (int) $revision_id, (int) $parent ) ) && ! wp_using_ext_object_cache() ) {
+		$state         = &mrn_base_stack_save_transaction_state();
+		$state['keep'] = (int) $revision_id;
+	}
 }
 add_action( '_wp_put_post_revision', 'mrn_base_stack_save_transaction_revision_begin', PHP_INT_MIN );
 
