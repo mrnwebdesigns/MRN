@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MRN Editor Lockdown
  * Description: Loads the MRN Editor Lockdown MU plugin from its subfolder.
- * Version: 1.0.35
+ * Version: 1.0.36
  */
 
 defined( 'ABSPATH' ) || exit;

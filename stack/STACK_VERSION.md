@@ -1,7 +1,7 @@
 # Stack Version
 
 ## Candidate Release
-- Stack release: `2026.12.14-fleet-auto-80c6a183e7e0`
+- Stack release: `2026.12.14-fleet-auto-6c3205b342f4`
 - Release date: `2026-12-14`
 - Status: `source snapshot; qualification/publication evidence establishes Fleet readiness; site rollout separate`
 
@@ -22,8 +22,8 @@
 | `mrn-config-helper` | `0.1.75` |
 | `mrn-dashboard-support` | `1.3.0` |
 | `mrn-disable-comments` | `1.2.5` |
-| `mrn-editor-lockdown` | `1.0.35` |
-| `mrn-editor-lockdown-loader` | `1.0.35` |
+| `mrn-editor-lockdown` | `1.0.36` |
+| `mrn-editor-lockdown-loader` | `1.0.36` |
 | `mrn-environment-runtime` | `0.6.1` |
 | `mrn-environment-runtime-loader` | `0.6.1` |
 | `mrn-fontawesome-profile-manager` | `0.5.1` |
