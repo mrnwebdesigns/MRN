@@ -6,9 +6,10 @@
  * mrn_base_stack_save_transaction_enabled filter). ACF writes every submitted
  * value, and copies every value into a new revision, one statement at a time.
  * With autocommit each statement waits for its own durable commit, which is
- * most of a large save's time. Grouping one ACF save, and one revision copy,
- * into a transaction commits once. Every WordPress, ACF and plugin hook still
- * runs as before.
+ * most of a large save's time. Grouping one ACF save, one revision copy, and
+ * the deletion of a revision pruned past the revision limit, into a
+ * transaction commits once. Every WordPress, ACF and plugin hook still runs as
+ * before.
  *
  * If the request ends before a group finishes, the group is rolled back, so a
  * half-written builder never lands. After every commit or rollback the post's
@@ -174,6 +175,38 @@ function mrn_base_stack_save_transaction_revision_end( $revision_id ) {
 	mrn_base_stack_save_transaction_end( 'revision:' . (int) $revision_id );
 }
 add_action( '_wp_put_post_revision', 'mrn_base_stack_save_transaction_revision_end', PHP_INT_MAX );
+
+/**
+ * Open a group before a revision and its values are deleted.
+ *
+ * Saving a page at its revision limit deletes the oldest revision, and core
+ * deletes that revision's values one statement at a time.
+ *
+ * @param int          $post_id Post being deleted.
+ * @param WP_Post|null $post    Post object.
+ * @return void
+ */
+function mrn_base_stack_save_transaction_delete_begin( $post_id, $post = null ) {
+	if ( ! is_object( $post ) || ! isset( $post->post_type ) || 'revision' !== $post->post_type || ! mrn_base_stack_save_transaction_enabled() ) {
+		return;
+	}
+	mrn_base_stack_save_transaction_begin( 'delete:' . (int) $post_id, array( (int) $post_id ) );
+}
+add_action( 'before_delete_post', 'mrn_base_stack_save_transaction_delete_begin', PHP_INT_MIN, 2 );
+
+/**
+ * Commit the delete group once the revision's values are gone.
+ *
+ * delete_post runs after core removes the values and before it removes the
+ * post row, which can return early.
+ *
+ * @param int $post_id Post being deleted.
+ * @return void
+ */
+function mrn_base_stack_save_transaction_delete_end( $post_id ) {
+	mrn_base_stack_save_transaction_end( 'delete:' . (int) $post_id );
+}
+add_action( 'delete_post', 'mrn_base_stack_save_transaction_delete_end', PHP_INT_MAX );
 
 /**
  * Note the post's metadata cache just before the group writes one key.
