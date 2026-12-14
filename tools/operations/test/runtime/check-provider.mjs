@@ -98,10 +98,12 @@ const keySet = createLocalJWKSet({ keys: [{ ...await exportJWK(keys.publicKey), 
 const authConfig = { issuer, audience, verifiedEmailClaims: true, googleWorkspace: { connectionId: 'con_RuntimeFixture' } };
 const authenticate = createAuthenticator(authConfig, keySet, verifyStaff);
 const emails = { '111111': 'alice@mrnwebdesigns.com', '222222': 'bob@mrnwebdesigns.com', '999999': 'missing@mrnwebdesigns.com' };
+// A protected QA job can await an independent review for fifteen minutes.
+// Only this isolated synthetic login gets a fixed twenty-minute lifetime.
 const token = (sub, overrides = {}) => new SignJWT({ scope: 'mrn:operations', [`${audience}/email`]: emails[sub],
   [`${audience}/email_verified`]: true, [`${audience}/identity_provider`]: 'google-oauth2', [`${audience}/google_sub`]: sub,
   [`${audience}/google_connection`]: 'con_RuntimeFixture', ...overrides }).setProtectedHeader({ alg: 'RS256', kid: 'disposable-gateway' })
-  .setIssuer(issuer).setAudience(audience).setSubject(`google-oauth2|${sub}`).setIssuedAt().setExpirationTime('10m').sign(keys.privateKey);
+  .setIssuer(issuer).setAudience(audience).setSubject(`google-oauth2|${sub}`).setIssuedAt().setExpirationTime(editorial && process.env.MRN_DISPOSABLE_PROTECTED_QA === '1' ? '20m' : '10m').sign(keys.privateKey);
 const reserved = createServer(); await new Promise(resolve => reserved.listen(0, '127.0.0.1', resolve));
 const port = reserved.address().port; await new Promise(resolve => reserved.close(resolve));
 const base = `http://127.0.0.1:${port}`;
