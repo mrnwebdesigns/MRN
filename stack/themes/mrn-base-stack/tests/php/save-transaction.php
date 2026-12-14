@@ -169,4 +169,43 @@ mrn_base_stack_save_transaction_revision_begin( 900 );
 mrn_txn_expect( false === mrn_txn_write( 'add_post_meta', 'added_post_meta', 23, 900, 'one', 'a' ), 'A persistent cache is not kept for a revision copy.' );
 mrn_base_stack_save_transaction_revision_end( 900 );
 
+// Deleting a revision pruned past the limit commits its values' deletion once.
+$hooks = $GLOBALS['mrn_test_hooks'];
+mrn_txn_expect( 'mrn_base_stack_save_transaction_delete_begin' === $hooks['before_delete_post'][ PHP_INT_MIN ] && 'mrn_base_stack_save_transaction_delete_end' === $hooks['delete_post'][ PHP_INT_MAX ], 'The delete group wraps the removal of a revision\'s values.' );
+$GLOBALS['mrn_test_ext'] = false;
+$revision                = (object) array( 'post_type' => 'revision' );
+mrn_txn_reset();
+mrn_base_stack_save_transaction_delete_begin( 900, $revision );
+mrn_base_stack_save_transaction_delete_end( 900 );
+mrn_txn_expect( array( 'START TRANSACTION', 'COMMIT' ) === $wpdb->log, 'A revision deletion is one transaction.' );
+mrn_txn_expect( array( 'post_meta:900' ) === $GLOBALS['mrn_test_cleared'], 'The deleted revision\'s cache is cleared.' );
+
+// Other posts, and revisions when the group does not apply, are deleted as before.
+mrn_txn_reset();
+mrn_base_stack_save_transaction_delete_begin( 42, (object) array( 'post_type' => 'page' ) );
+mrn_base_stack_save_transaction_delete_begin( 900 );
+$GLOBALS['mrn_test_enabled'] = false;
+mrn_base_stack_save_transaction_delete_begin( 900, $revision );
+$GLOBALS['mrn_test_enabled'] = true;
+$GLOBALS['mrn_test_admin']   = false;
+mrn_base_stack_save_transaction_delete_begin( 900, $revision );
+$GLOBALS['mrn_test_admin'] = true;
+mrn_base_stack_save_transaction_delete_end( 900 );
+mrn_txn_expect( array() === $wpdb->log, 'No transaction is opened for other deletions.' );
+
+// A revision deleted inside an open group joins it; the group's opener commits.
+mrn_txn_reset();
+mrn_base_stack_save_transaction_acf_begin( 42 );
+mrn_base_stack_save_transaction_delete_begin( 900, $revision );
+mrn_base_stack_save_transaction_delete_end( 900 );
+mrn_txn_expect( array( 'START TRANSACTION' ) === $wpdb->log, 'A nested deletion does not commit the outer group.' );
+mrn_base_stack_save_transaction_acf_end( 42 );
+mrn_txn_expect( array( 'START TRANSACTION', 'COMMIT' ) === $wpdb->log, 'The outer group commits once.' );
+
+// A request that ends during a revision deletion rolls it back, leaving the revision whole.
+mrn_txn_reset();
+mrn_base_stack_save_transaction_delete_begin( 900, $revision );
+mrn_base_stack_save_transaction_abandon();
+mrn_txn_expect( array( 'START TRANSACTION', 'ROLLBACK' ) === $wpdb->log, 'An unfinished revision deletion is rolled back.' );
+
 echo "save transaction: ok\n";

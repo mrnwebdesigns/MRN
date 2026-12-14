@@ -181,7 +181,10 @@ Opt-in: define `MRN_EDITOR_SAVE_TRANSACTION` as `true` (or return true from the
 `mrn_base_stack_save_transaction_enabled` filter). In wp-admin, each ACF save of
 a post (`acf/save_post`, first to last callback) and each copy of values into a
 new revision (`_wp_put_post_revision`, first to last callback) runs in one
-database transaction instead of committing every value on its own. Every
+database transaction instead of committing every value on its own. So does
+deleting a revision (`before_delete_post` to `delete_post`), which happens
+when a save takes a page past its revision limit and core removes the oldest
+revision's values one by one. Every
 WordPress, ACF and plugin hook still runs. A request that ends inside a group
 rolls the group back, so a half-written builder never lands. The post's
 metadata cache is cleared after each commit or rollback.
