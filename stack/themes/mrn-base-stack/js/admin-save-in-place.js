@@ -255,19 +255,30 @@
 		document.dispatchEvent( new CustomEvent( 'mrn:save-in-place-start' ) );
 		announce( config.saving, 'progress' );
 
+		var challenged = {};
 		window.fetch( form.getAttribute( 'action' ) || 'post.php', {
 			method: 'POST',
 			body: data,
 			credentials: 'same-origin',
 			headers: { Accept: 'application/json' }
 		} ).then( function( response ) {
+			// Cloudflare answered with a security check: the request never reached WordPress.
+			if ( response.headers.get( 'cf-mitigated' ) === 'challenge' ) {
+				return challenged;
+			}
 			return response.json().then( function( json ) {
 				return json;
 			}, function() {
 				return null;
 			} );
 		} ).then( function( json ) {
-			if ( json && json.success && json.data ) {
+			if ( json === challenged ) {
+				// Nothing was saved: save the usual way, which the browser can take through the check.
+				document.dispatchEvent( new CustomEvent( 'mrn:save-in-place-failed', { detail: { uncertain: false } } ) );
+				unlock();
+				saving = false;
+				retryNative();
+			} else if ( json && json.success && json.data ) {
 				if ( fold ) {
 					passed();
 				}
