@@ -153,6 +153,50 @@ function mrn_editor_can_delegate_users( WP_User $user ) {
 }
 
 /**
+ * Recognize the native navigation editor and the core AJAX actions it uses.
+ *
+ * @return bool
+ */
+function mrn_editor_is_navigation_request() {
+	global $pagenow;
+
+	if ( ! is_admin() || is_network_admin() || is_user_admin() ) {
+		return false;
+	}
+
+	if ( wp_doing_ajax() ) {
+		// Match core's exact action name. The core handlers authorize the actual operations.
+		$action = $_REQUEST['action'] ?? ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput -- Exact allowlist comparison below.
+		return 'admin-ajax.php' === $pagenow && in_array(
+			$action,
+			array( 'add-menu-item', 'menu-get-metabox', 'menu-locations-save', 'menu-quick-search' ),
+			true
+		);
+	}
+
+	return 'nav-menus.php' === $pagenow && ! isset( $_GET['page'] );
+}
+
+/**
+ * Give Editor-Advanced a direct link to the native navigation editor.
+ *
+ * @return void
+ */
+function mrn_editor_add_navigation_menu() {
+	if ( current_user_can( 'mrn_manage_navigation_menus' ) ) {
+		add_menu_page(
+			__( 'Menus', 'mrn-editor-lockdown' ),
+			__( 'Menus', 'mrn-editor-lockdown' ),
+			'mrn_manage_navigation_menus',
+			'nav-menus.php',
+			'',
+			'dashicons-menu'
+		);
+	}
+}
+add_action( 'admin_menu', 'mrn_editor_add_navigation_menu' );
+
+/**
  * Enforce the Stack allowlist even when AME uses capability comparisons for
  * roles with no explicit configuration.
  *
@@ -194,6 +238,14 @@ function mrn_editor_is_delegated_target( $user_id ) {
  * @return string[]
  */
 function mrn_editor_map_capabilities( $required, $cap, $user_id, $args ) {
+	// Core uses a broad permission for Menus. Remap only direct checks on its native routes.
+	if ( 'edit_theme_options' === $cap && mrn_editor_is_navigation_request() && get_current_user_id() === $user_id ) {
+		$actor = get_userdata( $user_id );
+		if ( $actor && mrn_editor_can_delegate_users( $actor ) ) {
+			return array( 'mrn_manage_navigation_menus' );
+		}
+	}
+
 	if ( ! in_array( $cap, array( 'mrn_edit_global_content', 'edit_user', 'promote_user', 'delete_user', 'remove_user', 'create_app_password', 'list_app_passwords', 'read_app_password', 'edit_app_password', 'delete_app_password', 'delete_app_passwords' ), true ) ) {
 		return $required;
 	}
@@ -237,9 +289,10 @@ function mrn_editor_filter_capabilities( $allcaps, $caps, $args, WP_User $user )
 	$allcaps = array_intersect_key( $allcaps, array_fill_keys( $allowed, true ) );
 
 	if ( mrn_editor_can_delegate_users( $user ) ) {
-		$allcaps['list_users']    = true;
-		$allcaps['edit_users']    = true;
-		$allcaps['promote_users'] = true;
+		$allcaps['mrn_manage_navigation_menus'] = true;
+		$allcaps['list_users']                  = true;
+		$allcaps['edit_users']                  = true;
+		$allcaps['promote_users']               = true;
 
 		// Core can assign the site's default role when a request omits a role.
 		if ( in_array( 'create_users', $caps, true ) ) {
