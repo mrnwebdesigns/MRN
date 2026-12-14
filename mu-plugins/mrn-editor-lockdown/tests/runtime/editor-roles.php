@@ -75,7 +75,10 @@ try {
 	$assert( true, current_user_can( 'edit_user', $editor ), 'Editor retains profile access' );
 	$assert( false, current_user_can( 'edit_user', $subscriber ), 'Editor cannot edit another user' );
 
+	$navigation_capability = 'mrn_manage_navigation_menus';
+	$assert( false, current_user_can( $navigation_capability ), 'Editor has no dedicated navigation capability' );
 	wp_set_current_user( $advanced );
+	$assert( true, current_user_can( $navigation_capability ), 'Advanced has the dedicated navigation capability' );
 	$assert( true, current_user_can( 'edit_user', $subscriber ), 'Advanced can edit an approved account' );
 	$assert( true, current_user_can( 'promote_user', $subscriber ), 'Advanced can change an approved role' );
 	$assert( true, current_user_can( 'create_users' ), 'Advanced can create users when the default role is safe' );
