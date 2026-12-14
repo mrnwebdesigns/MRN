@@ -23,7 +23,7 @@ The Stack profile selects **36 standard plugins**. The plain profile selects **3
 | MRN Font Awesome Profile Manager (`mrn-fontawesome-profile-manager`) | 0.5.1 | all |
 | MRN Google Fonts (`mrn-google-fonts`) | 1.0.7 | all |
 | MRN Config Helper (`mrn-config-helper`) | 0.1.75 | all |
-| MRN Media Tools (`mrn-media-bulk-tools`) | 0.13.1 | all |
+| MRN Media Tools (`mrn-media-bulk-tools`) | 0.13.2 | all |
 | MRN Mega Menu (`mrn-mega-menu`) | 0.17.3 | all |
 | MRN reCAPTCHA Enterprise Manager (`mrn-recaptcha-enterprise-manager`) | 0.2.5 | all |
 | MRN Stack Deployment Agent (`mrn-stack-deployment-agent`) | 0.3.10 | all |

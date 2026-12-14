@@ -238,15 +238,15 @@
       "name": "MRN Media Tools",
       "package": "mrn-media-bulk-tools.zip",
       "profile": "all",
-      "sha256": "90efadf55ba0f8ca0a6f35326e5bda3bb8e1fc2749d14b89cdd400b15e020ec6",
-      "size_bytes": 51260,
+      "sha256": "8be28cffe5f6e2300f7016600019ffb30514c727183fcbbf550ccc71ab5c3d83",
+      "size_bytes": 53973,
       "slug": "mrn-media-bulk-tools",
       "source": {
-        "commit": "7c303fb50b35d798ad1e00d3e98682af2158353a",
+        "commit": "f810de35fa918a9d44135fd6aee10c102be542ca",
         "repository": "mrn-media-bulk-tools",
         "type": "git"
       },
-      "version": "0.13.1"
+      "version": "0.13.2"
     },
     {
       "main_file": "mrn-mega-menu/mrn-mega-menu.php",
@@ -574,7 +574,7 @@
       "version": "0.1.2"
     }
   ],
-  "release_id": "2026.12.14-fleet-auto-26cbcb8dc3ef",
+  "release_id": "2026.12.14-fleet-auto-80c6a183e7e0",
   "schema_version": 1,
   "scope": "new-site-bootstrap-inputs",
   "stack_plugin_count": 36

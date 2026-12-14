@@ -2787,6 +2787,35 @@
         "preserve_active_state": true
       },
       "version": "0.15.12"
+    },
+    {
+      "current_distribution": "standard-bootstrap",
+      "package": {
+        "filename": "mrn-media-bulk-tools-0.13.2-f810de35fa91.zip",
+        "main_file": "mrn-media-bulk-tools/mrn-media-bulk-tools.php",
+        "path": "releases/stack-plugins/mrn-media-bulk-tools-0.13.2-f810de35fa91.zip",
+        "sha256": "8be28cffe5f6e2300f7016600019ffb30514c727183fcbbf550ccc71ab5c3d83",
+        "size_bytes": 53973
+      },
+      "runtime_type": "standard-plugin",
+      "slug": "mrn-media-bulk-tools",
+      "source": {
+        "git_commit": "f810de35fa918a9d44135fd6aee10c102be542ca",
+        "path": "/Users/khofmeyer/Development/MRN-plugins/mrn-media-bulk-tools",
+        "repository": "mrnwebdesigns/mrn-media-bulk-tools"
+      },
+      "target_tier": "platform-required",
+      "tree": {
+        "file_count": 31,
+        "hash_algorithm": "sha256-tree-v1",
+        "sha256": "2c532ac347691b86cbcb852a4610265a31ad6be6cca7815c86232f655e4b3ec8"
+      },
+      "update_policy": {
+        "mode": "upgrade-only",
+        "new_install": "requires-separate-owner-authorization-and-plan",
+        "preserve_active_state": true
+      },
+      "version": "0.13.2"
     }
   ],
   "schema_version": 1

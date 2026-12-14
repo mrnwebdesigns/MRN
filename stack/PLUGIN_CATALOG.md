@@ -28,7 +28,7 @@ The exact new-site selection and package versions are listed in [BOOTSTRAP_RELEA
 | `mrn-schema-bridge` | 0.7.2 | MU loader | Platform required | Normalizes provider and theme schema behavior, including automatic Article and visible-content JobPosting contracts. |
 | `mrn-active-style-guide` | 0.2.5 | MU loader | Platform required | Logged-in design-system reference, site-aware Layout Library, illustrative visual references, and preview-fixture diagnostics. |
 | `mrn-config-helper` | 0.1.75 | Standard bootstrap | Platform required | Provides the shared site configuration shell, native SEOPress breadcrumb integration and launch/admin integrations; retired SendGrid and GTM Injector controls and synchronization, and the custom breadcrumb editor, are excluded. |
-| `mrn-media-bulk-tools` | 0.13.1 | Standard bootstrap | Platform required | Media audit, usage indexing, and bulk maintenance; exact version and tree are enforced by the full Stack release lock. |
+| `mrn-media-bulk-tools` | 0.13.2 | Standard bootstrap | Platform required | Media audit, usage indexing, and bulk maintenance; exact version and tree are enforced by the full Stack release lock. |
 | `mrn-stack-deployment-agent` | 0.3.10 | Standard bootstrap | Platform required | Provides the MainWP-authenticated, checksum-verified Stack deployment target, exact child-theme preservation, and environment-aware secret-free managed-credential readiness. |
 | `mrn-universal-sticky-bar` | 1.3.0 | Standard bootstrap | Platform required | Provides the shared settings/editor action bar; independently released for non-Stack use. |
 
