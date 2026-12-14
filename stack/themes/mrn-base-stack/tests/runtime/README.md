@@ -161,6 +161,10 @@ matches is refused before anything is written (JSON for a save in place, a 409
 page otherwise). If a save does not confirm, unopened rows stop loading until
 the page is reloaded.
 
+When Cloudflare answers the background request with a security check (a
+`cf-mitigated: challenge` response), the request never reached WordPress, so
+the editor submits the form natively instead, and the browser can pass the check.
+
 `php tests/php/save-in-place.php` covers when a save is answered in place;
 `php tests/php/lazy-saved-rows.php` covers the position map and stale forms.
 Runtime qualification on an isolated Local Hub copy must check, with both
