@@ -1,7 +1,7 @@
 # Stack Version
 
 ## Candidate Release
-- Stack release: `2026.12.14-fleet-auto-26cbcb8dc3ef`
+- Stack release: `2026.12.14-fleet-auto-80c6a183e7e0`
 - Release date: `2026-12-14`
 - Status: `source snapshot; qualification/publication evidence establishes Fleet readiness; site rollout separate`
 
@@ -32,7 +32,7 @@
 | `mrn-hierarchical-menu-taxonomies` | `0.1.1` |
 | `mrn-layout-import-export` | `0.1.3` |
 | `mrn-loader` | `1.6.2` |
-| `mrn-media-bulk-tools` | `0.13.1` |
+| `mrn-media-bulk-tools` | `0.13.2` |
 | `mrn-mega-menu` | `0.17.3` |
 | `mrn-public-security-hardening` | `0.4.4` |
 | `mrn-public-security-hardening-loader` | `0.4.4` |
