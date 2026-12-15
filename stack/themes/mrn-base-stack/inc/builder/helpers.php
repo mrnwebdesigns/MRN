@@ -9446,12 +9446,55 @@ add_filter( 'acf/load_field/type=repeater', 'mrn_base_stack_apply_primary_repeat
 /**
  * Recursively apply the shared primary-layout field contract.
  *
+ * Nested builders (tabs, cards, columns) carry copies of the same layouts, so
+ * one request reshapes each layout many times with identical input. The
+ * reshaping depends only on its arguments, so a layout's result is reused for
+ * the rest of the request when the same fields come in again. The
+ * mrn_base_stack_layout_contract_memo_enabled filter turns this off.
+ *
  * @param array<int, mixed> $fields ACF field definitions.
  * @param bool              $inject_internal_name Whether to inject the editor-only internal name field.
  * @param string            $layout_name Builder layout name.
  * @return array<int, mixed>
  */
 function mrn_base_stack_apply_primary_layout_field_contract( array $fields, $inject_internal_name = true, $layout_name = '' ) {
+	static $memo    = array();
+	static $enabled = null;
+
+	if ( ! $inject_internal_name ) {
+		return mrn_base_stack_apply_primary_layout_field_contract_uncached( $fields, $inject_internal_name, $layout_name );
+	}
+
+	if ( null === $enabled ) {
+		$enabled = (bool) apply_filters( 'mrn_base_stack_layout_contract_memo_enabled', true );
+	}
+
+	if ( ! $enabled ) {
+		return mrn_base_stack_apply_primary_layout_field_contract_uncached( $fields, $inject_internal_name, $layout_name );
+	}
+
+	try {
+		$memo_key = md5( serialize( array( $fields, (string) $layout_name ) ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- In-request cache key only; never stored or unserialized.
+	} catch ( Throwable $e ) {
+		return mrn_base_stack_apply_primary_layout_field_contract_uncached( $fields, $inject_internal_name, $layout_name );
+	}
+
+	if ( ! array_key_exists( $memo_key, $memo ) ) {
+		$memo[ $memo_key ] = mrn_base_stack_apply_primary_layout_field_contract_uncached( $fields, $inject_internal_name, $layout_name );
+	}
+
+	return $memo[ $memo_key ];
+}
+
+/**
+ * Apply the shared primary-layout field contract without the request memo.
+ *
+ * @param array<int, mixed> $fields ACF field definitions.
+ * @param bool              $inject_internal_name Whether to inject the editor-only internal name field.
+ * @param string            $layout_name Builder layout name.
+ * @return array<int, mixed>
+ */
+function mrn_base_stack_apply_primary_layout_field_contract_uncached( array $fields, $inject_internal_name = true, $layout_name = '' ) {
 	$layout_name       = sanitize_key( (string) $layout_name );
 	$normalized_fields = array();
 
