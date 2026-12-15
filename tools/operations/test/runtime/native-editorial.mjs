@@ -238,7 +238,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     registry: { version: 1, websites: [{ id: 'native-editorial-fixture', name: 'Owned editorial fixture', environments: [{ name: 'development', url: origin, management: 'mainwp', backup: 'updraft', sources: ['mainwp'], coordination: { exclusiveWriter: 'mrn-operations', evidenceRef: 'owned-disposable-network', validUntil: new Date(Date.now() + 3600000).toISOString() } }] }] },
     configure(service) {
       service.contentWorkflow = new ContentWorkflow(service, { qa });
-      if (acf && protectedQa) { service.editorialSurface = true; service.readOnlyCodeInspection = false; }
+      if (protectedQa) { service.editorialSurface = true; service.readOnlyCodeInspection = false; }
       const original = service.session.bind(service);
       service.session = async (...args) => observeRecovery(await original(...args));
     },

@@ -1,0 +1,65 @@
+diff --git a/.github/workflows/operations-ci.yml b/.github/workflows/operations-ci.yml
+index c20b321f..00746055 100644
+--- a/.github/workflows/operations-ci.yml
++++ b/.github/workflows/operations-ci.yml
+@@ -812,6 +812,13 @@ jobs:
+             assert.equal(entry.repository, repository); assert.match(entry.commit, /^[a-f0-9]{40}$/);
+             appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${entry.commit}\n`);
+           }
++          if (a.providerFixture !== undefined) {
++            assert.equal(process.env.EDITORIAL_PROTECTED_QA, 'true');
++            assert.deepEqual(Object.keys(a.providerFixture).sort(), ['commit','repository']);
++            assert.equal(a.providerFixture.repository, 'mrnwebdesigns/mrn-mainwp-operations-api');
++            assert.equal(a.providerFixture.commit, '5e5e621759bd4bb596f1c9903ab77936fe087969');
++            appendFileSync(process.env.GITHUB_OUTPUT, 'providerFixture=' + a.providerFixture.commit + '\n');
++          }
+           JS
+       - name: Read existing private fixture sources
+         id: source-token
+@@ -831,6 +838,14 @@ jobs:
+           token: ${{ steps.source-token.outputs.token }}
+           path: .runtime/editorial-provider
+           persist-credentials: false
++      - uses: actions/checkout@v4
++        if: steps.sources.outputs.providerFixture != ''
++        with:
++          repository: mrnwebdesigns/mrn-mainwp-operations-api
++          ref: ${{ steps.sources.outputs.providerFixture }}
++          token: ${{ steps.source-token.outputs.token }}
++          path: .runtime/editorial-provider-fixture
++          persist-credentials: false
+       - uses: actions/checkout@v4
+         with:
+           repository: mrnwebdesigns/mrn-code-qa-runner
+@@ -869,6 +884,8 @@ jobs:
+         run: python3 tools/operations/test/runtime/stage-acf-private-fixture.py
+       - name: Exercise MCP previews or independently approved disposable edits
+         env:
++          EDITORIAL_PROVIDER_FIXTURE: ${{ steps.sources.outputs.providerFixture }}
++          EDITORIAL_PROVIDER_COMMIT: ${{ steps.sources.outputs.provider }}
+           EDITORIAL_EXECUTE: ${{ inputs.editorial_execute }}
+           EDITORIAL_PROTECTED_QA: ${{ inputs.editorial_protected_qa }}
+           MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY: ${{ inputs.editorial_protected_qa && secrets.MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY || '' }}
+@@ -888,7 +905,7 @@ jobs:
+             [[ -z "$MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY" ]]
+             export MRN_DISPOSABLE_PROTECTED_QA=0
+           fi
+-          if [[ "$EDITORIAL_PROTECTED_QA" == true ]]; then
++          if [[ "$EDITORIAL_PROTECTED_QA" == true && -z "$EDITORIAL_PROVIDER_FIXTURE" ]]; then
+           node --input-type=module <<'JS_NATIVE_IMAGE'
+           import { pinNativeRuntime } from './.runtime/runner/test/native-profile-capture.mjs';
+           pinNativeRuntime('.runtime/editorial-provider');
+@@ -919,7 +936,12 @@ jobs:
+           export MRN_GATEWAY_NATIVE_QA_EVIDENCE="$RUNNER_TEMP/native-editorial-qa"
+           export MRN_EDITORIAL_PREVIEW_ONLY=1
+           if [[ "$EDITORIAL_EXECUTE" == true ]]; then export MRN_EDITORIAL_PREVIEW_ONLY=0; fi
+-          .runtime/editorial-provider/tests/runtime/run-dashboard-api.sh
++          if [[ -n "$EDITORIAL_PROVIDER_FIXTURE" ]]; then
++            [[ "$EDITORIAL_PROTECTED_QA" == true && "$EDITORIAL_SSH" == false ]]
++            python3 .runtime/editorial-provider/tests/runtime/prepare-editorial-compat.py --fixture-root "$PWD/.runtime/editorial-provider-fixture" --runner-root "$PWD/.runtime/runner" --candidate-commit "$EDITORIAL_PROVIDER_COMMIT"
++          else
++            .runtime/editorial-provider/tests/runtime/run-dashboard-api.sh
++          fi
+       - name: Retain closed editorial evidence only
+         if: always()
+         uses: actions/upload-artifact@v4

@@ -56,7 +56,7 @@ test('bounded profile parser, redaction and cleanup failure tests', () => {
 
 test('ordinary integration workflow matches its reviewed checksum and profile stop precedes capture', () => {
   const candidate = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
-  assert.equal(createHash('sha256').update(candidate).digest('hex'), '40530f07e7c5d7f7376785d92daab2dd2bdf812f29873985f353160e6aa847c7');
+  assert.equal(createHash('sha256').update(candidate).digest('hex'), '96b74fc9ef6f7c2f5f4863b2d8aef7487d81bc4a67d0d32c9271b5b1a64a968a');
   // Reverse only the exact protected-editorial/ACF fixture delta in a disposable directory.
   // Both original provenance checks below remain byte-for-byte enforced.
   const directory=mkdtempSync(join(tmpdir(),'mrn-workflow-baseline-'));
@@ -64,6 +64,13 @@ test('ordinary integration workflow matches its reviewed checksum and profile st
   try {
     mkdirSync(join(directory,'.github/workflows'),{recursive:true});
     writeFileSync(join(directory,'.github/workflows/operations-ci.yml'),candidate);
+    // Reverse only the additional current-provider composition, preserving
+    // the original protected/ordinary workflow checksums below.
+    const currentPatch=fileURLToPath(new URL('./fixtures/native-current-provider-workflow.patch',import.meta.url));
+    assert.equal(createHash('sha256').update(readFileSync(currentPatch)).digest('hex'), '1e986dfa32171defcb1cc65c4382316c7a45db9dc20a38c21cf2c5ddf021de3c');
+    execFileSync('git',['apply','--reverse','--check',currentPatch],{cwd:directory,stdio:'pipe'});
+    execFileSync('git',['apply','--reverse',currentPatch],{cwd:directory,stdio:'pipe'});
+    assert.equal(createHash('sha256').update(readFileSync(join(directory,'.github/workflows/operations-ci.yml'))).digest('hex'), '40530f07e7c5d7f7376785d92daab2dd2bdf812f29873985f353160e6aa847c7');
     const patch=fileURLToPath(new URL('./fixtures/native-protected-workflow.patch',import.meta.url));
     execFileSync('git',['apply','--reverse','--check',patch],{cwd:directory,stdio:'pipe'});
     execFileSync('git',['apply','--reverse',patch],{cwd:directory,stdio:'pipe'});
