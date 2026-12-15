@@ -206,6 +206,18 @@ revision values. `php tests/php/revision-meta-bulk.php` covers it; runtime
 qualification compares the newest revision's rows, in order, with ACF's own
 copy of the same save.
 
+While ACF writes a page during a save with transactions on, its whole-key
+deletes, its adds, and its updates of held or missing keys are held and then
+written right after ACF's save as one DELETE per batch of keys plus multi-row
+INSERTs (`inc/editor-acf-meta-buffer.php`; the
+`mrn_base_stack_bulk_acf_meta_enabled` filter turns it off). Reads of a held
+key see the held values; a failed statement is rolled back to a savepoint and
+the writes replayed one by one. `php tests/php/acf-meta-buffer.php` runs 3,000
+random sequences of writes and reads against a copy of core's metadata API and
+requires the same reads and stored values with and without holding; runtime
+qualification compares a page's rows after deleting and moving builder rows
+with the same saves written natively.
+
 `php tests/php/save-transaction.php` covers when a group opens, commits and
 rolls back, and the cache updates. Runtime qualification on an isolated Local
 Hub copy must repeat the save-in-place and deferred-row checks with the flag on,
