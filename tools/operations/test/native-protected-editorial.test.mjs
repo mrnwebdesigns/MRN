@@ -97,10 +97,12 @@ test('protected runtime enrollment never replaces the accepted keyless source ba
  const original=JSON.parse(readFileSync(new URL('./runtime/editorial-sources.json',import.meta.url)));
  const protectedSource=JSON.parse(readFileSync(new URL('./runtime/protected-editorial-sources.json',import.meta.url)));
  assert.equal(original.runner.commit,'82782c9df6f982af9daadb1248b3a1c6877b71ed');
- // Independently reviewed PR 20 head 5805d5f; merged tree 208f63c is identical.
- // Earlier core acceptance retains its immutable 1d986a3 source receipt.
- assert.equal(protectedSource.runner.commit,'17b3c0e949a898d91d4cd22e640e00462919c3fe');
- assert.deepEqual(protectedSource.provider,original.provider);
+ // Current-provider compatibility PR 23 has the exact reviewed fc458711 tree.
+ // Earlier core and ACF acceptance receipts retain their original source pins.
+ assert.equal(protectedSource.runner.commit,'f2e10d25330cf4044154b201f9071980763d18ae');
+ assert.deepEqual(protectedSource.provider,{repository:'mrnwebdesigns/mrn-mainwp-operations-api',commit:'756f0d14977617e2b41b8db8603e43ae54bbdaae'});
+ assert.deepEqual(protectedSource.providerFixture,original.provider);
+ assert.equal(original.provider.commit,'5e5e621759bd4bb596f1c9903ab77936fe087969');
  assert.equal(original.transport.commit,'6c6248615453d72b9de97221c3778df58dda9ad8');
  assert.equal(original.transport.packageLockSha256,'733a59c763cc9f87c05f354d3e89db9be5d0cbacb760ec1131a70fdf6e63b99a');
  assert.equal(protectedSource.transport.repository,original.transport.repository);
