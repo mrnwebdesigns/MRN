@@ -52,17 +52,26 @@ export function createMcp(service, actor, { publicUrl } = {}) {
   const readOnly = service.readOnlySurface === true;
   requireThat(!readOnly || (service.writesEnabled === false && service.registry.approvedTeam && typeof service.verifyStaff === 'function'),
     'AUTH_CONFIG', 'The read-only surface requires approved individual Google authorization and disabled writes.');
-  const codeInspection = !readOnly || service.readOnlyCodeInspection !== false;
+  const editorialPublication = service.editorialSurface === true;
+  requireThat(!editorialPublication || (!readOnly && service.registry.approvedTeam && typeof service.verifyStaff === 'function'
+    && service.contentWorkflow && !service.codeWorkflow && service.readOnlyCodeInspection === false),
+    'AUTH_CONFIG', 'Editorial publication requires current Google authority, protected content workflow and withheld code capabilities.');
+  const codeInspection = service.readOnlyCodeInspection !== false;
+  const editorialTools = new Set([...publishedReads].filter(name => name !== 'inspect_website_code')
+    .concat(['inspect_content_record', 'prepare_content_edit', 'approve_operation', 'execute_operation', 'prepare_rollback']));
   const instructions = readOnly
     ? readOnlyGuide + (codeInspection ? ' Inspect a permitted exact CSS, PHP or JS checksum. Source is never returned.' : '')
-    : guide;
+    : editorialPublication
+      ? 'Inspect websites and existing content through the qualified read tools. Prepare one supported title, body or scalar ACF edit, review its exact preview, explicitly approve and execute it, then independently verify it. Each forward or inverse requires protected QA, backup, recovery, locking and audit. Draft creation, publication/status changes, code, plugin/theme mutations and worker execution are unavailable.'
+      : guide;
   // Bound structural work before Zod validation, including unknown properties.
   // The largest supported request is 25 flat Fleet targets; HTTP also caps bytes.
   const server = new McpServer({ name: 'mrn-website-operations', title: 'MRN Website Operations', version: '0.1.0' },
     { instructions, maxToolInputElements: 1024 });
   const descriptors = [];
   const register = (name, description, schema, readOnlyHint, fn) => {
-    if (readOnly && (!publishedReads.has(name) || (!codeInspection && name === 'inspect_website_code'))) return;
+    if ((readOnly && !publishedReads.has(name)) || (editorialPublication && !editorialTools.has(name))
+      || (!codeInspection && name === 'inspect_website_code')) return;
     const annotations = { readOnlyHint,
       destructiveHint: ['execute_operation', 'reconcile_operation', 'approve_code_source'].includes(name),
       idempotentHint: readOnlyHint || name.startsWith('prepare_content_') || ['prepare_repair', 'prepare_rollback', 'prepare_code_edit', 'approve_operation', 'execute_operation', 'reconcile_operation'].includes(name),

@@ -72,7 +72,7 @@ test('checksum withholding is opt-in and limited to the read-only launch', t => 
   assert.equal(loadConfig(f.file).config.readOnlyCodeInspection, true);
   f.config.readOnlyCodeInspection = false;
   f.save();
-  assert.throws(() => loadConfig(f.file), /withheld only on the read-only surface/);
+  assert.throws(() => loadConfig(f.file), /withheld only on the read-only or editorial surface/);
   f.config.readOnlySurface = true;
   f.save();
   assert.equal(loadConfig(f.file).config.readOnlyCodeInspection, false);
@@ -188,4 +188,39 @@ test('content approval repository is explicitly pinned before state or credentia
     writeFileSync(f.config.contentEdits.policyPath, JSON.stringify({ ...f.content, approval: { ...f.content.approval, ...change } }));
     assert.throws(() => loadConfig(f.file));
   }
+});
+
+test('editorial publication validates protected content-only configuration without opening credentials or state', t => {
+  const f=fixture(t,['content']);Object.assign(f.config,{editorialSurface:true,readOnlyCodeInspection:false});
+  delete f.config.qa;
+  f.content.approval={repository:'mrnwebdesigns/MRN',repositoryId:1202407760,workflowPath:'.github/workflows/content-qa-approval.yml',
+    workflowSha256:'5ebfcc3b2ff8198620536e07cb197f78772dda76771c77f9b965828e2839c389',
+    environment:'mrn-content-approval',reviewerId:310626530,maxAgeSeconds:900};
+  f.config.github.repositories['mrnwebdesigns/MRN']=1202407760;
+  writeFileSync(f.config.contentEdits.policyPath,JSON.stringify(f.content));
+  f.save();const loaded=loadConfig(f.file);assert.equal(loaded.config.editorialSurface,true);
+  assert.equal(loaded.config.writesEnabled,false);assert.equal(existsSync(f.config.stateDir),false);
+  const mutations=[
+    c=>{c.readOnlySurface=true;},c=>{c.readOnlyCodeInspection=true;},c=>{delete c.contentEdits;},
+    c=>{delete c.github;},c=>{delete c.delegation;},c=>{delete c.auth.googleWorkspace;},
+    c=>{c.contentAccess=true;},c=>{c.content={restKeyEnv:'UNREAD_REST_KEY'};},
+    c=>{c.code={policyPath:f.config.contentEdits.policyPath};},
+    c=>{c.qa={executable:'/unread/qa'};},c=>{c.emailAudit={enginePath:'/unread/engine',engineSha256:'a'.repeat(64)};},
+  ];
+  const original=structuredClone(f.config);
+  for(const mutate of mutations){f.config=Object.assign(f.config,structuredClone(original));mutate(f.config);f.save();
+    assert.throws(()=>loadConfig(f.file));assert.equal(existsSync(f.config.stateDir),false);
+    for(const key of Object.keys(f.config))delete f.config[key];Object.assign(f.config,structuredClone(original));
+  }
+  f.save();
+  const originalApproval=structuredClone(f.content.approval);
+  delete f.content.approval;writeFileSync(f.config.contentEdits.policyPath,JSON.stringify(f.content));
+  assert.throws(()=>loadConfig(f.file),{code:'CONTENT_APPROVAL_POLICY'});
+  f.content.approval={...originalApproval,mode:'owner-authorized-fixture',workflowPath:'.github/workflows/native-fixture-approval.yml',
+    workflowRef:'codex/enhanced-mcp-workflows',workflowSha256:'c80fb3dc53bcadc93e9e574f120e7547350e838bd50a2fcb0455bb9638a51b32',
+    environment:'mrn-native-fixture-approval',reviewerId:273106862,parentRunId:1,parentCommit:'a'.repeat(40)};
+  writeFileSync(f.config.contentEdits.policyPath,JSON.stringify(f.content));
+  assert.throws(()=>loadConfig(f.file),{code:'CONTENT_APPROVAL_POLICY'});
+  assert.equal(existsSync(f.config.stateDir),false);
+
 });

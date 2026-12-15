@@ -27,7 +27,7 @@ async function readBody(req, { limit = 65536, canonical = false } = {}) {
 }
 export function createHttpServer({ service, authenticate, publicUrl, issuer, origins = [], accessVeto = null, managementAccessVeto = null, existingManagementAccessVeto = null, managementEvidence = null, managementWorker = null, existingManagementWorker = null, existingWorkerBootstrap = null, managementSource = null, managementSourceContext = null }) {
   const canonical = new URL(publicUrl); const rate = new Map(); let active = 0;
-  requireThat(!service?.readOnlySurface || !(accessVeto || managementAccessVeto || existingManagementAccessVeto || managementEvidence || managementWorker || existingManagementWorker || existingWorkerBootstrap || managementSource || managementSourceContext),
+  requireThat(!(service?.readOnlySurface || service?.editorialSurface) || !(accessVeto || managementAccessVeto || existingManagementAccessVeto || managementEvidence || managementWorker || existingManagementWorker || existingWorkerBootstrap || managementSource || managementSourceContext),
     'AUTH_CONFIG', 'Private write and worker routes are excluded from the read-only launch.');
   requireThat(!(accessVeto || managementAccessVeto || existingManagementAccessVeto || managementEvidence || managementWorker || existingManagementWorker || existingWorkerBootstrap || managementSource || managementSourceContext) || canonical.origin === delegationIssuer, 'ACCESS_TRANSPORT', 'Private access callbacks require the fixed MRN gateway origin.');
   let controlActive = 0, controlCount = 0, controlUntil = 0;

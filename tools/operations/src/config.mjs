@@ -17,7 +17,7 @@ export const configSchema = z.object({
   registryPath: absolute.optional(), policyPath: absolute, qualificationsPath: absolute, stateDir: absolute, repositoryRoot: absolute,
   discovery: z.object({ localHubRoots: z.array(absolute).max(10).default([]) }).strict().optional(),
   recoveryEvidencePath: absolute.optional(),
-  artifactRoots: z.array(absolute).min(1), writesEnabled: z.boolean().default(false), readOnlySurface: z.boolean().default(false),
+  artifactRoots: z.array(absolute).min(1), writesEnabled: z.boolean().default(false), readOnlySurface: z.boolean().default(false), editorialSurface: z.boolean().default(false),
   readOnlyCodeInspection: z.boolean().default(true),
   sourceRepositories: z.record(z.string(), absolute),
   delegation: z.object({ keyId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), privateKeyPath: absolute }).strict().optional(),
@@ -35,8 +35,12 @@ export const configSchema = z.object({
   .refine(config => !config.readOnlySurface || Boolean(config.auth.googleWorkspace && config.delegation && !config.writesEnabled
     && !config.github && !config.contentAccess && !config.emailAudit && !config.content),
   { path: ['readOnlySurface'], message: 'The read-only release needs signed individual Google delegation and excludes write, raw REST, audit-export and worker capabilities.' })
-  .refine(config => config.readOnlySurface || config.readOnlyCodeInspection,
-    { path: ['readOnlyCodeInspection'], message: 'Code inspection can be withheld only on the read-only surface.' })
+  .refine(config => !config.editorialSurface || Boolean(!config.readOnlySurface && config.auth.googleWorkspace && config.delegation
+    && config.github && config.contentEdits && !config.code && !config.content && !config.contentAccess && !config.emailAudit && !config.qa
+    && config.readOnlyCodeInspection === false),
+    { path: ['editorialSurface'], message: 'Editorial publication requires individual Google delegation, protected content QA and withheld code, REST, worker and repair capabilities.' })
+  .refine(config => config.readOnlySurface || config.editorialSurface || config.readOnlyCodeInspection,
+    { path: ['readOnlyCodeInspection'], message: 'Code inspection can be withheld only on the read-only or editorial surface.' })
   .refine(config => Boolean(config.delegation) === Boolean(config.auth.googleWorkspace) && (!config.auth.googleWorkspace || config.auth.verifiedEmailClaims),
     { path: ['delegation'], message: 'Google-only membership and request delegation must be enabled together with verified resource-bound claims.' })
   .refine(config => !config.content || Boolean(config.auth.googleWorkspace),
@@ -63,6 +67,8 @@ export function loadConfig(file) {
     code: config.code ? codePolicySchema.parse(readJson(config.code.policyPath)) : null,
     content: config.contentEdits ? contentQaPolicySchema.parse(readJson(config.contentEdits.policyPath)) : null,
   };
+  requireThat(!config.editorialSurface || (workflowPolicies.content?.approval && !workflowPolicies.content.approval.mode),
+    'CONTENT_APPROVAL_POLICY', 'Hosted editorial publication requires the existing production approval route; disposable owner automation cannot authorize it.');
   const repositories = new Set(Object.values(workflowPolicies).filter(Boolean).map(policy => policy.repository));
   const contentApproval = workflowPolicies.content?.approval;
   if (contentApproval) {

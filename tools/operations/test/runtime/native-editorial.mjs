@@ -238,6 +238,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     registry: { version: 1, websites: [{ id: 'native-editorial-fixture', name: 'Owned editorial fixture', environments: [{ name: 'development', url: origin, management: 'mainwp', backup: 'updraft', sources: ['mainwp'], coordination: { exclusiveWriter: 'mrn-operations', evidenceRef: 'owned-disposable-network', validUntil: new Date(Date.now() + 3600000).toISOString() } }] }] },
     configure(service) {
       service.contentWorkflow = new ContentWorkflow(service, { qa });
+      if (acf && protectedQa) { service.editorialSurface = true; service.readOnlyCodeInspection = false; }
       const original = service.session.bind(service);
       service.session = async (...args) => observeRecovery(await original(...args));
     },
@@ -367,6 +368,15 @@ export function nativeEditorialRequester(token, call, subject) {
   return async (method, params) => call(await token(subject, overrides), method, params);
 }
 export async function checkNativeEditorial({ fixture, token, call, toolResult, pass, service, store, report, network }) {
+  if (service.editorialSurface) {
+    const observed = await call(await token('111111'));
+    assert.equal(observed.status, 200);
+    const names = observed.body.result.tools.map(t => t.name).sort();
+    assert.deepEqual(names, ['list_websites','read_website_details','search_website_content','read_website_content','inspect_website',
+      'get_operation','website_history','inspect_content_record','prepare_content_edit','approve_operation','execute_operation','prepare_rollback'].sort());
+    report.editorialCatalogVerified = true; report.editorialPublishedTools = names;
+    pass('Exact editorial-only MCP catalog retains seven reads and five guarded existing-record tools; no code, draft, status or worker tools');
+  }
   const alice = nativeEditorialRequester(token, call, '111111');
   const bob = nativeEditorialRequester(token, call, '222222');
   const invoke = async (name, args, requester = alice) => toolResult(await requester('tools/call', { name, arguments: args }));

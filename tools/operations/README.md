@@ -433,3 +433,20 @@ fingerprint. The content signing key stays in the separate private runner.
 No production credential, new service or production execution path is added.
 The private runner pin must equal independently reviewed main before dispatch;
 an unmerged candidate deliberately fails closed.
+
+
+### Restricted editorial publication
+
+The opt-in editorialSurface mode publishes the seven qualified read tools plus
+inspect_content_record, prepare_content_edit, approve_operation,
+execute_operation and prepare_rollback. It requires approved individual
+Google delegation and the existing protected content-QA/production approval
+route. Set readOnlySurface to false and readOnlyCodeInspection to false;
+keep code, raw REST, private worker, email-audit and repair-QA configuration
+absent. writesEnabled remains a separate, explicit execution gate.
+
+Draft creation, status changes, code/Fleet operations and private execution
+routes are unavailable. Generic approval/execution/rollback reject other
+operation kinds. The existing full and seven-tool read-only publications
+retain their defaults. Disposable owner automation cannot authorize a hosted
+editorial configuration. This source mode does not update or activate a host.

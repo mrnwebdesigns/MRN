@@ -11,9 +11,9 @@ import { acfScalar } from './content.mjs';
 import { managementCall } from './content-management-contract.mjs';
 
 export class Operations {
-  constructor({ registry, store, connect, fleet, publicProbe, writesEnabled = false, readOnlySurface = false, readOnlyCodeInspection = true, qa = null, recoveryEvidence = null, discovery = null, content = null, verifyStaff = null }) {
+  constructor({ registry, store, connect, fleet, publicProbe, writesEnabled = false, readOnlySurface = false, editorialSurface = false, readOnlyCodeInspection = true, qa = null, recoveryEvidence = null, discovery = null, content = null, verifyStaff = null }) {
     requireThat(!readOnlySurface || (!writesEnabled && registry.approvedTeam && typeof verifyStaff === 'function'), 'AUTH_CONFIG', 'The read-only surface requires existing individual Google verification and disabled writes.');
-    Object.assign(this, { registry, store, connect, fleet, publicProbe, writesEnabled, readOnlySurface, readOnlyCodeInspection, qa, recoveryEvidence, discovery, content, verifyStaff }); this.jobs = new Map();
+    Object.assign(this, { registry, store, connect, fleet, publicProbe, writesEnabled, readOnlySurface, editorialSurface, readOnlyCodeInspection, qa, recoveryEvidence, discovery, content, verifyStaff }); this.jobs = new Map();
   }
   async session(actor, target, action, operation = '', onMutation, checkAdmission) {
     this.registry.current(actor, target, action);
@@ -166,7 +166,7 @@ export class Operations {
     finally { await session.close(); }
   }
   async inspectCode(actor, { website, environment, path, includeContent }) {
-    requireThat(!this.readOnlySurface || this.readOnlyCodeInspection, 'CAPABILITY_DENIED', 'Exact-file inspection is unavailable on this publication.');
+    requireThat(this.readOnlyCodeInspection !== false, 'CAPABILITY_DENIED', 'Exact-file inspection is unavailable on this publication.');
     requireThat(actor.identityProvider === 'google-oauth2' && this.verifyStaff, 'AUTH_REQUIRED', 'Use your active MRN Google identity for code inspection.');
     await this.discovery?.refresh(actor);
     const target = this.registry.resolve(actor, website, environment);
@@ -204,14 +204,17 @@ export class Operations {
     return this.contentWorkflow.prepare(actor, input);
   }
   async prepareEditorial(actor, action, input) {
+    requireThat(!this.editorialSurface, 'CAPABILITY_DENIED', 'This publication permits qualified existing-record content edits only.');
     requireThat(this.contentWorkflow, 'CONTENT_WORKFLOW_UNAVAILABLE', 'The protected content workflow is not configured.');
     return this.contentWorkflow.prepareEditorial(actor, action, input);
   }
   async prepareCode(actor, input) {
+    requireThat(!this.editorialSurface, 'CAPABILITY_DENIED', 'This publication permits qualified existing-record content edits only.');
     requireThat(this.codeWorkflow, 'CODE_WORKFLOW_UNAVAILABLE', 'The protected code workflow is not provisioned on this service.');
     return this.codeWorkflow.prepare(actor, input);
   }
   async approveCodeSource(actor, input) {
+    requireThat(!this.editorialSurface, 'CAPABILITY_DENIED', 'This publication permits qualified existing-record content edits only.');
     requireThat(this.codeWorkflow, 'CODE_WORKFLOW_UNAVAILABLE', 'The central source workflow is not provisioned.');
     return this.codeWorkflow.approveSource(actor, input);
   }
@@ -235,6 +238,7 @@ export class Operations {
     } finally { await session?.close(); }
   }
   async prepare(actor, { inspectionId, findingId, requestKey }) {
+    requireThat(!this.editorialSurface, 'CAPABILITY_DENIED', 'This publication permits qualified existing-record content edits only.');
     await this.discovery?.refresh(actor);
     const inspection = this.store.get(inspectionId); this.registry.current(actor, inspection.target, 'repair');
     requireThat(inspection.type === 'inspection', 'FINDING_REQUIRED', 'Choose a recorded inspection finding.');
@@ -259,6 +263,11 @@ export class Operations {
     return this.view(op);
   }
   async approve(actor, { operationId, planDigest }) {
+    if (this.editorialSurface) {
+      const current = this.store.get(operationId);
+      requireThat(current?.workflow === 'content' && !current.editorial && !current.plan?.editorial,
+        'CAPABILITY_DENIED', 'This publication permits qualified existing-record content edits only.');
+    }
     await this.discovery?.refresh(actor);
     const op = this.store.get(operationId);
     if (op.workflow === 'code') { requireThat(this.codeWorkflow, 'CODE_WORKFLOW_UNAVAILABLE', 'Code workflow is unavailable.'); return this.codeWorkflow.approve(actor, op, planDigest); }
@@ -267,6 +276,11 @@ export class Operations {
     return this.view(this.store.approve(operationId, actor, planDigest));
   }
   async execute(actor, { operationId }) {
+    if (this.editorialSurface) {
+      const current = this.store.get(operationId);
+      requireThat(current?.workflow === 'content' && !current.editorial && !current.plan?.editorial,
+        'CAPABILITY_DENIED', 'This publication permits qualified existing-record content edits only.');
+    }
     await this.discovery?.refresh(actor);
     const op = this.store.get(operationId); this.registry.current(actor, op.target, ['code', 'content'].includes(op.workflow) ? op.workflow : writeAction(op.target));
     if (op.workflow === 'code') requireThat(this.codeWorkflow && op.requestedBy === actor.subject, 'CODE_OPERATOR', 'The original verified operator must execute this code workflow.');
@@ -347,6 +361,7 @@ export class Operations {
     } catch { /* Missing status, changed baseline or revoked access retains the uncertain lock. */ }
   }
   async reconcile(actor, { operationId }) {
+    requireThat(!this.editorialSurface, 'CAPABILITY_DENIED', 'This publication permits qualified existing-record content edits only.');
     await this.discovery?.refresh(actor);
     const op = this.store.get(operationId);
     requireThat(!['code', 'content'].includes(op.workflow), 'RECOVERY_UNAVAILABLE', 'Code/content outcomes require the provider’s qualified reconciliation; Fleet recovery cannot release this lock.');
@@ -379,6 +394,11 @@ export class Operations {
     } finally { await session?.close().catch(() => {}); }
   }
   async prepareRollback(actor, { operationId, requestKey }) {
+    if (this.editorialSurface) {
+      const current = this.store.get(operationId);
+      requireThat(current?.workflow === 'content' && !current.editorial && !current.plan?.editorial,
+        'CAPABILITY_DENIED', 'This publication permits qualified existing-record content edits only.');
+    }
     await this.discovery?.refresh(actor);
     const previous = this.store.get(operationId);
     if (previous.workflow === 'code') { requireThat(this.codeWorkflow, 'CODE_WORKFLOW_UNAVAILABLE', 'Code workflow is unavailable.'); return this.codeWorkflow.rollback(actor, { operationId, requestKey }); }
