@@ -433,6 +433,7 @@ export async function checkNativeEditorial({ fixture, token, call, toolResult, p
 export function editorialManagementProfile({ site, capture, providerSource, lock, profilePath, profileBytes, parity }) {
   assert.equal(site.site_url, origin); assert.equal(capture.read.snapshot.runtime.acf, '6.8.7');
   const names = ['child/content-acf.php','child/content-fields.php','child/content-records.php','includes/class-mrn-mainwp-content-management.php','includes/class-mrn-mainwp-content-source.php','release-source.json'];
+  if (Object.hasOwn(providerSource, 'child/content-write-records.php')) names.push('child/content-write-records.php');
   const source = Object.fromEntries(names.map(name => { assert.match(providerSource[name] ?? '', /^[a-f0-9]{64}$/); return [name, providerSource[name]]; }));
   const context = { adapter: 'content-management-v1', runtime: capture.read.snapshot.runtime, acf_definitions: capture.read.snapshot.acf_definitions, source };
   const path = ['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy'];

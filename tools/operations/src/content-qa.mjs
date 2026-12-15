@@ -14,8 +14,9 @@ import { contentEnvelopeSchema, contentProfileSchema, contentSnapshotSchema, con
 const commit = z.string().regex(/^[a-f0-9]{40}$/);
 const uuid = z.string().regex(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
 const planOutput = contentSchemas['prepare-content-change-v1'].output.shape;
-const providerSource = z.object(Object.fromEntries(['child/content-acf.php', 'child/content-fields.php', 'child/content-records.php',
+const legacyProviderSource = z.object(Object.fromEntries(['child/content-acf.php', 'child/content-fields.php', 'child/content-records.php',
   'includes/class-mrn-mainwp-content-management.php', 'includes/class-mrn-mainwp-content-source.php', 'release-source.json'].map(k => [k, sha]))).strict();
+const providerSource = z.union([legacyProviderSource, legacyProviderSource.extend({ 'child/content-write-records.php': sha }).strict()]);
 const managementProfile = z.object({ siteUrl: absoluteUrl, profile: managementTypes.profile,
   targets: z.array(z.object({ target: managedTargetSchema, selector: z.string().min(1).max(256),
     acfPath: acfPatchSchema.shape.path, providerSource, visibility: z.literal('draft').optional() }).strict()).min(1) }).strict();

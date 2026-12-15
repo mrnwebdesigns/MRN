@@ -144,6 +144,12 @@ test('licensed management profile binds the exact six provider sources, version,
   const p=editorialManagementProfile(input);assert.equal(p.target.kind,'wordpress-content');assert.equal(p.target.post_id,7);assert.equal(p.adapter,'content-management-v1');assert.equal(Object.keys(p.provider_source).length,6);
   assert.equal(p.runtime_profile_sha256,digest(input.profileBytes));assert.deepEqual(p.acf_path,['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy']);
   assert.equal(p.descriptor.sha256,digest({adapter:'content-management-v1',runtime:input.capture.read.snapshot.runtime,acf_definitions:input.capture.read.snapshot.acf_definitions,source}));
+  const separate=structuredClone(input);separate.providerSource['child/content-write-records.php']='c'.repeat(64);
+  const combined=editorialManagementProfile(separate);
+  assert.equal(Object.keys(combined.provider_source).length,7);
+  assert.equal(combined.provider_source['child/content-records.php'],source['child/content-records.php']);
+  assert.equal(combined.provider_source['child/content-write-records.php'],'c'.repeat(64));
+  assert.notEqual(combined.descriptor.sha256,p.descriptor.sha256);
   for(const name of Object.keys(source)){const changed=structuredClone(input);delete changed.providerSource[name];assert.throws(()=>editorialManagementProfile(changed));}
   for(const version of [null,'6.8.6','free']){const changed=structuredClone(input);changed.capture.read.snapshot.runtime.acf=version;assert.throws(()=>editorialManagementProfile(changed));}
   const other=structuredClone(input);other.site.site_url='https://deployment-test.mrndev.io';assert.throws(()=>editorialManagementProfile(other));

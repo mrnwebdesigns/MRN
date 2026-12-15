@@ -5,6 +5,9 @@ import { createServer } from 'node:net';
 import { actor as legacyActor, setup } from './helpers.mjs';
 import { createHttpServer } from '../src/http.mjs';
 import { createMcp } from '../src/mcp.mjs';
+import { toolNames } from '../src/mainwp.mjs';
+import { response } from './fixtures/mainwp.mjs';
+import { delegationDigest } from '../src/delegation.mjs';
 import { ContentWorkflow } from '../src/content-workflow.mjs';
 
 const actor={...legacyActor,subject:'google-oauth2|123',googleSubject:'123',identityProvider:'google-oauth2',hostedDomain:'mrnwebdesigns.com',googleConnection:'con_Fixture',verifiedEmail:'fixture@mrnwebdesigns.com'};
@@ -35,8 +38,8 @@ test('editorial publication rejects unqualified direct methods and foreign opera
  for(const fields of [{workflow:'code'},{workflow:'fleet'},{workflow:'content',editorial:'create'},
    {workflow:'content',plan:{editorial:'status'}}]){
   const op=f.store.create('operation',actor,target,{status:'prepared',...fields});
-  for(const method of ['approve','execute','prepareRollback'])
-   await assert.rejects(()=>f.service[method](actor,{operationId:op.id}),{code:'CAPABILITY_DENIED'});
+  for(const method of ['approve','execute','prepareRollback','refreshOperation'])
+   await assert.rejects(()=>f.service[method](actor,method==='refreshOperation'?op.id:{operationId:op.id}),{code:'CAPABILITY_DENIED'});
  }
  assert.equal(dispatched,0);assert.equal(f.state.mutations,0);assert.equal(f.state.backups,0);
 });
@@ -70,4 +73,32 @@ test('editorial publication preserves separate write consent and global write-di
  f.service.writesEnabled=false;
  await assert.rejects(()=>f.service.execute(actor,{operationId:op.id}),{code:'WRITES_DISABLED'});
  assert.equal(f.state.mutations,0);assert.equal(f.state.backups,0);
+});
+
+test('read consent in editorial publication never syncs or needs recovery, but change sessions retain freshness',async t=>{
+ const f=fixture(t),reader={...actor,scopes:['mrn:operations']};
+ f.service.writesEnabled=false;f.state.coreContent=true;
+ const original=f.client.callTool.bind(f.client);
+ f.client.callTool=async request=>{
+  if(request.name===toolNames.sync)throw new Error('Read attempted synchronization');
+  if(request.name===toolNames.contentCore){
+   f.state.calls.push(request.name);
+   const snapshot={scope:'wordpress-core-v1',site_id:f.state.id,site_url:f.state.url,post_id:7,post_type:'page',
+    core:{post_title:'Fixture',post_content:'<p>Fixture.</p>',post_excerpt:'',post_name:'fixture',post_status:'publish'},
+    modified_gmt:'2026-12-15 00:00:00',post_record_sha256:'a'.repeat(64),
+    runtime:{wordpress:'7.1.4',php_minor:'8.2',stylesheet:'fixture',template:'fixture',plugins_sha256:'b'.repeat(64)}};
+   return response({success:true,snapshot,snapshot_sha256:delegationDigest(snapshot),affected_paths:['/fixture/']});
+  }
+  return original(request);
+ };
+ const result=await f.service.readContent(reader,{website:'example',kind:'pages',recordId:7,view:'core'});
+ assert.equal(result.fields.post_title,'Fixture');
+ await f.service.details(reader,{website:'example',section:'updates'});
+ await f.service.inspect(reader,{website:'example'});
+ assert.ok(!f.state.calls.includes(toolNames.sync));assert.equal(f.state.backups,0);assert.equal(f.state.mutations,0);
+ const target=f.registry.resolve(actor,'example','development');
+ const readSession=await f.service.session(reader,target,'read');
+ const changeSession=await f.service.session(actor,target,'content');
+ try{assert.equal(readSession.allowSync,false);assert.equal(changeSession.allowSync,true);}
+ finally{await readSession.close();await changeSession.close();}
 });

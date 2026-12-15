@@ -285,7 +285,8 @@ export function nativeProfileCapturePhp(siteId, providerSource, renderOptions = 
   assert.ok(Array.isArray(renderOptions) && renderOptions.length <= 20 && renderOptions.every(x => /^[A-Za-z0-9_]{1,100}$/.test(x) && !/secret|password|credential|token|auth|salt|cron|transient|api_?key|license|cookie|session/i.test(x)));
   assert.ok(Number.isSafeInteger(siteId) && siteId > 0);
   const adapters = Object.fromEntries(['content-acf.php', 'content-fields.php', 'content-records.php'].map(name => {
-    const hash = providerSource?.[`child/${name}`]; assert.match(hash || '', /^[a-f0-9]{64}$/); return [name, hash];
+    const key = name === 'content-records.php' && Object.hasOwn(providerSource ?? {}, 'child/content-write-records.php') ? 'child/content-write-records.php' : `child/${name}`;
+    const hash = providerSource?.[key]; assert.match(hash || '', /^[a-f0-9]{64}$/); return [name, hash];
   }));
   return String.raw`
 if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!defined('WP_CLI')||!WP_CLI||wp_get_environment_type()!=='local'||untrailingslashit(home_url())!=='https://child.fixture.example.invalid')throw new RuntimeException('Owned Child only');

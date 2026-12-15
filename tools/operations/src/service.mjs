@@ -20,7 +20,7 @@ export class Operations {
     checkAdmission?.();
     requireThat(target.management === 'mainwp', 'ROUTE_UNAVAILABLE', 'This environment uses a documented dedicated route; MainWP is not required or used.');
     const client = await this.connect(actor);
-    return new MainwpSession(client, this.registry, this.store, actor, target, { action, operation, onMutation, checkAdmission, allowSync: !this.readOnlySurface });
+    return new MainwpSession(client, this.registry, this.store, actor, target, { action, operation, onMutation, checkAdmission, allowSync: !(this.readOnlySurface || (this.editorialSurface && action === 'read')) });
   }
   view(record) {
     if (record.type === 'inspection') return { ...record, target: this.targetView(record.target) };
@@ -65,10 +65,13 @@ export class Operations {
     const record = this.store.get(id);
     this.registry.authorize(actor, record.target, 'read');
     requireThat(!this.readOnlySurface || record.type === 'inspection', 'NOT_FOUND', 'Only saved inspections are exposed on this release.');
+    requireThat(!this.editorialSurface || record.type === 'inspection' || record.workflow === 'content', 'NOT_FOUND', 'This publication exposes inspections and content operations only.');
     return this.view(record);
   }
   async refreshOperation(actor, id) {
     const record = this.store.get(id);
+    requireThat(!this.readOnlySurface && (!this.editorialSurface || record.workflow === 'content' && !record.editorial && !record.plan?.editorial),
+      'CAPABILITY_DENIED', 'This publication exposes retained existing-record content status only.');
     const authorize = async () => {
       this.registry.current(actor, record.target, 'read');
       requireThat(actor.identityProvider === 'google-oauth2' && this.verifyStaff, 'AUTH_REQUIRED', 'Use your active MRN Google identity to inspect provider operations.');
@@ -80,7 +83,7 @@ export class Operations {
     try {
       let providerStatus;
       if (record.plan.adapter === 'content-management-v1') {
-        const p = record.plan.provider, site = await session.fresh();
+        const p = record.plan.provider, site = session.allowSync === false ? await session.resolveSite() : await session.fresh();
         session.contentOperation = { id: p.operation_id, digest: p.digest };
         providerStatus = await managementCall(session, 'get-content-edit-v1', { site_id: site.id, site_url: site.url, operation_id: p.operation_id });
         requireThat(providerStatus.site_id === p.site_id && providerStatus.site_url === p.site_url
@@ -133,7 +136,7 @@ export class Operations {
         return null;
       }
     };
-    try { return await websiteDetails(session, section, this.readOnlySurface, observe); } finally { await session.close(); }
+    try { return await websiteDetails(session, section, this.readOnlySurface || this.editorialSurface, observe); } finally { await session.close(); }
   }
   async readContent(actor, { website, environment, kind, recordId, search, maximum, page, statuses, view = 'core_and_acf' }) {
     requireThat(['core', 'core_and_acf'].includes(view) && (view !== 'core' || recordId !== undefined), 'CONTENT_INPUT', 'Core-only view requires one exact record.');
@@ -141,7 +144,7 @@ export class Operations {
     const target = this.registry.resolve(actor, website, environment);
     const session = await this.session(actor, target, 'read');
     try {
-      const site = this.readOnlySurface ? await session.resolveSite() : await session.fresh();
+      const site = (this.readOnlySurface || this.editorialSurface) ? await session.resolveSite() : await session.fresh();
       this.store.audit(actor, target, '', 'content:read', 'attempted');
       const authorize = async () => { this.registry.current(actor, target, 'read'); await this.verifyStaff?.(actor); };
       let result;
@@ -221,7 +224,8 @@ export class Operations {
   async history(actor, query, environment) {
     await this.discovery?.refresh(actor);
     const target = this.registry.resolve(actor, query, environment);
-    return this.store.history(target, this.readOnlySurface ? 'inspection' : undefined).map(r => this.view(r));
+    return this.store.history(target, this.readOnlySurface ? 'inspection' : undefined)
+      .filter(r => !this.editorialSurface || r.type === 'inspection' || r.workflow === 'content').map(r => this.view(r));
   }
   async inspect(actor, { website, environment }) {
     await this.discovery?.refresh(actor);
@@ -229,7 +233,7 @@ export class Operations {
     try {
       if (target.management === 'mainwp') session = await this.session(actor, target, 'read');
       const result = await inspectTarget({ target, session, catalog: this.fleet.catalog(), publicProbe: this.publicProbe,
-        authorize: () => this.registry.current(actor, target, 'read'), previous: this.store.history(target, 'inspection')[0], cached: this.readOnlySurface });
+        authorize: () => this.registry.current(actor, target, 'read'), previous: this.store.history(target, 'inspection')[0], cached: this.readOnlySurface || this.editorialSurface });
       this.registry.current(actor, target, 'read');
       result.findings = result.findings.map(f => ({ ...f, id: randomUUID() }));
       const record = this.store.create('inspection', actor, target, result);

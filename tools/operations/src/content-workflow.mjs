@@ -12,12 +12,12 @@ import { htmlContentText } from './probe.mjs';
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function inspectContentTarget(session, input) {
   if (input.kind === 'wordpress-content') {
-    const target = managedTargetSchema.parse(input), site = await session.fresh();
+    const target = managedTargetSchema.parse(input), site = session.allowSync === false ? await session.resolveSite() : await session.fresh();
     const read = validateManagementRead(await managementCall(session, 'read-content-record-v1', { site_id: site.id, site_url: site.url,
       post_type: target.post_type, post_id: target.post_id }), { site, target });
     return { site, management: true, read };
   }
-  const target = contentTargetSchema.parse(input), site = await session.fresh();
+  const target = contentTargetSchema.parse(input), site = session.allowSync === false ? await session.resolveSite() : await session.fresh();
   const args = { site_id: site.id, site_url: site.url };
   // Capability absence alone permits the legacy unambiguous lookup. A failed,
   // denied or unqualified v2 response must never downgrade to a site-only call.
