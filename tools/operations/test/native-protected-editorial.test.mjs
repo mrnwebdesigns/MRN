@@ -4,7 +4,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ProtectedContentQa, contentQaPolicySchema } from '../src/content-qa.mjs';
 import { GithubApp } from '../src/github.mjs';
-import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedApproval, takeNativeProtectedCredential } from './runtime/native-protected-editorial.mjs';
+import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedApproval, nativeFixtureOwnerApproval, takeNativeProtectedCredential } from './runtime/native-protected-editorial.mjs';
 import { profile } from './fixtures/content.mjs';
 // Unit data only. This proves composition guards, not hosted approval or QA.
 const key=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
@@ -99,7 +99,7 @@ test('protected runtime enrollment never replaces the accepted keyless source ba
  assert.equal(original.runner.commit,'82782c9df6f982af9daadb1248b3a1c6877b71ed');
  // Independently reviewed PR 20 head 5805d5f; merged tree 208f63c is identical.
  // Earlier core acceptance retains its immutable 1d986a3 source receipt.
- assert.equal(protectedSource.runner.commit,'3ee6b5148daada091f465ad6d03c12baf72b9e5d');
+ assert.equal(protectedSource.runner.commit,'17b3c0e949a898d91d4cd22e640e00462919c3fe');
  assert.deepEqual(protectedSource.provider,original.provider);
  assert.equal(original.transport.commit,'6c6248615453d72b9de97221c3778df58dda9ad8');
  assert.equal(original.transport.packageLockSha256,'733a59c763cc9f87c05f354d3e89db9be5d0cbacb760ec1131a70fdf6e63b99a');
@@ -120,6 +120,8 @@ test('licensed ACF protected mode keeps the same real producer, purpose and inde
   stable_selector:{post_type:'page',post_path:'native-child-fixture'},acf_path:['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy'],
   descriptor:{sha256:'21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a',runtime_context_sha256:'21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a',runtime_url:'https://mrn-qa.internal:9443'},
   selector:'.mrn-native-acf-copy',provider_source:source};
+ f.options.ownerContext={parentRunId:789,parentCommit:'d'.repeat(40)};
+ f.qa.policy.approval={...nativeFixtureOwnerApproval,...f.options.ownerContext};
  f.options.profiles=[p];f.qa.policy.profiles=[{siteUrl:p.site_url,profile:p.descriptor,targets:[{target:p.target,selector:p.selector,acfPath:p.acf_path,providerSource:source}]}];
  assert.deepEqual(nativeProtectedQa(f.qa,f.options).policy,f.qa.policy);
  const original=structuredClone({profiles:f.options.profiles,policy:f.qa.policy});

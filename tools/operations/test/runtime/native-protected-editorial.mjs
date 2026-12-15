@@ -18,7 +18,13 @@ export const nativeProtectedApproval = Object.freeze({
   workflowSha256: '5ebfcc3b2ff8198620536e07cb197f78772dda76771c77f9b965828e2839c389',
   environment: 'mrn-content-approval', reviewerId: 310626530, maxAgeSeconds: 900,
 });
-export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, stats }) {
+export const nativeFixtureOwnerApproval = Object.freeze({
+  ...nativeProtectedApproval, mode:'owner-authorized-fixture',
+  workflowPath:'.github/workflows/native-fixture-approval.yml', workflowRef:'codex/enhanced-mcp-workflows',
+  workflowSha256:'c80fb3dc53bcadc93e9e574f120e7547350e838bd50a2fcb0455bb9638a51b32',
+  environment:'mrn-native-fixture-approval',reviewerId:273106862,
+});
+export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, stats, ownerContext }) {
   // Do not accept another implementation or an instance with receipt/dispatch
   // replaced by the old in-process fixture producer.
   assert.equal(qa?.constructor, ProtectedContentQa, 'NATIVE_PROTECTED_PRODUCER_REQUIRED');
@@ -44,9 +50,13 @@ export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, st
   assert.ok(profiles.every(p=>p.site_url==='https://child.fixture.example.invalid'
     && p.target.kind===(management?'wordpress-content':'post') && p.target.post_type==='page'
     && p.stable_selector.post_path==='native-child-fixture'));
+  if(management) {
+    assert.ok(Number.isSafeInteger(ownerContext?.parentRunId)&&ownerContext.parentRunId>0,'NATIVE_OWNER_CONTEXT');
+    assert.match(ownerContext?.parentCommit??'',/^[a-f0-9]{40}$/,'NATIVE_OWNER_CONTEXT');
+  }
   const expected=contentQaPolicySchema.parse({
     version:1, repository:'mrnwebdesigns/mrn-code-qa-runner', workflowCommit:runnerCommit,
-    ...nativeProtectedSigner, engineCommit, approval:nativeProtectedApproval,
+    ...nativeProtectedSigner, engineCommit, approval:management?{...nativeFixtureOwnerApproval,...ownerContext}:nativeProtectedApproval,
     profiles:profiles.map(p=>({siteUrl:p.site_url,profile:p.descriptor,
       targets:[{target:p.target,selector:p.selector,...(management?{acfPath:p.acf_path,providerSource:p.provider_source}:{})}]})),
   });
@@ -126,7 +136,8 @@ export async function nativeProtectedProducer(key,root,runnerCommit,lock,{acf=fa
     const matches=enrolled.profiles.filter(p=>p.target.field===field);assert.equal(matches.length,1);return matches[0];
   });
   const policy=contentQaPolicySchema.parse({version:1,repository:'mrnwebdesigns/mrn-code-qa-runner',
-    workflowCommit:runnerCommit,...nativeProtectedSigner,engineCommit:lock.engine_commit,approval:nativeProtectedApproval,
+    workflowCommit:runnerCommit,...nativeProtectedSigner,engineCommit:lock.engine_commit,
+    approval:acf?{...nativeFixtureOwnerApproval,parentRunId:Number(process.env.GITHUB_RUN_ID),parentCommit:process.env.GITHUB_SHA}:nativeProtectedApproval,
     profiles:profiles.map(p=>({siteUrl:p.site_url,profile:p.descriptor,targets:[{target:p.target,selector:p.selector,...(acf?{acfPath:p.acf_path,providerSource:p.provider_source}:{})}]}))});
   return new ProtectedContentQa(new GithubApp({appId:6102884,installationId:190145461,privateKey:key,
     repositories:{'mrnwebdesigns/MRN':1202407760,'mrnwebdesigns/mrn-code-qa-runner':1416143362}}),policy);

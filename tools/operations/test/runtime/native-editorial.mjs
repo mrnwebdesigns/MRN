@@ -123,7 +123,8 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     actor: 'native-fixture[bot]', keyId, publicKeyBase64, engineCommit: lock.engine_commit,
     profiles: profiles.map(p => ({ siteUrl: origin, profile: p.descriptor, targets: [{ target: p.target, selector: p.selector, ...(acf ? { acfPath: p.acf_path, providerSource: p.provider_source } : {}) }] })) });
   const stats={qa:0,backups:0,claims:0,evidence:[]},runs=new Map();
-  const qa=protectedQa ? nativeProtectedQa(protectedQa,{profiles,runnerCommit:compatible.runner.commit,engineCommit:lock.engine_commit,stats})
+  const qa=protectedQa ? nativeProtectedQa(protectedQa,{profiles,runnerCommit:compatible.runner.commit,engineCommit:lock.engine_commit,stats,
+    ...(acf?{ownerContext:{parentRunId:hostedRunId,parentCommit:process.env.GITHUB_SHA}}:{})})
     : new ProtectedContentQa(null,qaPolicy);
   const owner = { schema: 1, enabled: true, repository: 'mrnwebdesigns/mrn-code-qa-runner', repository_id: 1416143362,
     actors: ['native-fixture[bot]'], profiles };

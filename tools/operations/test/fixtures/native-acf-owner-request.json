@@ -1,0 +1,584 @@
+{
+  "kind": "content-management",
+  "migration": {
+    "adapter": "content-management-v1",
+    "candidate_sha256": "942f23d40b978157222c20f5770cc02e54faac2218510e5fb533c88e9022a5f3",
+    "candidate_snapshot": {
+      "acf_definitions": [
+        {
+          "key": "field_mrn_native_rows",
+          "label": "Rows",
+          "layouts": [
+            {
+              "key": "layout_mrn_native_row",
+              "label": "Native row",
+              "max": "",
+              "min": "",
+              "name": "mrn_native_row",
+              "sub_fields": [
+                {
+                  "key": "field_mrn_native_group",
+                  "label": "Native group",
+                  "name": "native_group",
+                  "required": false,
+                  "sub_fields": [
+                    {
+                      "default_value": "",
+                      "key": "field_mrn_native_copy",
+                      "label": "Copy",
+                      "name": "copy",
+                      "new_lines": "",
+                      "required": false,
+                      "type": "textarea"
+                    },
+                    {
+                      "default_value": "",
+                      "key": "field_mrn_native_keep",
+                      "label": "Keep",
+                      "name": "keep",
+                      "required": false,
+                      "type": "text"
+                    }
+                  ],
+                  "type": "group"
+                }
+              ]
+            }
+          ],
+          "max": "",
+          "min": "",
+          "name": "native_rows",
+          "required": false,
+          "type": "flexible_content"
+        },
+        {
+          "default_value": "",
+          "key": "field_mrn_native_other",
+          "label": "Other",
+          "name": "native_other",
+          "required": false,
+          "type": "text"
+        }
+      ],
+      "acf_values": {
+        "field_mrn_native_other": "Unchanged outside field",
+        "field_mrn_native_rows": [
+          {
+            "acf_fc_layout": "mrn_native_row",
+            "field_mrn_native_group": {
+              "field_mrn_native_copy": "Reviewed native ACF copy \u00e9\u96ea",
+              "field_mrn_native_keep": "Unchanged nested sibling"
+            }
+          },
+          {
+            "acf_fc_layout": "mrn_native_row",
+            "acf_fc_layout_custom_label": "Hidden native row",
+            "acf_fc_layout_disabled": true,
+            "field_mrn_native_group": {
+              "field_mrn_native_copy": "Hidden untouched",
+              "field_mrn_native_keep": "Hidden sibling"
+            }
+          }
+        ]
+      },
+      "core": {
+        "post_content": "<p>Original.</p>",
+        "post_excerpt": "",
+        "post_name": "native-child-fixture",
+        "post_status": "publish",
+        "post_title": "Original lifecycle title"
+      },
+      "post_id": 5,
+      "post_record_sha256": "65899ed66006cee8b32d707cc1cf4e61500502a7b6de9220febf514d0a965d09",
+      "post_type": "page",
+      "runtime": {
+        "acf": "6.8.7",
+        "php_minor": "8.2",
+        "plugins_sha256": "c71774b128cf5b4078dfdaa47b596679429a608080c2d639eae46ad3d92467b2",
+        "stylesheet": "mrn-qa-fixture",
+        "template": "mrn-qa-fixture",
+        "wordpress": "7.1.4"
+      },
+      "site_id": 1,
+      "site_url": "https://child.fixture.example.invalid",
+      "unrelated_meta_sha256": "d9eead866278cec64cce26ed25e73fa284d7706e1ec9ba830c87279e43be7ad7"
+    },
+    "operation_id": "0aabb844-6780-47c6-8fe0-95ff97f04579",
+    "reason": "Owned licensed Flexible Content text edit",
+    "request": {
+      "acf_patches": [
+        {
+          "path": [
+            "field_mrn_native_rows",
+            0,
+            "field_mrn_native_group",
+            "field_mrn_native_copy"
+          ],
+          "value": "Reviewed native ACF copy \u00e9\u96ea"
+        }
+      ],
+      "before_sha256": "abc4f8a4ff034de5d3ab1e0d1e317a54e378815ea4afb5fb8d3665d5986c005e",
+      "post_id": 5,
+      "post_type": "page",
+      "site_id": 1,
+      "site_url": "https://child.fixture.example.invalid"
+    },
+    "rollback_snapshot": {
+      "acf_definitions": [
+        {
+          "key": "field_mrn_native_rows",
+          "label": "Rows",
+          "layouts": [
+            {
+              "key": "layout_mrn_native_row",
+              "label": "Native row",
+              "max": "",
+              "min": "",
+              "name": "mrn_native_row",
+              "sub_fields": [
+                {
+                  "key": "field_mrn_native_group",
+                  "label": "Native group",
+                  "name": "native_group",
+                  "required": false,
+                  "sub_fields": [
+                    {
+                      "default_value": "",
+                      "key": "field_mrn_native_copy",
+                      "label": "Copy",
+                      "name": "copy",
+                      "new_lines": "",
+                      "required": false,
+                      "type": "textarea"
+                    },
+                    {
+                      "default_value": "",
+                      "key": "field_mrn_native_keep",
+                      "label": "Keep",
+                      "name": "keep",
+                      "required": false,
+                      "type": "text"
+                    }
+                  ],
+                  "type": "group"
+                }
+              ]
+            }
+          ],
+          "max": "",
+          "min": "",
+          "name": "native_rows",
+          "required": false,
+          "type": "flexible_content"
+        },
+        {
+          "default_value": "",
+          "key": "field_mrn_native_other",
+          "label": "Other",
+          "name": "native_other",
+          "required": false,
+          "type": "text"
+        }
+      ],
+      "acf_values": {
+        "field_mrn_native_other": "Unchanged outside field",
+        "field_mrn_native_rows": [
+          {
+            "acf_fc_layout": "mrn_native_row",
+            "field_mrn_native_group": {
+              "field_mrn_native_copy": "Original native ACF copy \u00e9\u96ea",
+              "field_mrn_native_keep": "Unchanged nested sibling"
+            }
+          },
+          {
+            "acf_fc_layout": "mrn_native_row",
+            "acf_fc_layout_custom_label": "Hidden native row",
+            "acf_fc_layout_disabled": true,
+            "field_mrn_native_group": {
+              "field_mrn_native_copy": "Hidden untouched",
+              "field_mrn_native_keep": "Hidden sibling"
+            }
+          }
+        ]
+      },
+      "core": {
+        "post_content": "<p>Original.</p>",
+        "post_excerpt": "",
+        "post_name": "native-child-fixture",
+        "post_status": "publish",
+        "post_title": "Original lifecycle title"
+      },
+      "post_id": 5,
+      "post_record_sha256": "65899ed66006cee8b32d707cc1cf4e61500502a7b6de9220febf514d0a965d09",
+      "post_type": "page",
+      "runtime": {
+        "acf": "6.8.7",
+        "php_minor": "8.2",
+        "plugins_sha256": "c71774b128cf5b4078dfdaa47b596679429a608080c2d639eae46ad3d92467b2",
+        "stylesheet": "mrn-qa-fixture",
+        "template": "mrn-qa-fixture",
+        "wordpress": "7.1.4"
+      },
+      "site_id": 1,
+      "site_url": "https://child.fixture.example.invalid",
+      "unrelated_meta_sha256": "d9eead866278cec64cce26ed25e73fa284d7706e1ec9ba830c87279e43be7ad7"
+    },
+    "schema": 1
+  },
+  "preview": {
+    "acf_patches": [
+      {
+        "path": [
+          "field_mrn_native_rows",
+          0,
+          "field_mrn_native_group",
+          "field_mrn_native_copy"
+        ],
+        "value": "Reviewed native ACF copy \u00e9\u96ea"
+      }
+    ],
+    "expected_snapshot_sha256": "abc4f8a4ff034de5d3ab1e0d1e317a54e378815ea4afb5fb8d3665d5986c005e",
+    "idempotency_key": "54bea068-7d04-492c-b3f2-7b5e643345f1",
+    "post_id": 5,
+    "post_type": "page",
+    "reason": "Owned licensed Flexible Content text edit",
+    "site_id": 1,
+    "site_url": "https://child.fixture.example.invalid"
+  },
+  "read": {
+    "affected_paths": [
+      "/native-child-fixture/"
+    ],
+    "snapshot": {
+      "acf_definitions": [
+        {
+          "key": "field_mrn_native_rows",
+          "label": "Rows",
+          "layouts": [
+            {
+              "key": "layout_mrn_native_row",
+              "label": "Native row",
+              "max": "",
+              "min": "",
+              "name": "mrn_native_row",
+              "sub_fields": [
+                {
+                  "key": "field_mrn_native_group",
+                  "label": "Native group",
+                  "name": "native_group",
+                  "required": false,
+                  "sub_fields": [
+                    {
+                      "default_value": "",
+                      "key": "field_mrn_native_copy",
+                      "label": "Copy",
+                      "name": "copy",
+                      "new_lines": "",
+                      "required": false,
+                      "type": "textarea"
+                    },
+                    {
+                      "default_value": "",
+                      "key": "field_mrn_native_keep",
+                      "label": "Keep",
+                      "name": "keep",
+                      "required": false,
+                      "type": "text"
+                    }
+                  ],
+                  "type": "group"
+                }
+              ]
+            }
+          ],
+          "max": "",
+          "min": "",
+          "name": "native_rows",
+          "required": false,
+          "type": "flexible_content"
+        },
+        {
+          "default_value": "",
+          "key": "field_mrn_native_other",
+          "label": "Other",
+          "name": "native_other",
+          "required": false,
+          "type": "text"
+        }
+      ],
+      "acf_values": {
+        "field_mrn_native_other": "Unchanged outside field",
+        "field_mrn_native_rows": [
+          {
+            "acf_fc_layout": "mrn_native_row",
+            "field_mrn_native_group": {
+              "field_mrn_native_copy": "Original native ACF copy \u00e9\u96ea",
+              "field_mrn_native_keep": "Unchanged nested sibling"
+            }
+          },
+          {
+            "acf_fc_layout": "mrn_native_row",
+            "acf_fc_layout_custom_label": "Hidden native row",
+            "acf_fc_layout_disabled": true,
+            "field_mrn_native_group": {
+              "field_mrn_native_copy": "Hidden untouched",
+              "field_mrn_native_keep": "Hidden sibling"
+            }
+          }
+        ]
+      },
+      "core": {
+        "post_content": "<p>Original.</p>",
+        "post_excerpt": "",
+        "post_name": "native-child-fixture",
+        "post_status": "publish",
+        "post_title": "Original lifecycle title"
+      },
+      "post_id": 5,
+      "post_record_sha256": "65899ed66006cee8b32d707cc1cf4e61500502a7b6de9220febf514d0a965d09",
+      "post_type": "page",
+      "runtime": {
+        "acf": "6.8.7",
+        "php_minor": "8.2",
+        "plugins_sha256": "c71774b128cf5b4078dfdaa47b596679429a608080c2d639eae46ad3d92467b2",
+        "stylesheet": "mrn-qa-fixture",
+        "template": "mrn-qa-fixture",
+        "wordpress": "7.1.4"
+      },
+      "site_id": 1,
+      "site_url": "https://child.fixture.example.invalid",
+      "unrelated_meta_sha256": "d9eead866278cec64cce26ed25e73fa284d7706e1ec9ba830c87279e43be7ad7"
+    },
+    "snapshot_sha256": "abc4f8a4ff034de5d3ab1e0d1e317a54e378815ea4afb5fb8d3665d5986c005e",
+    "success": true
+  },
+  "request_id": "24855c0dfe124f3e9a46b04756adf29b",
+  "review": {
+    "affected_paths": [
+      "/native-child-fixture/"
+    ],
+    "before_sha256": "abc4f8a4ff034de5d3ab1e0d1e317a54e378815ea4afb5fb8d3665d5986c005e",
+    "before_snapshot": {
+      "acf_definitions": [
+        {
+          "key": "field_mrn_native_rows",
+          "label": "Rows",
+          "layouts": [
+            {
+              "key": "layout_mrn_native_row",
+              "label": "Native row",
+              "max": "",
+              "min": "",
+              "name": "mrn_native_row",
+              "sub_fields": [
+                {
+                  "key": "field_mrn_native_group",
+                  "label": "Native group",
+                  "name": "native_group",
+                  "required": false,
+                  "sub_fields": [
+                    {
+                      "default_value": "",
+                      "key": "field_mrn_native_copy",
+                      "label": "Copy",
+                      "name": "copy",
+                      "new_lines": "",
+                      "required": false,
+                      "type": "textarea"
+                    },
+                    {
+                      "default_value": "",
+                      "key": "field_mrn_native_keep",
+                      "label": "Keep",
+                      "name": "keep",
+                      "required": false,
+                      "type": "text"
+                    }
+                  ],
+                  "type": "group"
+                }
+              ]
+            }
+          ],
+          "max": "",
+          "min": "",
+          "name": "native_rows",
+          "required": false,
+          "type": "flexible_content"
+        },
+        {
+          "default_value": "",
+          "key": "field_mrn_native_other",
+          "label": "Other",
+          "name": "native_other",
+          "required": false,
+          "type": "text"
+        }
+      ],
+      "acf_values": {
+        "field_mrn_native_other": "Unchanged outside field",
+        "field_mrn_native_rows": [
+          {
+            "acf_fc_layout": "mrn_native_row",
+            "field_mrn_native_group": {
+              "field_mrn_native_copy": "Original native ACF copy \u00e9\u96ea",
+              "field_mrn_native_keep": "Unchanged nested sibling"
+            }
+          },
+          {
+            "acf_fc_layout": "mrn_native_row",
+            "acf_fc_layout_custom_label": "Hidden native row",
+            "acf_fc_layout_disabled": true,
+            "field_mrn_native_group": {
+              "field_mrn_native_copy": "Hidden untouched",
+              "field_mrn_native_keep": "Hidden sibling"
+            }
+          }
+        ]
+      },
+      "core": {
+        "post_content": "<p>Original.</p>",
+        "post_excerpt": "",
+        "post_name": "native-child-fixture",
+        "post_status": "publish",
+        "post_title": "Original lifecycle title"
+      },
+      "post_id": 5,
+      "post_record_sha256": "65899ed66006cee8b32d707cc1cf4e61500502a7b6de9220febf514d0a965d09",
+      "post_type": "page",
+      "runtime": {
+        "acf": "6.8.7",
+        "php_minor": "8.2",
+        "plugins_sha256": "c71774b128cf5b4078dfdaa47b596679429a608080c2d639eae46ad3d92467b2",
+        "stylesheet": "mrn-qa-fixture",
+        "template": "mrn-qa-fixture",
+        "wordpress": "7.1.4"
+      },
+      "site_id": 1,
+      "site_url": "https://child.fixture.example.invalid",
+      "unrelated_meta_sha256": "d9eead866278cec64cce26ed25e73fa284d7706e1ec9ba830c87279e43be7ad7"
+    },
+    "candidate_sha256": "942f23d40b978157222c20f5770cc02e54faac2218510e5fb533c88e9022a5f3",
+    "candidate_snapshot": {
+      "acf_definitions": [
+        {
+          "key": "field_mrn_native_rows",
+          "label": "Rows",
+          "layouts": [
+            {
+              "key": "layout_mrn_native_row",
+              "label": "Native row",
+              "max": "",
+              "min": "",
+              "name": "mrn_native_row",
+              "sub_fields": [
+                {
+                  "key": "field_mrn_native_group",
+                  "label": "Native group",
+                  "name": "native_group",
+                  "required": false,
+                  "sub_fields": [
+                    {
+                      "default_value": "",
+                      "key": "field_mrn_native_copy",
+                      "label": "Copy",
+                      "name": "copy",
+                      "new_lines": "",
+                      "required": false,
+                      "type": "textarea"
+                    },
+                    {
+                      "default_value": "",
+                      "key": "field_mrn_native_keep",
+                      "label": "Keep",
+                      "name": "keep",
+                      "required": false,
+                      "type": "text"
+                    }
+                  ],
+                  "type": "group"
+                }
+              ]
+            }
+          ],
+          "max": "",
+          "min": "",
+          "name": "native_rows",
+          "required": false,
+          "type": "flexible_content"
+        },
+        {
+          "default_value": "",
+          "key": "field_mrn_native_other",
+          "label": "Other",
+          "name": "native_other",
+          "required": false,
+          "type": "text"
+        }
+      ],
+      "acf_values": {
+        "field_mrn_native_other": "Unchanged outside field",
+        "field_mrn_native_rows": [
+          {
+            "acf_fc_layout": "mrn_native_row",
+            "field_mrn_native_group": {
+              "field_mrn_native_copy": "Reviewed native ACF copy \u00e9\u96ea",
+              "field_mrn_native_keep": "Unchanged nested sibling"
+            }
+          },
+          {
+            "acf_fc_layout": "mrn_native_row",
+            "acf_fc_layout_custom_label": "Hidden native row",
+            "acf_fc_layout_disabled": true,
+            "field_mrn_native_group": {
+              "field_mrn_native_copy": "Hidden untouched",
+              "field_mrn_native_keep": "Hidden sibling"
+            }
+          }
+        ]
+      },
+      "core": {
+        "post_content": "<p>Original.</p>",
+        "post_excerpt": "",
+        "post_name": "native-child-fixture",
+        "post_status": "publish",
+        "post_title": "Original lifecycle title"
+      },
+      "post_id": 5,
+      "post_record_sha256": "65899ed66006cee8b32d707cc1cf4e61500502a7b6de9220febf514d0a965d09",
+      "post_type": "page",
+      "runtime": {
+        "acf": "6.8.7",
+        "php_minor": "8.2",
+        "plugins_sha256": "c71774b128cf5b4078dfdaa47b596679429a608080c2d639eae46ad3d92467b2",
+        "stylesheet": "mrn-qa-fixture",
+        "template": "mrn-qa-fixture",
+        "wordpress": "7.1.4"
+      },
+      "site_id": 1,
+      "site_url": "https://child.fixture.example.invalid",
+      "unrelated_meta_sha256": "d9eead866278cec64cce26ed25e73fa284d7706e1ec9ba830c87279e43be7ad7"
+    },
+    "digest": "3640fddaa6108abf6811ba118fe04f43a9fbd3c0e08bce26f1198e5b490624ca",
+    "expires_at": 1797122898,
+    "migration_artifact": {
+      "ref": "mrn-content://management/0aabb844-6780-47c6-8fe0-95ff97f04579",
+      "sha256": "65641d7367a99311fdd0999c97148a066e3da5c457b2876a1a0f4fdd2b8fd5c6"
+    },
+    "operation_id": "0aabb844-6780-47c6-8fe0-95ff97f04579",
+    "profile": {
+      "runtime_context_sha256": "21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a",
+      "runtime_url": "https://mrn-qa.internal:9443",
+      "sha256": "21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a"
+    },
+    "rollback_operation_id": "",
+    "site_id": 1,
+    "site_url": "https://child.fixture.example.invalid",
+    "target": {
+      "kind": "wordpress-content",
+      "post_id": 5,
+      "post_type": "page"
+    }
+  },
+  "schema": 1
+}

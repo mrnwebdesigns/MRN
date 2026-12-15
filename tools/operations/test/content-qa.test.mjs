@@ -10,6 +10,8 @@ import { contentSchemas, validateContentPlan, validateContentMigration, contentS
 import { contentCandidate, verifyContentReceipt, ProtectedContentQa, contentQaPolicySchema, managementQaInput, managementReportFromZip } from '../src/content-qa.mjs';
 import { managementCandidate, managementCandidateHash } from '../src/content-management-contract.mjs';
 import { digest } from '../src/contracts.mjs';
+import {ownerRequest, ownerInverseRequest} from './fixtures/native-owner-request.mjs';
+import {nativeFixtureOwnerApproval} from './runtime/native-protected-editorial.mjs';
 import { delegationCanonical, delegationDigest } from '../src/delegation.mjs';
 
 function managementUnit() {
@@ -157,26 +159,29 @@ test('content QA cannot expand company qualification or omit the exact render as
 });
 
 const approvalWorkflowBytes = readFileSync(new URL('../../../.github/workflows/content-qa-approval.yml', import.meta.url));
-function approvalDispatchFixture(requestFactory = contentQaFixture) {
+const ownerWorkflowBytes=readFileSync(new URL('../../../.github/workflows/native-fixture-approval.yml',import.meta.url));
+function approvalDispatchFixture(requestFactory = contentQaFixture, owner=false) {
   const f = requestFactory(), publicRepository = 'mrnwebdesigns/MRN', head = 'd'.repeat(40), calls = [], checkpoints = [];
   const approval = { repository: publicRepository, repositoryId: 1202407760, workflowPath: '.github/workflows/content-qa-approval.yml',
     workflowSha256: digest(approvalWorkflowBytes), environment: 'mrn-content-approval', reviewerId: 310626530, maxAgeSeconds: 900 };
-  const policy = contentQaPolicySchema.parse({ ...f.policy, approval });
+  const selected=owner?{...nativeFixtureOwnerApproval,parentRunId:789,parentCommit:head}:approval;
+  const policy = contentQaPolicySchema.parse({ ...f.policy, approval:selected });
+  const sourceBytes=owner?ownerWorkflowBytes:approvalWorkflowBytes,ref=owner?'codex/enhanced-mcp-workflows':'main',fileName=selected.workflowPath.split('/').at(-1);
   const state = { badSource: false, publicDenied: false, unknownDispatch: false, privateUnknown: false };
   const publicApi = async (path, method = 'GET', body) => {
     calls.push({ repository: publicRepository, path, method, body });
     if (state.publicDenied) throw Object.assign(Error('Denied'), { code: 'GITHUB_DENIED' });
-    if (path === '/git/ref/heads/main') return { ref: 'refs/heads/main', object: { type: 'commit', sha: head } };
+    if (path === '/git/ref/heads/'+ref) return { ref:'refs/heads/'+ref,object:{type:'commit',sha:head} };
     if (path === `/git/commits/${head}`) return { sha: head, tree: { sha: '1'.repeat(40) } };
     const tree = ['/git/trees/' + '1'.repeat(40), '/git/trees/' + '2'.repeat(40), '/git/trees/' + '3'.repeat(40)].indexOf(path);
-    if (tree >= 0) return { sha: String(tree + 1).repeat(40), truncated: false, tree: [{ path: ['.github', 'workflows', 'content-qa-approval.yml'][tree],
+    if (tree >= 0) return { sha: String(tree + 1).repeat(40), truncated: false, tree: [{ path: ['.github', 'workflows', fileName][tree],
       mode: tree === 2 ? '100644' : '040000', type: tree === 2 ? 'blob' : 'tree', sha: String(tree + 2).repeat(40) }] };
     if (path === '/git/blobs/' + '4'.repeat(40)) {
-      const bytes = state.badSource ? Buffer.from('changed workflow') : approvalWorkflowBytes;
+      const bytes = state.badSource ? Buffer.from('changed workflow') : sourceBytes;
       return { sha: '4'.repeat(40), encoding: 'base64', content: bytes.toString('base64'), size: bytes.length };
     }
-    if (path === '/actions/workflows/content-qa-approval.yml') return { id: 42, path: approval.workflowPath, state: 'active' };
-    assert.equal(path, '/actions/workflows/content-qa-approval.yml/dispatches'); assert.equal(method, 'POST');
+    if (path === '/actions/workflows/'+fileName) return { id:42,path:selected.workflowPath,state:'active' };
+    assert.equal(path,'/actions/workflows/'+fileName+'/dispatches'); assert.equal(method, 'POST');
     return state.unknownDispatch ? {} : { workflow_run_id: 456, html_url: `https://github.com/${publicRepository}/actions/runs/456` };
   };
   const privateApi = async (path, method = 'GET', body) => {
@@ -305,4 +310,56 @@ test('content metadata placeholder has a fixed thirty-second boundary', async t 
   assert.equal((await f.qa.status(f.ticket, async () => {})).status, 'running');
   now++;
   await assert.rejects(() => f.qa.status(f.ticket, async () => {}), { code: 'QA_PROVENANCE' });
+});
+
+function nativeOwnerUnit() {
+ const legacy=contentQaFixture(),request=ownerRequest(),providerSource={"child/content-acf.php": "b0afcaff005b18ca52d74812d8851b15709ea6b0b0e314314bdc75ce45218b37", "child/content-fields.php": "482023e8d92a951572adf9ca6baf25bb663d7cb16a041053a6b0f5a79c457bc3", "child/content-records.php": "e284ff5de247ea200a0904934382c02669ba2ebbe90aa28ccd58e668e8087e91", "includes/class-mrn-mainwp-content-management.php": "561adb293c2d46ed366a828cd6369581a938a0d54777d27d80ffca66c725fd6b", "includes/class-mrn-mainwp-content-source.php": "d902500113e182c27e2749166b7bb316de65b4f7b2ef7e014175228e5cc57e20", "release-source.json": "f8a440e6f069165e85f43e339be07be304d63f9b408cca08c33220c07931331d"};
+ const p=request.review,policy=contentQaPolicySchema.parse({...legacy.policy,
+  profiles:[{siteUrl:p.site_url,profile:p.profile,targets:[{target:p.target,selector:'.mrn-native-acf-copy',
+   acfPath:['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy'],providerSource}]}]});
+ return {request,policy};
+}
+test('fixture owner dispatch keeps real QA, exact request hash and owner parent binding',async()=>{
+ const f=approvalDispatchFixture(nativeOwnerUnit,true),ticket=await f.dispatch();const posts=f.calls.filter(c=>c.method==='POST');
+ assert.equal(posts.length,2);assert.deepEqual(posts[1].body,{ref:'codex/enhanced-mcp-workflows',inputs:{
+  qa_run_id:'123',request_id:f.request.request_id,request_sha256:delegationDigest(f.request),parent_run_id:'789',parent_sha:'d'.repeat(40)}});
+ assert.equal(ticket.approval.authorizationMode,'owner-authorized-fixture');assert.equal(ticket.approval.ownerId,273106862);
+ assert.equal(ticket.approval.parentRunId,789);assert.equal(f.checkpoints.at(-1).status,'qa_awaiting_owner_authorization');
+ assert.doesNotMatch(JSON.stringify(posts[1]),/acf_values|post_content|site_url/);
+});
+test('fixture owner route rejects a real site, unapproved value, row or core change before dispatch',async()=>{
+ for(const mutate of [r=>{r.migration.request.site_url='https://client.example';},r=>{r.migration.request.site_id=125;},
+  r=>{r.migration.request.acf_patches[0].value='Unapproved';},r=>{r.migration.request.acf_patches[0].path[1]=1;},
+  r=>{r.migration.candidate_snapshot.core.post_title='Unapproved';}]) {
+  const f=approvalDispatchFixture(nativeOwnerUnit,true);mutate(f.request);await assert.rejects(f.dispatch());assert.equal(f.calls.length,0);
+ }
+});
+test('fixture owner cannot replace source, branch, reviewer, protection environment or freshness policy',async()=>{
+ for(const mutate of [p=>{p.approval.parentCommit='e'.repeat(40);},p=>{p.approval.workflowRef='main';},
+  p=>{p.approval.reviewerId=310626530;},p=>{p.approval.environment='mrn-content-approval';},p=>{p.approval.maxAgeSeconds=901;}]) {
+  const f=approvalDispatchFixture(nativeOwnerUnit,true);mutate(f.policy);await assert.rejects(new ProtectedContentQa(f.github,f.policy).dispatch(f.request,async()=>{},async()=>{}));
+  assert.equal(f.calls.filter(c=>c.method==='POST').length,0);
+ }
+});
+test('fixture owner approval workflow validates five opaque fields and never receives content or keys',t=>{
+ const workflow=ownerWorkflowBytes.toString(),root=mkdtempSync(join(tmpdir(),'mrn-fixture-owner-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+ assert.equal(digest(ownerWorkflowBytes),nativeFixtureOwnerApproval.workflowSha256);assert.doesNotMatch(workflow,/secrets\.|actions\/(?:checkout|upload-artifact|download-artifact)|request\.json/);
+ const script=workflow.split("node --input-type=module <<'JS'\n")[1]?.split('\n          JS')[0].replace(/^          /gm,'');assert.ok(script);
+ const event=join(root,'event.json'),input={qa_run_id:'123',request_id:'b'.repeat(32),request_sha256:'c'.repeat(64),parent_run_id:'789',parent_sha:'d'.repeat(40)};
+ const run=(inputs,changes={})=>{writeFileSync(event,JSON.stringify({inputs}),{mode:0o600});return spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',env:{GITHUB_REPOSITORY:'mrnwebdesigns/MRN',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REF:'refs/heads/codex/enhanced-mcp-workflows',GITHUB_RUN_ATTEMPT:'1',GITHUB_ACTOR_ID:'366138391',GITHUB_EVENT_PATH:event,...changes}});};
+ assert.equal(run(input).status,0);
+ for(const [fields,env] of [[{...input,secret:'PRIVATE_SENTINEL'},{}],[{...input,parent_sha:'PRIVATE_SENTINEL'},{}],
+  [{...input,parent_run_id:'9007199254740993'},{}],[input,{GITHUB_REF:'refs/heads/main'}],[input,{GITHUB_ACTOR_ID:'273106862'}],[input,{GITHUB_RUN_ATTEMPT:'2'}]]) {
+  const r=run(fields,env);assert.equal(r.status,1);assert.equal(r.stdout,'');assert.equal(r.stderr,'FIXTURE_OWNER_BINDING_REJECTED\n');assert.doesNotMatch(r.stderr,/PRIVATE_SENTINEL/);
+ }
+ assert.equal(digest(approvalWorkflowBytes),'5ebfcc3b2ff8198620536e07cb197f78772dda76771c77f9b965828e2839c389');
+});
+
+test('fixture owner dispatch accepts and binds the exact inverse after real QA qualification',async()=>{
+ const unit=()=>{const f=nativeOwnerUnit();f.request=ownerInverseRequest();return f;};
+ const f=approvalDispatchFixture(unit,true),ticket=await f.dispatch();
+ const posts=f.calls.filter(c=>c.method==='POST');
+ assert.equal(posts[1].body.inputs.request_sha256,delegationDigest(f.request));
+ assert.equal(ticket.approval.authorizationMode,'owner-authorized-fixture');
+ assert.notEqual(f.request.review.rollback_operation_id,'');
 });

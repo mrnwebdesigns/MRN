@@ -24,9 +24,44 @@ export const contentApprovalPolicySchema = z.object({
   workflowPath: z.literal('.github/workflows/content-qa-approval.yml'), workflowSha256: sha,
   environment: z.literal('mrn-content-approval'), reviewerId: z.literal(310626530), maxAgeSeconds: z.literal(900),
 }).strict();
+export const fixtureOwnerApprovalPolicySchema = contentApprovalPolicySchema.extend({
+  mode: z.literal('owner-authorized-fixture'),
+  workflowPath: z.literal('.github/workflows/native-fixture-approval.yml'),
+  workflowRef: z.literal('codex/enhanced-mcp-workflows'),
+  workflowSha256: z.literal('c80fb3dc53bcadc93e9e574f120e7547350e838bd50a2fcb0455bb9638a51b32'),
+  environment: z.literal('mrn-native-fixture-approval'), reviewerId: z.literal(273106862),
+  parentRunId: z.number().int().positive().safe(), parentCommit: commit,
+}).strict();
+const approvalPolicy = z.union([contentApprovalPolicySchema, fixtureOwnerApprovalPolicySchema]);
+export function assertFixtureOwnerScope(request) {
+  const m=request?.migration,input=m?.request,p=request?.review,before=m?.rollback_snapshot,after=m?.candidate_snapshot;
+  const path=['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy'];
+  const patch=input?.acf_patches?.[0],rows=before?.acf_values?.field_mrn_native_rows;
+  const old=rows?.[0]?.field_mrn_native_group?.field_mrn_native_copy;
+  requireThat(request?.kind==='content-management'&&m?.adapter==='content-management-v1'
+    &&input?.site_id===1&&input.site_url==='https://child.fixture.example.invalid'&&input.post_type==='page'&&input.post_id===5
+    &&input.acf_patches?.length===1&&contentSame(patch.path,path)
+    &&((old==='Original native ACF copy é雪'&&patch.value==='Reviewed native ACF copy é雪')
+      ||(old==='Reviewed native ACF copy é雪'&&patch.value==='Original native ACF copy é雪'))
+    &&p?.site_id===1&&p.site_url===input.site_url&&p.target?.kind==='wordpress-content'
+    &&p.target.post_type==='page'&&p.target.post_id===5
+    &&p.profile?.sha256==='21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a'
+    &&p.profile.runtime_context_sha256===p.profile.sha256&&p.profile.runtime_url==='https://mrn-qa.internal:9443'
+    &&rows?.length===2&&rows[0].acf_fc_layout==='mrn_native_row'
+    &&rows[0].field_mrn_native_group.field_mrn_native_keep==='Unchanged nested sibling'
+    &&rows[1].acf_fc_layout_disabled===true&&rows[1].acf_fc_layout_custom_label==='Hidden native row'
+    &&rows[1].field_mrn_native_group?.field_mrn_native_copy==='Hidden untouched'
+    &&rows[1].field_mrn_native_group.field_mrn_native_keep==='Hidden sibling'
+    &&before.acf_values.field_mrn_native_other==='Unchanged outside field'
+    &&before.core?.post_title==='Original lifecycle title'&&before.core.post_content==='<p>Original.</p>'
+    &&before.core.post_status==='publish','FIXTURE_OWNER_SCOPE','Owner automation is limited to the exact approved disposable ACF leaf and its inverse.');
+  const expected=structuredClone(before);expected.acf_values.field_mrn_native_rows[0].field_mrn_native_group.field_mrn_native_copy=patch.value;
+  requireThat(contentSame(expected,after),'FIXTURE_OWNER_SCOPE','Owner fixture authorization cannot modify unrelated values or metadata.');
+  return true;
+}
 export const contentQaPolicySchema = z.object({ version: z.literal(1), repository: z.literal('mrnwebdesigns/mrn-code-qa-runner'), workflowCommit: commit,
   actor: z.string().regex(/^[A-Za-z0-9-]+\[bot\]$/), keyId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), publicKeyBase64: z.string().length(44), engineCommit: commit,
-  approval: contentApprovalPolicySchema.optional(),
+  approval: approvalPolicy.optional(),
   profiles: z.array(z.union([z.object({ siteUrl: absoluteUrl, profile: contentProfileSchema,
     targets: z.array(z.object({ target: contentTargetSchema, selector: z.string().min(1).max(256) }).strict()).min(1) }).strict(), managementProfile])).min(1),
 }).strict();
@@ -96,30 +131,35 @@ export class ProtectedContentQa extends ProtectedCodeQa {
   async dispatch(input, authorize, checkpoint) {
     const request = this.qualifyRequest(input);
     requireThat(this.policy.approval, 'CONTENT_APPROVAL_REQUIRED', 'Protected content QA needs the configured independent approval route.');
-    const approval = contentApprovalPolicySchema.parse(this.policy.approval);
+    const approval = approvalPolicy.parse(this.policy.approval), fixture = approval.mode === 'owner-authorized-fixture';
+    if (fixture) assertFixtureOwnerScope(request);
+    const ref = fixture ? approval.workflowRef : 'main', workflowFile = approval.workflowPath.split('/').at(-1);
     requireThat(this.github.repositories[approval.repository] === approval.repositoryId,
       'GITHUB_SCOPE', 'The content approval repository identity must be explicitly pinned.');
     // Verify access and exact public workflow source before dispatching private QA.
     // The existing App is reused; a rejected grant never changes credentials.
     const api = await this.github.scoped(approval.repository, 'qa', authorize);
-    const head = await branchHead(api, 'main');
+    const head = await branchHead(api, ref);
+    requireThat(!fixture || head === approval.parentCommit, 'FIXTURE_OWNER_SOURCE', 'Fixture approval must use the exact owner-authorized parent source.');
     const file = await workflowSource(api, head, approval.workflowPath);
     requireThat(file.sha256 === approval.workflowSha256, 'CONTENT_APPROVAL_SOURCE', 'The approval workflow changed and needs qualification.');
-    const workflow = await api('/actions/workflows/content-qa-approval.yml');
+    const workflow = await api('/actions/workflows/' + workflowFile);
     requireThat(workflow.path === approval.workflowPath && workflow.state === 'active' && Number.isSafeInteger(workflow.id),
       'CONTENT_APPROVAL_WORKFLOW', 'The exact independent approval workflow is unavailable.');
     const ticket = await super.dispatch(request, authorize, checkpoint);
     const requestSha256 = delegationDigest(request);
     await checkpoint({ status: 'qa_approval_dispatching', ...ticket, requestSha256 });
-    const run = await api('/actions/workflows/content-qa-approval.yml/dispatches', 'POST', {
-      ref: 'main', inputs: { qa_run_id: String(ticket.runId), request_id: ticket.requestId, request_sha256: requestSha256 },
+    const run = await api('/actions/workflows/' + workflowFile + '/dispatches', 'POST', {
+      ref, inputs: { qa_run_id: String(ticket.runId), request_id: ticket.requestId, request_sha256: requestSha256,
+        ...(fixture ? { parent_run_id: String(approval.parentRunId), parent_sha: approval.parentCommit } : {}) },
     });
     requireThat(Number.isSafeInteger(run.workflow_run_id) && run.workflow_run_id > 0
       && run.html_url === `https://github.com/${approval.repository}/actions/runs/${run.workflow_run_id}`,
     'CONTENT_APPROVAL_DISPATCH_UNKNOWN', 'Approval dispatch did not return an exact run identity. Do not redispatch.');
     const approvedTicket = { ...ticket, approval: { runId: run.workflow_run_id, url: run.html_url,
-      workflowId: workflow.id, workflowCommit: head, requestSha256 } };
-    await checkpoint({ status: 'qa_awaiting_independent_approval', ...approvedTicket });
+      workflowId: workflow.id, workflowCommit: head, requestSha256,
+      ...(fixture ? { authorizationMode: 'owner-authorized-fixture', parentRunId: approval.parentRunId, ownerId: 273106862 } : {}) } };
+    await checkpoint({ status: fixture ? 'qa_awaiting_owner_authorization' : 'qa_awaiting_independent_approval', ...approvedTicket });
     return approvedTicket;
   }
   verifyReceipt(envelope, request, runId, reportSha256) {
