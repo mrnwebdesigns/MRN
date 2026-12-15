@@ -9,7 +9,7 @@
 
 if ( ! defined( '_S_VERSION' ) ) {
 	// Replace the version number of the theme on each release.
-	define( '_S_VERSION', '1.6.32' );
+	define( '_S_VERSION', '1.6.33' );
 }
 
 /**
@@ -606,6 +606,7 @@ require_once get_template_directory() . '/inc/admin-acf-assets.php';
 require_once get_template_directory() . '/inc/editor-save-in-place.php';
 require_once get_template_directory() . '/inc/editor-save-transaction.php';
 require_once get_template_directory() . '/inc/editor-revision-meta.php';
+require_once get_template_directory() . '/inc/editor-acf-meta-buffer.php';
 
 /**
  * Enqueue gallery-specific editor behavior on gallery edit screens.
