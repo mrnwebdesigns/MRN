@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { contentQaFixture, makePlan, original, target, profile } from './fixtures/content.mjs';
 import { contentSchemas, validateContentPlan, validateContentMigration, contentSnapshot, contentPaths, contentPlanDescriptor } from '../src/content-contract.mjs';
-import { contentCandidate, verifyContentReceipt, ProtectedContentQa, contentQaPolicySchema, managementQaInput, managementReportFromZip } from '../src/content-qa.mjs';
+import { contentCandidate, verifyContentReceipt, ProtectedContentQa, contentQaPolicySchema, managementQaInput, managementReportFromZip, assertFixtureOwnerScope } from '../src/content-qa.mjs';
 import { managementCandidate, managementCandidateHash } from '../src/content-management-contract.mjs';
 import { digest } from '../src/contracts.mjs';
 import {ownerRequest, ownerInverseRequest} from './fixtures/native-owner-request.mjs';
@@ -362,4 +362,18 @@ test('fixture owner dispatch accepts and binds the exact inverse after real QA q
  assert.equal(posts[1].body.inputs.request_sha256,delegationDigest(f.request));
  assert.equal(ticket.approval.authorizationMode,'owner-authorized-fixture');
  assert.notEqual(f.request.review.rollback_operation_id,'');
+});
+
+test('current-provider fixture enrollment accepts only the same exact ACF leaf with its reviewed source context',()=>{
+ const r=ownerRequest();
+ r.review.profile.sha256='33fcc6cd6fa9aaa4b8c0b6199fe2984fbb90da91f946aa96a503e6fb95270db7';
+ r.review.profile.runtime_context_sha256=r.review.profile.sha256;
+ assert.equal(assertFixtureOwnerScope(r),true);
+ for(const mutate of [
+   x=>{x.review.profile.sha256='f'.repeat(64);x.review.profile.runtime_context_sha256=x.review.profile.sha256;},
+   x=>{x.migration.request.site_id=125;},x=>{x.migration.request.site_url='https://client.example';},
+   x=>{x.migration.candidate_snapshot.core.post_title='Unapproved';},
+   x=>{x.migration.request.acf_patches[0].path[1]=1;},
+ ]) { const other=structuredClone(r);mutate(other);assert.throws(()=>assertFixtureOwnerScope(other),{code:'FIXTURE_OWNER_SCOPE'}); }
+ assert.throws(()=>assertFixtureOwnerScope({kind:'content',site_id:1,site_url:'https://child.fixture.example.invalid'}),{code:'FIXTURE_OWNER_SCOPE'});
 });

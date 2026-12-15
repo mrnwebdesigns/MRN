@@ -126,6 +126,10 @@ test('licensed ACF protected mode keeps the same real producer, purpose and inde
  f.qa.policy.approval={...nativeFixtureOwnerApproval,...f.options.ownerContext};
  f.options.profiles=[p];f.qa.policy.profiles=[{siteUrl:p.site_url,profile:p.descriptor,targets:[{target:p.target,selector:p.selector,acfPath:p.acf_path,providerSource:source}]}];
  assert.deepEqual(nativeProtectedQa(f.qa,f.options).policy,f.qa.policy);
+ const current=structuredClone(p);current.descriptor.sha256='33fcc6cd6fa9aaa4b8c0b6199fe2984fbb90da91f946aa96a503e6fb95270db7';current.descriptor.runtime_context_sha256=current.descriptor.sha256;
+ f.options.profiles=[current];f.qa.policy.profiles=[{siteUrl:current.site_url,profile:current.descriptor,targets:[{target:current.target,selector:current.selector,acfPath:current.acf_path,providerSource:source}]}];
+ assert.deepEqual(nativeProtectedQa(f.qa,f.options).policy,f.qa.policy);
+
  const original=structuredClone({profiles:f.options.profiles,policy:f.qa.policy});
  for(const change of [q=>{q.target.post_id=125;},q=>{q.site_id=125;},q=>{q.acf_path[1]=1;},q=>{q.selector='.qa-content';},q=>{q.descriptor.sha256='e'.repeat(64);}]) {
   f.options.profiles=structuredClone(original.profiles);f.qa.policy=structuredClone(original.policy);

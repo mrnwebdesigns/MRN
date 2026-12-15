@@ -46,7 +46,7 @@ export function assertFixtureOwnerScope(request) {
       ||(old==='Reviewed native ACF copy é雪'&&patch.value==='Original native ACF copy é雪'))
     &&p?.site_id===1&&p.site_url===input.site_url&&p.target?.kind==='wordpress-content'
     &&p.target.post_type==='page'&&p.target.post_id===5
-    &&p.profile?.sha256==='21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a'
+    &&['21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a','33fcc6cd6fa9aaa4b8c0b6199fe2984fbb90da91f946aa96a503e6fb95270db7'].includes(p.profile?.sha256)
     &&p.profile.runtime_context_sha256===p.profile.sha256&&p.profile.runtime_url==='https://mrn-qa.internal:9443'
     &&rows?.length===2&&rows[0].acf_fc_layout==='mrn_native_row'
     &&rows[0].field_mrn_native_group.field_mrn_native_keep==='Unchanged nested sibling'
