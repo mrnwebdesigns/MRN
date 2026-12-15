@@ -194,6 +194,18 @@ each write instead of being reloaded before the next write. Keys holding
 several values are left for a reload, and sites with a persistent object cache
 keep core behaviour.
 
+While save transactions are on, a new revision's field values are also
+copied with a few multi-row INSERTs instead of ACF's one `update_metadata()`
+per value, and a pruned revision's values are deleted with one statement
+(`inc/editor-revision-meta.php`; the `mrn_base_stack_bulk_revision_meta_enabled`
+filter turns it off). The copy stores exactly what ACF stores and still asks
+the `add_post_metadata` / `update_post_metadata` filters per key; keys the
+revision already holds and core's own revisioned keys keep the per-key path.
+The per-row `added_post_meta` / `deleted_post_meta` actions do not fire for
+revision values. `php tests/php/revision-meta-bulk.php` covers it; runtime
+qualification compares the newest revision's rows, in order, with ACF's own
+copy of the same save.
+
 `php tests/php/save-transaction.php` covers when a group opens, commits and
 rolls back, and the cache updates. Runtime qualification on an isolated Local
 Hub copy must repeat the save-in-place and deferred-row checks with the flag on,
