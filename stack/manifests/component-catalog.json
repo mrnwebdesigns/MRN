@@ -238,7 +238,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "1.0.36"
+      "version": "1.0.48"
     },
     {
       "classification": "platform",
@@ -473,7 +473,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "1.0.36"
+      "version": "1.0.48"
     },
     {
       "classification": "platform-loader",

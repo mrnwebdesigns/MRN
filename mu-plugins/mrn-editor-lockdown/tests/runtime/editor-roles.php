@@ -18,6 +18,7 @@ $assert = static function ( $expected, $actual, $message ) {
 };
 
 $users    = array();
+$page     = 0;
 $previous = get_current_user_id();
 $token    = bin2hex( random_bytes( 8 ) );
 $create   = static function ( $role ) use ( &$users, $token ) {
@@ -77,6 +78,49 @@ try {
 
 	$navigation_capability = 'mrn_manage_navigation_menus';
 	$assert( false, current_user_can( $navigation_capability ), 'Editor has no dedicated navigation capability' );
+
+	// A real ACF save by an Editor keeps allowed HTML and drops scripts.
+	$submitted = array(
+		'class'    => '<span class="two words">x</span>',
+		'https'    => '<a href="https://example.com/x/">x</a>',
+		'relative' => '<a href="/about/">x</a>',
+		'image'    => '<img alt="A b" src="https://example.com/a.jpg">',
+		'url'      => 'https://example.com/?a=1&region=2',
+		'script'   => '<p>Safe</p><script>alert(1)</script>',
+	);
+	$fields    = array();
+	foreach ( array_keys( $submitted ) as $name ) {
+		$fields[] = array(
+			'key'   => "field_html_qa_{$name}",
+			'name'  => "html_qa_{$name}",
+			'label' => $name,
+			'type'  => 'textarea',
+		);
+	}
+	acf_add_local_field_group(
+		array(
+			'key'      => 'group_html_qa',
+			'title'    => 'HTML filter QA',
+			'fields'   => $fields,
+			'location' => array( array( array( 'param' => 'post_type', 'operator' => '==', 'value' => 'page' ) ) ),
+		)
+	);
+	$page = wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'draft', 'post_title' => "roles-qa-{$token}" ), true );
+	if ( is_wp_error( $page ) ) {
+		throw new RuntimeException( esc_html( $page->get_error_message() ) );
+	}
+	$values = array();
+	foreach ( $submitted as $name => $value ) {
+		$values[ "field_html_qa_{$name}" ] = $value;
+	}
+	acf_save_post( $page, wp_slash( $values ) );
+	foreach ( array( 'class', 'https', 'relative', 'image' ) as $name ) {
+		$assert( $submitted[ $name ], get_post_meta( $page, "html_qa_{$name}", true ), "An Editor save keeps allowed HTML: {$name}" );
+	}
+	$assert( 'https://example.com/?a=1&amp;region=2', get_post_meta( $page, 'html_qa_url', true ), 'An Editor save keeps URL parameters' );
+	$script = get_post_meta( $page, 'html_qa_script', true );
+	$assert( true, str_starts_with( $script, '<p>Safe</p>' ) && ! str_contains( $script, '<script' ), 'An Editor save drops scripts' );
+
 	wp_set_current_user( $advanced );
 	$assert( true, current_user_can( $navigation_capability ), 'Advanced has the dedicated navigation capability' );
 	$assert( true, current_user_can( 'edit_user', $subscriber ), 'Advanced can edit an approved account' );
@@ -121,6 +165,10 @@ try {
 	$assert( false, current_user_can( 'create_users' ), 'Mixed editor roles cannot delegate users' );
 } finally {
 	wp_set_current_user( $previous );
+	if ( is_int( $page ) && $page ) {
+		wp_delete_post( $page, true );
+	}
+	unset( $_POST['acf'] );
 	foreach ( $users as $id ) {
 		wp_delete_user( $id );
 	}

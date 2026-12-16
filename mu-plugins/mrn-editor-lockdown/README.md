@@ -39,6 +39,11 @@ unchanged optional-asset loading path.
   WPForms Settings → Access. Entry viewing includes export, and form editing
   can change notification recipients. Review those effects before opting in.
 
+These roles save filtered HTML. On ACF releases before 6.8.13.1, WordPress 7.2
+damages links, images and classes during that filtering, so
+`includes/acf-html-filter.php` repeats it correctly. It does nothing on
+ACF 6.8.13.1 or newer and can be removed once every managed site runs that.
+
 The Stack AME export carries both role definitions, the editable-role list
 and the admin menu defaults. The installer imports only the two managed roles.
 Role administration capabilities are supplied by this MU plugin at runtime.

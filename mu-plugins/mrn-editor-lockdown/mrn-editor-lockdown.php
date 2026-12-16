@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MRN Editor Lockdown
  * Description: Enforces MRN classic editor metabox ordering for posts, pages, and reusable block library screens across the stack.
- * Version: 1.0.47
+ * Version: 1.0.48
  *
  * @package MRNEditorLockdown
  */
@@ -72,6 +72,7 @@ function mrn_editor_lockdown_is_loading_indicator_enabled() {
 
 require_once __DIR__ . '/includes/editor-assets.php';
 require_once __DIR__ . '/includes/editor-roles.php';
+require_once __DIR__ . '/includes/acf-html-filter.php';
 require_once __DIR__ . '/includes/section-navigator.php';
 
 /**
