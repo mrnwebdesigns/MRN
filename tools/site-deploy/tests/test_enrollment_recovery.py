@@ -164,6 +164,74 @@ class QualificationRecovery(unittest.TestCase):
         self.assertEqual(self.original, (self.root/'source.json').read_bytes())
         self.assertEqual(0, self.gh.dispatch_count)
 
+    def browser_setup_failure(self):
+        self.state['setup_backup'] = {'valid': True}
+        self.run.update(run_attempt=1, head_sha=SHA, path='.github/workflows/site-deploy.yml')
+        self.job = {'id': 123, 'name': 'deploy / dev / deploy', 'head_sha': SHA, 'run_attempt': 1,
+                    'status': 'completed', 'conclusion': 'failure', 'steps': [
+                        {'name': 'Install browser QA dependencies', 'number': 15,
+                         'status': 'completed', 'conclusion': 'failure'},
+                        {'name': 'Configure pinned SSH identity', 'number': 20,
+                         'status': 'completed', 'conclusion': 'skipped'},
+                        {'name': 'Preflight or deploy exact child-theme payload', 'number': 22,
+                         'status': 'completed', 'conclusion': 'skipped'},
+                    ]}
+        self.jobs = {'total_count': 1, 'jobs': [self.job]}
+        original = self.mocks[0].side_effect
+
+        def request(method, path, **kwargs):
+            if path.endswith('/99/attempts/1/jobs?per_page=100'):
+                return self.jobs
+            return original(method, path, **kwargs)
+
+        self.mocks[0].side_effect = request
+        self.mocks[1].side_effect = ValueError('No target receipt')
+        self.mocks[2].return_value = json.dumps({'jobs': [], 'adoption_evidence': [], 'releases': []})
+
+    def test_preflight_recovery_accepts_browser_setup_failure_before_site_access(self):
+        self.browser_setup_failure()
+        with patch.object(enrollment, 'snapshot', return_value=({}, 'b'*64)), \
+             patch.object(enrollment, 'http_check'), \
+             patch.object(enrollment, 'verify_uncached_html', return_value={'status': 'uncached-html-verified'}):
+            self.e.recover_preflight(99)
+        self.assertEqual('recover-source', self.state['stage'])
+        self.assertEqual(self.original, (self.root/'source.json').read_bytes())
+        self.assertEqual([], self.gh.calls)
+        self.mocks[1].assert_not_called()
+        retained = json.loads((self.root/('recovery-'+self.state['recovery_id']+'.json')).read_text())
+        self.assertEqual(self.job, retained['runner_job'])
+        self.assertEqual('before-site-access', retained['recovery_type'])
+
+    def test_preflight_recovery_requires_both_site_steps_skipped_on_first_attempt(self):
+        self.browser_setup_failure()
+        for step in self.job['steps'][1:]:
+            step['conclusion'] = 'success'
+            with self.subTest(step=step['name']), self.assertRaisesRegex(ValueError, 'No target receipt'):
+                self.e.recover_preflight(99)
+            step['conclusion'] = 'skipped'
+        self.run['run_attempt'] = 2
+        with self.assertRaisesRegex(ValueError, 'No target receipt'):
+            self.e.recover_preflight(99)
+        self.mocks[3].assert_not_called()
+
+    def test_browser_setup_recovery_requires_new_tooling_backup_and_no_target_jobs(self):
+        self.browser_setup_failure()
+        previous = self.state['tooling_ref']
+        self.state['tooling_ref'] = self.config['tooling_ref']
+        with self.assertRaisesRegex(ValueError, 'new accepted tooling'):
+            self.e.recover_preflight(99)
+        self.state['tooling_ref'] = previous
+
+        self.state['setup_backup'] = {'valid': False}
+        with self.assertRaisesRegex(ValueError, 'enrollment backup'):
+            self.e.recover_preflight(99)
+        self.state['setup_backup']['valid'] = True
+        self.mocks[2].return_value = json.dumps({'jobs': ['123'], 'adoption_evidence': [], 'releases': []})
+        with self.assertRaisesRegex(ValueError, 'unexpected deployment evidence'):
+            self.e.recover_preflight(99)
+        self.assertEqual('qualification-dispatched', self.state['stage'])
+        self.mocks[3].assert_not_called()
+
     def test_preflight_recovery_rejects_changed_runtime_unknown_run_or_foreign_job(self):
         self.preflight_receipt()
         with patch.object(enrollment, 'snapshot', return_value=({},'b'*64)), patch.object(enrollment, 'http_check') as http:
