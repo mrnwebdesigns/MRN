@@ -1,0 +1,7 @@
+/* Loaded only inside qualified native/ACF TinyMCE documents. No authored markup changes. */
+html:root { color-scheme: var(--mrn-admin-scheme, light); background-color: var(--mrn-admin-surface, #fff); }
+html:root body#tinymce { background-color: var(--mrn-admin-surface, #fff); color: var(--mrn-admin-ink, #1c2e42); caret-color: var(--mrn-admin-ink, #1c2e42); }
+body#tinymce a { color: var(--mrn-admin-accent, #244bd7); }
+body#tinymce :is(pre,code) { background-color: var(--mrn-admin-surface-subtle, #f6f8fb); color: inherit; }
+body#tinymce :is(blockquote,hr,table,td,th) { border-color: var(--mrn-admin-line, #d4deea); }
+body#tinymce ::selection { background: var(--mrn-admin-selected, #e4ecff); color: var(--mrn-admin-selected-ink, #193ea8); }
