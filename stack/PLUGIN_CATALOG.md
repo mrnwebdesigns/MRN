@@ -16,8 +16,8 @@ The exact new-site selection and package versions are listed in [BOOTSTRAP_RELEA
 | --- | ---: | --- | --- | --- |
 | `mrn-loader` | 1.6.2 | MU loader | Platform required | Loads approved MU component entrypoints and exposes the signed runtime report transport. |
 | `mrn-admin-data-post-types` | 0.3.0 | MU loader | Platform required | Applies shared admin/data-only post-type policy and SEOPress post-type discovery exclusions. |
-| `mrn-admin-ui-css` | 3.2.4 | MU loader | Platform required | Provides shared WordPress admin presentation and usability rules. |
-| `mrn-dashboard-support` | 1.3.0 | MU loader | Platform required | Provides MRN support information, dashboard metadata, and the admin-only Notifications Center with unread/read views, per-admin read/remove controls, and centralized admin notices. |
+| `mrn-admin-ui-css` | 3.3.14 | MU loader | Platform required | Provides shared WordPress admin presentation and usability rules. |
+| `mrn-dashboard-support` | 1.3.3 | MU loader | Platform required | Provides MRN support information, dashboard metadata, and the admin-only Notifications Center with unread/read views, per-admin read/remove controls, and centralized admin notices. |
 | `mrn-disable-comments` | 1.2.5 | MU loader | Platform required | Enforces the MRN no-comments policy. |
 | `mrn-editor-lockdown` | 1.0.48 | MU loader | Platform required | Applies shared editor, metabox, and capability policy. |
 | `mrn-environment-runtime` | 0.6.1 | MU loader | Platform required | Provides environment, runtime, and notification diagnostics. |

@@ -134,7 +134,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "3.2.4"
+      "version": "3.3.14"
     },
     {
       "classification": "platform",
@@ -166,7 +166,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "1.3.0"
+      "version": "1.3.3"
     },
     {
       "classification": "platform-policy",
