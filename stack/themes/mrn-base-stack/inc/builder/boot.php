@@ -49,6 +49,8 @@ require_once __DIR__ . '/content-list-comparisons.php';
 
 require_once __DIR__ . '/lazy-layouts.php';
 
+require_once __DIR__ . '/lazy-saved-rows.php';
+
 require_once __DIR__ . '/editor-startup.php';
 
 require_once __DIR__ . '/performance.php';

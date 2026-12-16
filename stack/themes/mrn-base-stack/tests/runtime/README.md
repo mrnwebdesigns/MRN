@@ -112,6 +112,119 @@ Run `node tests/js/lazy-layouts.cjs` from the parent theme to check failed or
 malformed requests, retry, pending-save guards, conversion completion, and a
 layout limit reached by another editor action during an in-flight request.
 
+## Deferred saved builder rows
+
+Opt-in: define `MRN_EDITOR_LAZY_SECTIONS` as `true` (or return true from the
+`mrn_base_stack_lazy_saved_rows_enabled` filter). On an existing post's Classic
+Editor screen, saved rows after the first in each top-level Stack builder render
+ACF's row wrapper, hidden row inputs and handle only. Their fields load through
+ACF's own layout renderer when the row is shown; after the editor settles, the
+remaining rows are fetched in the background, several per request, so opening a
+row inserts it without waiting for the server.
+
+A row that was never opened posts no field values and ACF keeps its stored
+values. ACF stores rows by position, so a row moved, or saved to a preview,
+before it was opened is refilled from its stored values before ACF saves. If the
+stored rows no longer match the form, that builder is left as stored.
+
+`php tests/php/lazy-saved-rows.php` covers the render boundaries (first row,
+templates, nested rows, other owners, added rows), outline titles, and the save
+refill (in place, moved, after a deletion, preview, stale form, unverified
+form). Runtime qualification on an isolated Local Hub copy must check, with the
+feature on: no-change save, opening without editing, an edit in a loaded row,
+moving, deleting and duplicating unopened rows, preview, and saving while a row
+is loading. Compare every builder meta value before and after each action.
+
+## Save in place
+
+Opt-in: define `MRN_EDITOR_SAVE_IN_PLACE` as `true` (or return true from the
+`mrn_base_stack_save_in_place_enabled` filter). On a published post's Classic
+Editor screen, Update sends WordPress's own edit form in the background after
+ACF validation and every other submit handler have let it through. post.php
+runs its normal editpost path and every save hook; only its final redirect is
+answered with JSON, so the editor stays open. Publishing, scheduling, status,
+visibility, password or date changes, previews and Update and View submit
+natively.
+
+ACF validation runs inside that request instead of ACF's separate validation
+request: the editor marks ACF's validator as passed for the in-place submit, and
+post.php runs `acf_validate_save_post()` before anything is written. Errors come
+back in the validation request's shape and are shown through ACF's own
+validator; nothing is saved. Native submits keep ACF's own validation request.
+
+After a save the editor unlocks its buttons, resumes autosave and marks the
+saved state as unchanged, unless something was edited while the save ran. With
+deferred saved rows, the answer carries each builder's stored layouts; unopened
+rows then post the stored position they now hold. Each builder posts a token of
+the stored rows its unopened rows point at, and a save whose token no longer
+matches is refused before anything is written (JSON for a save in place, a 409
+page otherwise). If a save does not confirm, unopened rows stop loading until
+the page is reloaded.
+
+When Cloudflare answers the background request with a security check (a
+`cf-mitigated: challenge` response), the request never reached WordPress, so
+the editor submits the form natively instead, and the browser can pass the check.
+
+`php tests/php/save-in-place.php` covers when a save is answered in place;
+`php tests/php/lazy-saved-rows.php` covers the position map and stale forms.
+Runtime qualification on an isolated Local Hub copy must check, with both
+features on, comparing every builder value after each save: two saves in a
+row, two edits of one row, moving unopened rows twice and then opening them,
+deleting a row and then editing a row that shifted, duplicating then moving,
+a title change, a form made stale by another editor, an ACF validation error
+(same errors shown, nothing stored, no separate validation request),
+a server failure, a status change (native), and the feature off (native).
+
+## Save transactions
+
+Opt-in: define `MRN_EDITOR_SAVE_TRANSACTION` as `true` (or return true from the
+`mrn_base_stack_save_transaction_enabled` filter). In wp-admin, each ACF save of
+a post (`acf/save_post`, first to last callback) and each copy of values into a
+new revision (`_wp_put_post_revision`, first to last callback) runs in one
+database transaction instead of committing every value on its own. So does
+deleting a revision (`before_delete_post` to `delete_post`), which happens
+when a save takes a page past its revision limit and core removes the oldest
+revision's values one by one. Every
+WordPress, ACF and plugin hook still runs. A request that ends inside a group
+rolls the group back, so a half-written builder never lands. The post's
+metadata cache is cleared after each commit or rollback.
+
+While an ACF group is open, the post's runtime metadata cache is updated with
+each write instead of being reloaded before the next write. Keys holding
+several values are left for a reload, and sites with a persistent object cache
+keep core behaviour.
+
+While save transactions are on, a new revision's field values are also
+copied with a few multi-row INSERTs instead of ACF's one `update_metadata()`
+per value, and a pruned revision's values are deleted with one statement
+(`inc/editor-revision-meta.php`; the `mrn_base_stack_bulk_revision_meta_enabled`
+filter turns it off). The copy stores exactly what ACF stores and still asks
+the `add_post_metadata` / `update_post_metadata` filters per key; keys the
+revision already holds and core's own revisioned keys keep the per-key path.
+The per-row `added_post_meta` / `deleted_post_meta` actions do not fire for
+revision values. `php tests/php/revision-meta-bulk.php` covers it; runtime
+qualification compares the newest revision's rows, in order, with ACF's own
+copy of the same save.
+
+While ACF writes a page during a save with transactions on, its whole-key
+deletes, its adds, and its updates of held or missing keys are held and then
+written right after ACF's save as one DELETE per batch of keys plus multi-row
+INSERTs (`inc/editor-acf-meta-buffer.php`; the
+`mrn_base_stack_bulk_acf_meta_enabled` filter turns it off). Reads of a held
+key see the held values; a failed statement is rolled back to a savepoint and
+the writes replayed one by one. `php tests/php/acf-meta-buffer.php` runs 3,000
+random sequences of writes and reads against a copy of core's metadata API and
+requires the same reads and stored values with and without holding; runtime
+qualification compares a page's rows after deleting and moving builder rows
+with the same saves written natively.
+
+`php tests/php/save-transaction.php` covers when a group opens, commits and
+rolls back, and the cache updates. Runtime qualification on an isolated Local
+Hub copy must repeat the save-in-place and deferred-row checks with the flag on,
+comparing every builder value after each save, and must show that a request
+that dies after ACF wrote a moved builder leaves the stored builder unchanged
+(with the flag off the same case leaves it half written).
+
 ## Empty builders, 404 options and repeater safeguards
 
 On Platform's resolved `.localhost` runtime, run `builder-performance.php check`

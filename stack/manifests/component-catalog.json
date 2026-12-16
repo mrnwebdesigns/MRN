@@ -1,6 +1,6 @@
 {
   "authority": "This file is the authoritative inventory and classification source for MRN-owned WordPress plugins and MU components. Inclusion does not imply installation.",
-  "catalog_updated": "2026-12-10",
+  "catalog_updated": "2026-12-16",
   "components": [
     {
       "classification": "platform",
@@ -208,7 +208,10 @@
       "data": {
         "cron": [],
         "external_services": [],
-        "options": [],
+        "options": [
+          "mrn_editor_roles_version",
+          "mrn_editor_ame_menu_version"
+        ],
         "routes": [],
         "tables": []
       },
@@ -235,7 +238,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "1.0.34"
+      "version": "1.0.36"
     },
     {
       "classification": "platform",
@@ -470,7 +473,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "1.0.34"
+      "version": "1.0.36"
     },
     {
       "classification": "platform-loader",
@@ -1548,7 +1551,7 @@
         "state": "confirmed-symlinked"
       },
       "target_tier": "platform-required",
-      "version": "0.13.1"
+      "version": "0.13.2"
     },
     {
       "classification": "shared-feature",
@@ -2021,7 +2024,7 @@
         "state": "confirmed-independent-dashboard"
       },
       "target_tier": "dashboard-only",
-      "version": "0.15.4"
+      "version": "0.16.5"
     },
     {
       "classification": "operations-policy",

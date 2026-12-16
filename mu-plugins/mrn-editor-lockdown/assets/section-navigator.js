@@ -111,6 +111,8 @@
 	function meaningfulTitle( row ) {
 		var nativeTitle = row.querySelector( '.acf-fc-layout-title' );
 		if ( row.getAttribute( 'data-renamed' ) === '1' && nativeTitle ) { return nativeTitle.textContent.trim(); }
+		// A saved row whose fields load on open carries the title its fields would give.
+		if ( row.classList.contains( 'mrn-lazy-row' ) && row.getAttribute( 'data-mrn-section-title' ) ) { return row.getAttribute( 'data-mrn-section-title' ); }
 		var names = [ 'internal_name', 'heading', 'label' ];
 		for ( var n = 0; n < names.length; n++ ) {
 			var candidates = row.querySelectorAll( '.acf-field[data-name="' + names[ n ] + '"]' );

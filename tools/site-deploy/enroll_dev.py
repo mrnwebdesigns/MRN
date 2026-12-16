@@ -551,8 +551,43 @@ print(json.dumps({'adoption_evidence':sorted(x.name for x in p.iterdir() if x.na
         self.persist(stage='recover-source', recovery_id=recovery_id, recovery_prior_release='',
                      tooling_ref=self.config['tooling_ref'])
 
+    def runner_setup_failure(self, run):
+        """Identify the first-attempt Chromium setup failure before any site access."""
+        if (run.get('run_attempt') != 1 or run.get('head_sha') != self.state['source_sha']
+                or run.get('path') != '.github/workflows/site-deploy.yml'):
+            return None
+        result = self.github.request('GET', self.github.prefix + '/actions/runs/' + str(run['id'])
+                                     + '/attempts/1/jobs?per_page=100')
+        jobs = result.get('jobs', [])
+        if len(jobs) != result.get('total_count'):
+            return None
+        dev = [job for job in jobs if job.get('name') == 'deploy / dev / deploy']
+        if len(dev) != 1 or dev[0].get('conclusion') != 'failure':
+            return None
+        job = dev[0]
+        for item in jobs:
+            if (item.get('status') != 'completed' or item.get('head_sha') != self.state['source_sha']
+                    or item.get('run_attempt') != 1 or (item is not job and item.get('conclusion') not in ('success', 'skipped'))
+                    or (item.get('name', '').startswith('deploy / live') and item.get('conclusion') != 'skipped')):
+                return None
+        steps = job.get('steps', [])
+        failed = [step for step in steps if step.get('conclusion') == 'failure']
+        if len(failed) != 1 or failed[0].get('name') != 'Install browser QA dependencies':
+            return None
+        predecessor = failed[0].get('number')
+        if not isinstance(predecessor, int):
+            return None
+        for name in ('Configure pinned SSH identity', 'Preflight or deploy exact child-theme payload'):
+            matches = [step for step in steps if step.get('name') == name]
+            if (len(matches) != 1 or matches[0].get('status') != 'completed'
+                    or matches[0].get('conclusion') != 'skipped'
+                    or not isinstance(matches[0].get('number'), int)
+                    or matches[0]['number'] <= predecessor):
+                return None
+        return job
+
     def recover_preflight(self, failed_run):
-        """Explicit recovery before adoption, including the legacy HTTP receipt."""
+        """Explicit recovery before first adoption or target access."""
         s, gh, site = self.state, self.github, self.site
         if s['stage'] != 'qualification-dispatched' or gh.head() != s['source_sha']:
             raise ValueError('Preflight recovery requires unchanged first-qualification source')
@@ -569,32 +604,53 @@ print(json.dumps({'adoption_evidence':sorted(x.name for x in p.iterdir() if x.na
             value = gh.request('GET', gh.prefix + '/actions/variables/' + name, missing=True)
             if value and value.get('value'):
                 raise ValueError('Preflight recovery cannot change an armed consumer')
-        receipt, browser, runtime = gh.deployment_evidence(run, s['source_sha'], allow_incomplete=True)
-        if receipt.get('transfer_backup', {}).get('valid') is not True:
-            raise ValueError('Failed qualification lacks its verified tool-transfer backup')
-        private_job = receipt.get('private_job', '')
-        if not re.fullmatch(re.escape(site['state_dir']) + r'/jobs/[0-9]+', private_job):
-            raise ValueError('Failed job does not belong to the exact enrolled site')
-        legacy = receipt.get('status') == 'requires-inspection' and any(
-            row.get('type') == 'HTTPError' and
-            any(f.get('file') == 'cache_policy.py' and f.get('function') == 'verify_uncached_html' for f in row.get('frames', []))
-            for row in receipt.get('diagnostics', []))
-        if not legacy:
-            if (receipt.get('status') != 'preflight-failed' or receipt.get('activation_attempted') is not False
-                    or receipt.get('steps') != [] or receipt.get('current') is not None
-                    or any(receipt.get(k) != v for k,v in {'repository':site['repository'], 'url':site['url'],
-                        'environment':'dev', 'slug':site['slug'], 'source_sha':s['source_sha']}.items())
-                    or str(receipt.get('deployment_order', {}).get('run_id')) != str(failed_run)):
-                raise ValueError('Receipt does not establish a failure before activation')
+        runner_job = self.runner_setup_failure(run)
+        private_job = ''
+        recovery_type = 'before-first-adoption'
+        if runner_job is not None:
+            if s['tooling_ref'] == self.config['tooling_ref']:
+                raise ValueError('Runner setup recovery requires a new accepted tooling revision')
+            if s.get('adoption') or s.get('setup_backup', {}).get('valid') is not True:
+                raise ValueError('Runner setup recovery requires a verified new-site enrollment backup')
+            evidence = {'runner_job': runner_job}
+            recovery_type = 'before-site-access'
+        else:
+            receipt, browser, runtime = gh.deployment_evidence(run, s['source_sha'], allow_incomplete=True)
+            if receipt.get('transfer_backup', {}).get('valid') is not True:
+                raise ValueError('Failed qualification lacks its verified tool-transfer backup')
+            private_job = receipt.get('private_job', '')
+            if not re.fullmatch(re.escape(site['state_dir']) + r'/jobs/[0-9]+', private_job):
+                raise ValueError('Failed job does not belong to the exact enrolled site')
+            legacy = receipt.get('status') == 'requires-inspection' and any(
+                row.get('type') == 'HTTPError' and
+                any(f.get('file') == 'cache_policy.py' and f.get('function') == 'verify_uncached_html' for f in row.get('frames', []))
+                for row in receipt.get('diagnostics', []))
+            if not legacy:
+                if (receipt.get('status') != 'preflight-failed' or receipt.get('activation_attempted') is not False
+                        or receipt.get('steps') != [] or receipt.get('current') is not None
+                        or any(receipt.get(k) != v for k,v in {'repository':site['repository'], 'url':site['url'],
+                            'environment':'dev', 'slug':site['slug'], 'source_sha':s['source_sha']}.items())
+                        or str(receipt.get('deployment_order', {}).get('run_id')) != str(failed_run)):
+                    raise ValueError('Receipt does not establish a failure before activation')
+            evidence = {'receipt':receipt, 'browser':browser, 'runtime':runtime}
         code = '''import json,pathlib,sys
-p=pathlib.Path(sys.argv[1]);job=pathlib.Path(sys.argv[2])
-print(json.dumps({'job_present':job.is_dir() and not job.is_symlink(),
+p=pathlib.Path(sys.argv[1]);job=sys.argv[2]
+result={
  'adoption_evidence':sorted(x.name for x in p.iterdir() if x.name.startswith(('current.json','adoption.json','site.json','deployment-order.json'))),
- 'releases':sorted(x.name for x in (p/'releases').iterdir()) if (p/'releases').exists() else []}))'''
+ 'releases':sorted(x.name for x in (p/'releases').iterdir()) if (p/'releases').exists() else []}
+if job:
+    target=pathlib.Path(job)
+    result['job_present']=target.is_dir() and not target.is_symlink()
+else:
+    jobs=p/'jobs'
+    result['jobs']=['unexpected symlink'] if jobs.is_symlink() else sorted(x.name for x in jobs.iterdir()) if jobs.exists() else []
+print(json.dumps(result))'''
         observed = json.loads(command(['sudo', '-u', site['user'], '--', 'python3', '-c', code,
                                       site['state_dir'], private_job], text=True, env=site_process_env()))
-        if observed != {'job_present':True, 'adoption_evidence':[], 'releases':[]} or snapshot(site)[1] != s['baseline']:
-            raise ValueError('Runtime has adoption evidence or differs from its accepted baseline')
+        expected = {'adoption_evidence':[], 'releases':[]}
+        expected.update({'jobs':[]} if runner_job is not None else {'job_present':True})
+        if observed != expected or snapshot(site)[1] != s['baseline']:
+            raise ValueError('Runtime has unexpected deployment evidence or differs from its accepted baseline')
         http_check(site['url'] + '/')
         http_check(site['url'] + '/wp-json/', rest=True)
         public = verify_uncached_html(site['url'], [site['url'] + '/'])
@@ -603,8 +659,8 @@ print(json.dumps({'job_present':job.is_dir() and not job.is_symlink(),
         source_qa(self.config, files, self.directory / ('preflight-recovery-source-' + str(time.time_ns())))
         recovery_id = str(time.time_ns())
         save(self.directory / ('recovery-' + recovery_id + '.json'), {
-            'state':dict(s), 'failed_run':run, 'receipt':receipt, 'browser':browser, 'runtime':runtime,
-            'observed':observed, 'public_preflight':public, 'recovery_type':'before-first-adoption'})
+            'state':dict(s), 'failed_run':run, **evidence, 'observed':observed,
+            'public_preflight':public, 'recovery_type':recovery_type})
         save(self.directory / ('recovery-' + recovery_id + '-source.json'), {k:base64.b64encode(v).decode() for k,v in files.items()})
         self.persist(stage='recover-source', recovery_id=recovery_id, recovery_prior_release='',
                      tooling_ref=self.config['tooling_ref'])

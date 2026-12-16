@@ -158,6 +158,13 @@ Normal scanner retries cannot initiate recovery. A later fresh qualification
 still must pass before Dev is armed. Existing post-activation recovery remains
 `--recover-qualification`.
 
+For a first-attempt failure in Install browser QA dependencies, the same
+`--recover-preflight` command verifies that the SSH setup and target deployment
+steps were both skipped. It also requires the verified new-site setup backup,
+an unchanged child baseline and no target jobs or release evidence. This
+preserves the failed run before creating a fresh qualification on the accepted
+runner revision.
+
 If the generated workflow is rejected before any job starts, use
 `--recover-startup --failed-run <exact-run-id>` after accepting the source fix.
 This operator-only recovery requires the unchanged pre-qualification source,

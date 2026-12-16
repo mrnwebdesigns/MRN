@@ -25,8 +25,8 @@ installation. No dev runtime or private package was accessed or modified here.
 
 | Component | Main | Archived pilot | Consolidated candidate |
 | --- | --- | --- | --- |
-| Admin UI CSS | 3.2.4 | 3.3.12 | 3.3.13 |
-| Editor Lockdown | 1.0.34 | 1.0.45 | 1.0.46 |
+| Admin UI CSS | 3.2.4 | 3.3.12 | 3.3.14 |
+| Editor Lockdown | 1.0.36 | 1.0.45 | 1.0.47 |
 | Dashboard Support | 1.3.0 | 1.3.2 | 1.3.3 |
 | Base theme | 1.6.21 | Older pilot baseline | 1.6.22 |
 

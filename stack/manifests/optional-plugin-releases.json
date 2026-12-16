@@ -1,6 +1,6 @@
 {
   "authority": "Checksum-locked independently released plugins available to explicit one-site upgrade plans. A release may remain a standard bootstrap default; registration never authorizes installation or a site write.",
-  "catalog_updated": "2026-12-10",
+  "catalog_updated": "2026-12-16",
   "releases": [
     {
       "current_distribution": "catalog-only",
@@ -619,31 +619,31 @@
     {
       "current_distribution": "catalog-only",
       "package": {
-        "filename": "mrn-mainwp-operations-api-0.15.4-4b9ae250b857.zip",
+        "filename": "mrn-mainwp-operations-api-0.16.5-b70e39334c5b.zip",
         "main_file": "mrn-mainwp-operations-api/mrn-mainwp-operations-api.php",
-        "path": "releases/stack-plugins/mrn-mainwp-operations-api-0.15.4-4b9ae250b857.zip",
-        "sha256": "c431abe3d475a03806788efb9d25e22f6b77739b4e99f6090f0bb2ef770f0bad",
-        "size_bytes": 238326
+        "path": "releases/stack-plugins/mrn-mainwp-operations-api-0.16.5-b70e39334c5b.zip",
+        "sha256": "30c0cc823dda6e8991a2d2ecae5f5216134af0b684e34c07f597bbcccead2a25",
+        "size_bytes": 255526
       },
       "runtime_type": "standard-plugin",
       "slug": "mrn-mainwp-operations-api",
       "source": {
-        "git_commit": "4b9ae250b8576aa3858f1d009ea8c579027d8b2b",
+        "git_commit": "b70e39334c5bb76d63f22c75c43805c5f8082e32",
         "path": "/Users/khofmeyer/Development/MRN-plugins/mrn-mainwp-operations-api",
         "repository": "mrnwebdesigns/mrn-mainwp-operations-api"
       },
       "target_tier": "dashboard-only",
       "tree": {
-        "file_count": 52,
+        "file_count": 54,
         "hash_algorithm": "sha256-tree-v1",
-        "sha256": "0e75d2ef01f628d0d2500ad96516a26f622663cfbe739633adf0212024b34145"
+        "sha256": "dd0da39f9238e0268dfc26e8b06c58ed7c1236b991673c54364526d7e41e4a08"
       },
       "update_policy": {
         "mode": "upgrade-only",
         "new_install": "requires-separate-owner-authorization-and-plan",
         "preserve_active_state": true
       },
-      "version": "0.15.4"
+      "version": "0.16.5"
     },
     {
       "current_distribution": "catalog-only",

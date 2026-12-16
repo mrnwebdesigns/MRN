@@ -23,7 +23,7 @@ The Stack profile selects **36 standard plugins**. The plain profile selects **3
 | MRN Font Awesome Profile Manager (`mrn-fontawesome-profile-manager`) | 0.5.1 | all |
 | MRN Google Fonts (`mrn-google-fonts`) | 1.0.7 | all |
 | MRN Config Helper (`mrn-config-helper`) | 0.1.75 | all |
-| MRN Media Tools (`mrn-media-bulk-tools`) | 0.13.1 | all |
+| MRN Media Tools (`mrn-media-bulk-tools`) | 0.13.2 | all |
 | MRN Mega Menu (`mrn-mega-menu`) | 0.17.3 | all |
 | MRN reCAPTCHA Enterprise Manager (`mrn-recaptcha-enterprise-manager`) | 0.2.5 | all |
 | MRN Stack Deployment Agent (`mrn-stack-deployment-agent`) | 0.3.10 | all |
@@ -48,7 +48,7 @@ The Stack profile selects **36 standard plugins**. The plain profile selects **3
 
 ## Environment and ownership
 
-- Activate the MRN Base Stack Child 1.1.0 over parent 1.6.22. Child content remains site-owned.
+- Activate the MRN Base Stack Child 1.1.0 over parent 1.6.34. Child content remains site-owned.
 - Keep SEOPress Free/PRO 10.3 active for native editing. Development disables indexing, tracking and external jobs.
 - FluentSMTP 2.4.1 is installed and remains inactive throughout development bootstrap. Provider configuration and verified delivery belong to launch. Post SMTP is excluded from new defaults; existing mail settings and logs are retained for a separately approved cutover.
 - Converter for Media uses its native WebP/new-upload defaults and preserves originals. Host rewrite/codec support and real HTTP image delivery require verification before bulk conversion. AVIF is a separately licensed option.

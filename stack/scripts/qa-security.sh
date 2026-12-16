@@ -62,7 +62,7 @@ echo "3. PHPStan (shared MRN config)"
 if [[ -x "${REPO_ROOT}/vendor/bin/phpstan" && -f "${REPO_ROOT}/phpstan.neon.dist" ]]; then
 	if ! php "${REPO_ROOT}/vendor/bin/phpstan" analyse \
 		--configuration="${REPO_ROOT}/phpstan.neon.dist" \
-		--memory-limit=2G \
+		--memory-limit="${MRN_QA_PHPSTAN_MEMORY_LIMIT:-3G}" \
 		--no-progress \
 		"${THEME_DIR}"; then
 		STATUS=1

@@ -12,6 +12,18 @@ SPEC = importlib.util.spec_from_file_location("deploy_stack_release", SCRIPT_PAT
 deploy = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(deploy)
 
+ROLLBACK_PATH = Path(__file__).parents[1] / "scripts" / "rollback-stack-release-on-site.py"
+ROLLBACK_SPEC = importlib.util.spec_from_file_location("rollback_stack_release_from_deploy", ROLLBACK_PATH)
+rollback = importlib.util.module_from_spec(ROLLBACK_SPEC)
+ROLLBACK_SPEC.loader.exec_module(rollback)
+
+EXPLICIT_OWNER = {
+    "site_user": "example-owner",
+    "site_root": "/home/example-owner/htdocs/example.mrndev.io",
+    "ssh_alias": "cloudpanel-example",
+}
+EXPLICIT_LOGIN = "example-owner@cloudpanel-example"
+
 
 FIXED_NOW = dt.datetime(2026, 8, 22, 12, 0, tzinfo=dt.timezone.utc)
 
@@ -249,6 +261,175 @@ class DeployStackReleaseTests(unittest.TestCase):
                     site_owner=owner,
                 )
         self.assertEqual([], calls)
+
+    def write_runner(self, calls, statuses, receipt, fail_on_sync=False):
+        """A runner for a full (non-dry-run) deploy to the explicit owner."""
+        lock_sha256 = deploy.release_lock.file_sha256(self.lock_path)
+        reports = [
+            {
+                "schema_version": 1,
+                "release_lock": {"valid": True, "release_id": "old-release", "sha256": "a" * 64},
+                "missing_required": [],
+                "drifted_required": [],
+                "legacy_flat_collisions": [],
+            },
+            {
+                "schema_version": 1,
+                "release_lock": {"valid": True, "release_id": "fixture-release", "sha256": lock_sha256},
+                "missing_required": [],
+                "drifted_required": [],
+                "legacy_flat_collisions": [],
+                "themes": [{"slug": "mrn-base-stack", "matches_release": True}],
+            },
+        ]
+
+        def run(command):
+            text_command = [str(item) for item in command]
+            calls.append(text_command)
+            joined = " ".join(text_command)
+            if text_command[0].endswith("preflight-live-site-deploy.sh"):
+                label = text_command[text_command.index("--backup-label") + 1]
+                return SimpleNamespace(
+                    stdout=(
+                        "SITE_HOSTNAME=example.mrndev.io\n"
+                        f"SITE_USER={EXPLICIT_OWNER['site_user']}\n"
+                        f"SITE_ROOT={EXPLICIT_OWNER['site_root']}\n"
+                        f"SSH_ALIAS={EXPLICIT_OWNER['ssh_alias']}\n"
+                        f"SSH_LOGIN={EXPLICIT_LOGIN}\n"
+                        f"BACKUP_LABEL={label}\n"
+                    )
+                )
+            if "option get template" in joined:
+                return SimpleNamespace(stdout="customer-parent\n")
+            if "option get stylesheet" in joined:
+                return SimpleNamespace(stdout="customer-child\n")
+            if "mrn stack-report" in joined:
+                return SimpleNamespace(stdout=json.dumps(reports.pop(0)))
+            if text_command[-1] == "pwd":
+                return SimpleNamespace(stdout="/home/example-owner\n")
+            if "tar -czf" in joined:
+                return SimpleNamespace(stdout="c" * 64 + "\n")
+            if text_command[0] == "rsync":
+                if receipt.exists():
+                    statuses.append(json.loads(receipt.read_text())["status"])
+                if fail_on_sync:
+                    raise RuntimeError("ssh agent key expired")
+            return SimpleNamespace(stdout="")
+
+        return run
+
+    def deploy_to_explicit_owner(self, receipt, runner):
+        return deploy.deploy(
+            release_lock_path=self.lock_path,
+            artifact_root=self.artifacts,
+            site_hostname="example.mrndev.io",
+            discovery_ssh_host="mrndev",
+            receipt_out=receipt,
+            backup_label="fixture-backup",
+            dry_run=False,
+            now=FIXED_NOW,
+            command_runner=runner,
+            site_owner=dict(EXPLICIT_OWNER),
+        )
+
+    def test_receipt_records_explicit_site_owner_in_every_status(self):
+        calls, statuses = [], []
+        receipt = self.root / "receipt.json"
+
+        self.deploy_to_explicit_owner(
+            receipt, self.write_runner(calls, statuses, receipt)
+        )
+
+        # The receipt on disk while files sync is the archive-created one.
+        self.assertTrue(statuses)
+        self.assertEqual({"archive-created"}, set(statuses))
+        saved = json.loads(receipt.read_text())
+        self.assertEqual("verified-current", saved["status"])
+        self.assertEqual(EXPLICIT_OWNER, saved["site_owner_override"])
+
+        calls, statuses = [], []
+        failed_receipt = self.root / "failed-receipt.json"
+        with self.assertRaisesRegex(deploy.DeployError, "ssh agent key expired"):
+            self.deploy_to_explicit_owner(
+                failed_receipt,
+                self.write_runner(calls, statuses, failed_receipt, fail_on_sync=True),
+            )
+        self.assertEqual(["archive-created"], statuses)
+        failed = json.loads(failed_receipt.read_text())
+        self.assertEqual("deployment-failed", failed["status"])
+        self.assertEqual(EXPLICIT_OWNER, failed["site_owner_override"])
+
+    def test_receipt_without_explicit_owner_records_none(self):
+        calls = []
+        receipt = self.root / "receipt.json"
+
+        with self.assertRaises(deploy.DeployError):
+            deploy.deploy(
+                release_lock_path=self.lock_path,
+                artifact_root=self.artifacts,
+                site_hostname="example.mrndev.io",
+                discovery_ssh_host="mrndev",
+                receipt_out=receipt,
+                backup_label="fixture-backup",
+                dry_run=False,
+                now=FIXED_NOW,
+                command_runner=self.write_runner(calls, [], receipt, fail_on_sync=True),
+            )
+        saved = json.loads(receipt.read_text())
+        self.assertEqual("deployment-failed", saved["status"])
+        self.assertIn("site_owner_override", saved)
+        self.assertIsNone(saved["site_owner_override"])
+
+    def test_failed_deploy_receipt_rolls_back_through_recorded_site_owner(self):
+        receipt = self.root / "receipt.json"
+        with self.assertRaises(deploy.DeployError):
+            self.deploy_to_explicit_owner(
+                receipt, self.write_runner([], [], receipt, fail_on_sync=True)
+            )
+
+        calls = []
+
+        def rollback_runner(command):
+            text_command = [str(item) for item in command]
+            calls.append(text_command)
+            if text_command[0].endswith("preflight-live-site-deploy.sh"):
+                label = text_command[text_command.index("--backup-label") + 1]
+                return SimpleNamespace(
+                    stdout=(
+                        f"SITE_ROOT={EXPLICIT_OWNER['site_root']}\n"
+                        f"SSH_LOGIN={EXPLICIT_LOGIN}\n"
+                        f"BACKUP_LABEL={label}\n"
+                    )
+                )
+            if "mrn stack-report" in " ".join(text_command):
+                return SimpleNamespace(
+                    stdout=json.dumps(
+                        {
+                            "release_lock": {"valid": True, "release_id": "old-release", "sha256": "a" * 64},
+                            "missing_required": [],
+                            "drifted_required": [],
+                            "legacy_flat_collisions": [],
+                        }
+                    )
+                )
+            return SimpleNamespace(stdout="")
+
+        result = rollback.rollback(
+            receipt,
+            "ROLLBACK example.mrndev.io fixture-release",
+            now=FIXED_NOW,
+            command_runner=rollback_runner,
+        )
+
+        self.assertEqual("verified-restored", result["status"])
+        preflight = calls[0]
+        self.assertTrue(preflight[0].endswith("preflight-live-site-deploy.sh"))
+        for flag, value in (
+            ("--site-user", EXPLICIT_OWNER["site_user"]),
+            ("--site-root", EXPLICIT_OWNER["site_root"]),
+            ("--ssh-alias", EXPLICIT_OWNER["ssh_alias"]),
+        ):
+            self.assertEqual(value, preflight[preflight.index(flag) + 1])
 
     def test_write_requires_matching_verified_backup_before_runtime_commands(self):
         calls = []

@@ -22,7 +22,7 @@ function mrn_base_stack_register_not_found_options_page() {
 			'page_title' => __( '404 Page', 'mrn-base-stack' ),
 			'menu_title' => __( '404 Page', 'mrn-base-stack' ),
 			'menu_slug'  => 'mrn-404-page',
-			'capability' => 'edit_theme_options',
+			'capability' => mrn_base_stack_global_content_capability(),
 			'redirect'   => false,
 			'position'   => 63,
 			'icon_url'   => 'dashicons-location-alt',

@@ -499,6 +499,9 @@ def deploy(
         "site_user": receipt_values["SITE_USER"],
         "site_root": site_root,
         "ssh_login": ssh_login,
+        # Rollback hands this back to preflight; without it rollback falls
+        # back to discovery through the retired shared site-owner alias.
+        "site_owner_override": dict(site_owner) if site_owner else None,
         "template": template_slug,
         "stylesheet": stylesheet_slug,
         "backup_label": backup_label,
