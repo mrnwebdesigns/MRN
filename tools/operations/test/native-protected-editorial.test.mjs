@@ -102,7 +102,7 @@ test('protected runtime enrollment never replaces the accepted keyless source ba
  assert.equal(original.runner.commit,'82782c9df6f982af9daadb1248b3a1c6877b71ed');
  // Current-provider compatibility PR 23 has the exact reviewed fc458711 tree.
  // Earlier core and ACF acceptance receipts retain their original source pins.
- assert.equal(protectedSource.runner.commit,'8b96fa8b82d6174f27edb7addce026ff49573281');
+ assert.equal(protectedSource.runner.commit,'584b55b5e628f5b334a46dc88ddaa25e76a293d9');
  assert.deepEqual(protectedSource.provider,{repository:'mrnwebdesigns/mrn-mainwp-operations-api',commit:'41b71ccf2aaed993af8f2d1e83453a9008b4d642'});
  assert.deepEqual(protectedSource.providerFixture,original.provider);
  assert.equal(original.provider.commit,'5e5e621759bd4bb596f1c9903ab77936fe087969');
