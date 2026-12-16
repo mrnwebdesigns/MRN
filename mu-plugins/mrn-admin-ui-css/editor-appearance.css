@@ -1,0 +1,41 @@
+/* Shared native editor chrome; scoped away from plugin apps and media dialogs. */
+body.mrn-editor-appearance #wpbody-content :is(#postdivrich,.acf-field-wysiwyg) :is(.wp-editor-tools,.wp-editor-container,.quicktags-toolbar,.mce-container,.mce-container-body,.mce-toolbar-grp,.mce-toolbar,.mce-menubar,.mce-statusbar,.mce-edit-area),
+body.mrn-editor-appearance :is(.mce-menu,.mce-window) {
+ color-scheme: var(--mrn-admin-scheme); background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); box-shadow: none;
+}
+body.mrn-editor-appearance #wpbody-content :is(#postdivrich,.acf-field-wysiwyg) .mce-top-part::before { box-shadow: none; }
+body.mrn-editor-appearance #wpbody-content :is(#postdivrich,.acf-field-wysiwyg) :is(.wp-editor-tools button:not(.wp-switch-editor),.wp-media-buttons .button,.quicktags-toolbar .button,.mce-btn) {
+ color-scheme: var(--mrn-admin-scheme); background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-control-line); text-shadow: none; box-shadow: none;
+}
+body.mrn-editor-appearance :is(.mce-container,.mce-container-body,.mce-menu-item) :is(button,.mce-ico,.mce-text,.mce-label,.mce-path-item,.mce-wordcount,.mce-branding) { color: var(--mrn-admin-ink); text-shadow: none; }
+body.mrn-editor-appearance :is(.mce-menubar .mce-menubtn,.mce-toolbar .mce-btn) { background: transparent; }
+body.mrn-editor-appearance :is(.mce-caret,.mce-menu-item .mce-caret) { border-top-color: var(--mrn-admin-muted); }
+body.mrn-editor-appearance .mce-menu-item .mce-caret { border-left-color: var(--mrn-admin-muted); border-top-color: transparent; }
+body.mrn-editor-appearance :is(.mce-btn:hover,.mce-btn:focus,.mce-btn.mce-active,.mce-menu-item:hover,.mce-menu-item.mce-selected,.mce-menu-item:focus) { background: var(--mrn-admin-selected); border-color: var(--mrn-admin-control-line); }
+body.mrn-editor-appearance :is(.mce-btn.mce-active,.mce-menu-item.mce-selected,.mce-menu-item:hover) :is(.mce-text,.mce-ico,button) { color: var(--mrn-admin-selected-ink); }
+body.mrn-editor-appearance :is(.mce-btn.mce-disabled,.mce-menu-item.mce-disabled) { opacity: .65; }
+body.mrn-editor-appearance :is(.mce-panel,.mce-window-head,.mce-foot,.mce-menu-item-sep) { border-color: var(--mrn-admin-line); }
+body.mrn-editor-appearance .mce-window :is(.mce-window-head,.mce-foot,.mce-container-body) { background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); }
+body.mrn-editor-appearance .mce-window :is(.mce-title,.mce-close) { color: var(--mrn-admin-ink); text-shadow: none; }
+body.mrn-editor-appearance .mce-window :is(.mce-textbox,.mce-listbox) { background: var(--mrn-admin-surface-subtle); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-control-line); }
+body.mrn-editor-appearance #wpbody-content :is(#postdivrich,.acf-field-wysiwyg) :is(.wp-editor-area,#post-status-info,#post-status-info td) { color-scheme: var(--mrn-admin-scheme); background: var(--mrn-admin-surface); color: var(--mrn-admin-ink); border-color: var(--mrn-admin-line); }
+body.mrn-editor-appearance #wpbody-content :is(#postdivrich,.acf-field-wysiwyg) :is(button,.button,input,textarea):focus-visible,
+body.mrn-editor-appearance :is(.mce-btn,.mce-menu-item):focus-visible { outline: 2px solid var(--mrn-admin-focus); outline-offset: 2px; }
+body.mrn-editor-appearance #wpbody-content :is(#postdivrich,.acf-field-wysiwyg) .wp-media-buttons .button:hover { background: var(--mrn-admin-surface-hover); }
+
+/* ACF 6.8 uses SVG masks for these glyphs: the mask paints background-color,
+   not color. Older font icons keep their own transparent background. */
+body.mrn-editor-appearance #wpbody-content :is(.acf-fc-layout-controls,.acf-row-handle) { color: var(--mrn-admin-muted); border-color: var(--mrn-admin-line); }
+body.mrn-editor-appearance #wpbody-content :is(.acf-fc-layout-controls,.acf-row-handle) :is(a,button,.acf-icon) { color: var(--mrn-admin-muted); }
+body.mrn-editor-appearance #wpbody-content .acf-fc-layout-controls .acf-icon:is(.-plus-alt,.-duplicate-alt,.-trash-alt,.-more-actions) { background-color: currentColor; visibility: visible; }
+body.mrn-editor-appearance #wpbody-content :is(.acf-fc-layout-controls,.acf-row-handle) :is(a,button):is(:hover,:focus-visible),
+body.mrn-editor-appearance #wpbody-content :is(.acf-fc-layout-controls,.acf-row-handle) :is(a,button):is(:hover,:focus-visible) .acf-icon { color: var(--mrn-admin-accent); }
+body.mrn-editor-appearance #wpbody-content .acf-fc-layout-controls [data-name="remove-layout"]:is(:hover,:focus-visible),
+body.mrn-editor-appearance #wpbody-content .acf-fc-layout-controls [data-name="remove-layout"]:is(:hover,:focus-visible) .acf-icon { color: var(--mrn-admin-danger); }
+body.mrn-editor-appearance #wpbody-content :is(.acf-fc-layout-controls,.acf-row-handle) :is(a,button):focus-visible { outline: 2px solid var(--mrn-admin-focus); outline-offset: 3px; }
+
+body.mrn-editor-appearance .mce-menubar .mce-menubtn button span { color: var(--mrn-admin-ink); }
+body.mrn-editor-appearance .mce-window .mce-btn { background: var(--mrn-admin-surface-subtle); border-color: var(--mrn-admin-control-line); box-shadow: none; text-shadow: none; }
+body.mrn-editor-appearance .mce-window .mce-btn-primary { background: var(--mrn-admin-primary); border-color: var(--mrn-admin-primary); }
+body.mrn-editor-appearance .mce-window .mce-btn-primary button { color: var(--mrn-admin-on-primary); }
+body.mrn-editor-appearance .mce-window .mce-btn:hover { background: var(--mrn-admin-selected); }
