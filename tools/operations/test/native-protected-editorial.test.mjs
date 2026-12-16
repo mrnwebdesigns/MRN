@@ -100,7 +100,7 @@ test('protected runtime enrollment never replaces the accepted keyless source ba
  // Current-provider compatibility PR 23 has the exact reviewed fc458711 tree.
  // Earlier core and ACF acceptance receipts retain their original source pins.
  assert.equal(protectedSource.runner.commit,'fd3927a5e9c57d3d816c4e5b3aa85e35bcf1ed48');
- assert.deepEqual(protectedSource.provider,{repository:'mrnwebdesigns/mrn-mainwp-operations-api',commit:'756f0d14977617e2b41b8db8603e43ae54bbdaae'});
+ assert.deepEqual(protectedSource.provider,{repository:'mrnwebdesigns/mrn-mainwp-operations-api',commit:'41b71ccf2aaed993af8f2d1e83453a9008b4d642'});
  assert.deepEqual(protectedSource.providerFixture,original.provider);
  assert.equal(original.provider.commit,'5e5e621759bd4bb596f1c9903ab77936fe087969');
  assert.equal(original.transport.commit,'6c6248615453d72b9de97221c3778df58dda9ad8');
@@ -126,7 +126,7 @@ test('licensed ACF protected mode keeps the same real producer, purpose and inde
  f.qa.policy.approval={...nativeFixtureOwnerApproval,...f.options.ownerContext};
  f.options.profiles=[p];f.qa.policy.profiles=[{siteUrl:p.site_url,profile:p.descriptor,targets:[{target:p.target,selector:p.selector,acfPath:p.acf_path,providerSource:source}]}];
  assert.deepEqual(nativeProtectedQa(f.qa,f.options).policy,f.qa.policy);
- const current=structuredClone(p);current.descriptor.sha256='33fcc6cd6fa9aaa4b8c0b6199fe2984fbb90da91f946aa96a503e6fb95270db7';current.descriptor.runtime_context_sha256=current.descriptor.sha256;
+ const current=structuredClone(p);current.descriptor.sha256='e041a8fc83e01ebc7ff2cccf752d00ccdcb6dab6c9d76d912f5e2661c140275f';current.descriptor.runtime_context_sha256=current.descriptor.sha256;
  f.options.profiles=[current];f.qa.policy.profiles=[{siteUrl:current.site_url,profile:current.descriptor,targets:[{target:current.target,selector:current.selector,acfPath:current.acf_path,providerSource:source}]}];
  assert.deepEqual(nativeProtectedQa(f.qa,f.options).policy,f.qa.policy);
 

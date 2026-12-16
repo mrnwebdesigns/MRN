@@ -42,7 +42,7 @@ export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, st
     assert.equal(p.site_id,1);assert.deepEqual(p.target,{kind:'wordpress-content',post_type:'page',post_id:5});
     assert.deepEqual(p.acf_path,['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy']);
     assert.equal(p.selector,'.mrn-native-acf-copy');
-    assert.ok(['21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a','33fcc6cd6fa9aaa4b8c0b6199fe2984fbb90da91f946aa96a503e6fb95270db7'].includes(p.descriptor.sha256));
+    assert.ok(['21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a','e041a8fc83e01ebc7ff2cccf752d00ccdcb6dab6c9d76d912f5e2661c140275f'].includes(p.descriptor.sha256));
   } else {
     assert.equal(profiles.length, 2);
     assert.deepEqual(profiles.map(p=>p.target.field), ['post_title', 'post_content']);
@@ -132,7 +132,7 @@ export async function nativeProtectedProducer(key,root,runnerCommit,lock,{acf=fa
   assert.equal(enrolled.schema,1);
   if(acf) {
     assert.deepEqual(enrolled.sources,{
-      provider:{repository:'mrnwebdesigns/mrn-mainwp-operations-api',commit:'756f0d14977617e2b41b8db8603e43ae54bbdaae'},
+      provider:{repository:'mrnwebdesigns/mrn-mainwp-operations-api',commit:'41b71ccf2aaed993af8f2d1e83453a9008b4d642'},
       gateway:{repository:'mrnwebdesigns/MRN',commit:'6dd0b9a813e1e458f81db8ba9dc2c9c68ed621a5'},
       fixture:{repository:'mrnwebdesigns/mrn-mainwp-operations-api',commit:'5e5e621759bd4bb596f1c9903ab77936fe087969'},
     });

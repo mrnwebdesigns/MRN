@@ -366,7 +366,7 @@ test('fixture owner dispatch accepts and binds the exact inverse after real QA q
 
 test('current-provider fixture enrollment accepts only the same exact ACF leaf with its reviewed source context',()=>{
  const r=ownerRequest();
- r.review.profile.sha256='33fcc6cd6fa9aaa4b8c0b6199fe2984fbb90da91f946aa96a503e6fb95270db7';
+ r.review.profile.sha256='e041a8fc83e01ebc7ff2cccf752d00ccdcb6dab6c9d76d912f5e2661c140275f';
  r.review.profile.runtime_context_sha256=r.review.profile.sha256;
  assert.equal(assertFixtureOwnerScope(r),true);
  for(const mutate of [
