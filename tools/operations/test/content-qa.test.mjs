@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { contentQaFixture, makePlan, original, target, profile } from './fixtures/content.mjs';
 import { contentSchemas, validateContentPlan, validateContentMigration, contentSnapshot, contentPaths, contentPlanDescriptor } from '../src/content-contract.mjs';
-import { contentCandidate, verifyContentReceipt, ProtectedContentQa, contentQaPolicySchema, managementQaInput, managementReportFromZip, assertFixtureOwnerScope } from '../src/content-qa.mjs';
+import { contentCandidate, verifyContentReceipt, ProtectedContentQa, contentQaPolicySchema, managementQaInput, managementReportFromZip, assertFixtureOwnerScope, contentQaInput } from '../src/content-qa.mjs';
 import { managementCandidate, managementCandidateHash } from '../src/content-management-contract.mjs';
 import { digest } from '../src/contracts.mjs';
 import {ownerRequest, ownerInverseRequest} from './fixtures/native-owner-request.mjs';
@@ -376,4 +376,79 @@ test('current-provider fixture enrollment accepts only the same exact ACF leaf w
    x=>{x.migration.request.acf_patches[0].path[1]=1;},
  ]) { const other=structuredClone(r);mutate(other);assert.throws(()=>assertFixtureOwnerScope(other),{code:'FIXTURE_OWNER_SCOPE'}); }
  assert.throws(()=>assertFixtureOwnerScope({kind:'content',site_id:1,site_url:'https://child.fixture.example.invalid'}),{code:'FIXTURE_OWNER_SCOPE'});
+});
+
+
+function coreOwnerUnit(field = 'post_title', inverse = false, mutate = () => {}) {
+  const base = contentQaFixture(), target = {kind:'post',post_type:'page',post_id:5,field};
+  const pair = field === 'post_title' ? ['Original lifecycle title','Reviewed native MCP title']
+    : ['<p>Original.</p>','<p>Reviewed native MCP <strong>body</strong>.</p>'];
+  const before = {schema:1,site_id:1,site_url:'https://child.fixture.example.invalid',target,
+    post_title:'Original lifecycle title',post_content:'<p>Original.</p>',post_excerpt:'',post_status:'publish',post_name:'native-child-fixture'};
+  before[field] = pair[inverse ? 1 : 0];
+  const {plan,migration} = makePlan(before,pair[inverse ? 0 : 1],inverse ? '11111111-1111-4111-8111-111111111111' : '');
+  plan.profile = {id:'native-editorial-'+field,sha256:field === 'post_title'
+    ? '1ecb185a11370cb326743046414eb3aa503bda9fe3ce7f29a2e3c984afbe26db'
+    : '5c793c10bbb31882e7f26606ac1b444c4d9c18af1fb2cb6d81567a4aa29cff69',
+    runtime_context_sha256:'e8f997bd79e7204e9a52deff6f274d3a4796aa2ce187f636ff701c5ffc964006',
+    runtime_url:'https://mrn-qa.internal:9443',ownership:'wordpress-post',covered_fields:[field],requires_render_assertions:true};
+  plan.affected_paths=['/native-child-fixture/'];plan.stable_selector={post_type:'page',post_path:'native-child-fixture'};
+  Object.assign(migration.bundle,{affected_paths:plan.affected_paths,stable_selector:plan.stable_selector});
+  plan.migration_artifact.sha256=delegationDigest(migration.bundle);plan.digest=delegationDigest(contentPlanDescriptor(plan));
+  const request=contentQaInput(plan,'2'.repeat(32));
+  mutate(request);
+  request.before_sha256=delegationDigest(request.before_snapshot);
+  const after={...request.before_snapshot,[request.target.field]:request.new_value};
+  request.candidate_sha256=delegationDigest(after);
+  request.migration_artifact={ref:'mrn-content://migrations/'+request.operation_id,sha256:delegationDigest({
+    schema:1,migration_id:request.operation_id,site_url:request.site_url,target:request.target,stable_selector:request.stable_selector,
+    expected_snapshot_sha256:request.before_sha256,candidate_snapshot:after,candidate_sha256:request.candidate_sha256,
+    affected_paths:request.affected_paths,rollback_snapshot_sha256:request.before_sha256,adapter_version:'1'})};
+  request.plan_digest=delegationDigest(contentPlanDescriptor(request));
+  const policy=contentQaPolicySchema.parse({...base.policy,profiles:[{siteUrl:request.site_url,profile:request.profile,
+    targets:[{target:request.target,selector:field==='post_title'?'.qa-title':'.qa-content'}]}]});
+  return {...base,request,policy};
+}
+for (const field of ['post_title','post_content']) for (const inverse of [false,true]) {
+  test('closed core fixture authorizes '+field+' '+(inverse?'inverse':'forward')+' through real QA dispatch',async()=>{
+    const f=approvalDispatchFixture(()=>coreOwnerUnit(field,inverse),true);
+    assert.equal(assertFixtureOwnerScope(f.request),true);
+    const ticket=await f.dispatch(),posts=f.calls.filter(c=>c.method==='POST');
+    assert.equal(posts.length,2);assert.equal(ticket.approval.authorizationMode,'owner-authorized-fixture');
+    assert.equal(posts[1].body.inputs.request_sha256,delegationDigest(f.request));
+    assert.equal(posts[1].body.inputs.parent_run_id,'789');
+    assert.equal(posts[1].body.inputs.parent_sha,'d'.repeat(40));
+    assert.equal(Boolean(f.request.rollback_operation_id),inverse);
+  });
+}
+test('core fixture denies semantically valid scope substitutions before any dispatch',async()=>{
+  for (const change of [
+    r=>{r.site_id=r.before_snapshot.site_id=125;},
+    r=>{r.site_url=r.before_snapshot.site_url='https://client.example';},
+    r=>{r.target.post_id=r.before_snapshot.target.post_id=20;},
+    r=>{r.target.post_type=r.before_snapshot.target.post_type='post';},
+    r=>{r.new_value='Unapproved';},r=>{r.before_snapshot.post_status='draft';},
+    r=>{r.before_snapshot.post_excerpt='Unrelated change';},r=>{r.before_snapshot.post_content='<p>Other body.</p>';},
+    r=>{r.before_snapshot.post_name='other';},r=>{r.affected_paths=['/other/'];},
+    r=>{r.stable_selector.post_path='other';},r=>{r.profile.sha256='0'.repeat(64);},
+    r=>{r.profile.runtime_context_sha256='0'.repeat(64);},r=>{r.profile.id='other';},
+    r=>{r.rollback_operation_id='11111111-1111-4111-8111-111111111111';},
+  ]) {
+    const f=approvalDispatchFixture(()=>coreOwnerUnit('post_title',false,change),true);
+    await assert.rejects(f.dispatch());assert.equal(f.calls.length,0);
+  }
+  for (const change of [r=>{r.rollback_operation_id='';},r=>{r.rollback_operation_id=r.operation_id;}]) {
+    const f=approvalDispatchFixture(()=>coreOwnerUnit('post_content',true,change),true);
+    await assert.rejects(f.dispatch());assert.equal(f.calls.length,0);
+  }
+});
+test('core fixture retains request hash verification and the original production approval route',async()=>{
+  const bad=approvalDispatchFixture(()=>coreOwnerUnit(),true);bad.request.candidate_sha256='0'.repeat(64);
+  await assert.rejects(bad.dispatch());assert.equal(bad.calls.length,0);
+  const f=approvalDispatchFixture(()=>coreOwnerUnit()),ticket=await f.dispatch();
+  assert.equal(f.calls.filter(c=>c.method==='POST')[1].body.ref,'main');
+  assert.equal(f.policy.approval.environment,'mrn-content-approval');
+  assert.equal(f.policy.approval.reviewerId,310626530);
+  assert.equal(f.policy.approval.maxAgeSeconds,900);
+  assert.equal(ticket.approval.authorizationMode,undefined);
 });

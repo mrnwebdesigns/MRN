@@ -11,15 +11,18 @@ const key=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
 function fixture() {
  const profiles=['post_title','post_content'].map(field=>({
   site_url:'https://child.fixture.example.invalid',
-  target:{kind:'post',post_type:'page',post_id:12,field},
+  target:{kind:'post',post_type:'page',post_id:5,field},
+  site_id:1,
   stable_selector:{post_type:'page',post_path:'native-child-fixture'},
-  descriptor:{...profile,id:'native-editorial-'+field,covered_fields:[field]},
+  descriptor:{...profile,id:'native-editorial-'+field,covered_fields:[field],
+   sha256:field==='post_title'?'1ecb185a11370cb326743046414eb3aa503bda9fe3ce7f29a2e3c984afbe26db':'5c793c10bbb31882e7f26606ac1b444c4d9c18af1fb2cb6d81567a4aa29cff69',
+   runtime_context_sha256:'e8f997bd79e7204e9a52deff6f274d3a4796aa2ce187f636ff701c5ffc964006'},
   selector:field==='post_title'?'.qa-title':'.qa-content',
  }));
- const options={profiles,runnerCommit:'a'.repeat(40),engineCommit:'b'.repeat(40),stats:{qa:0,evidence:[]}};
+ const options={profiles,ownerContext:{parentRunId:789,parentCommit:'d'.repeat(40)},runnerCommit:'a'.repeat(40),engineCommit:'b'.repeat(40),stats:{qa:0,evidence:[]}};
  const policy=contentQaPolicySchema.parse({version:1,repository:'mrnwebdesigns/mrn-code-qa-runner',
   workflowCommit:options.runnerCommit,...nativeProtectedSigner,engineCommit:options.engineCommit,
-  approval:nativeProtectedApproval,profiles:profiles.map(p=>({siteUrl:p.site_url,profile:p.descriptor,targets:[{target:p.target,selector:p.selector}]}))});
+  approval:{...nativeFixtureOwnerApproval,...options.ownerContext},profiles:profiles.map(p=>({siteUrl:p.site_url,profile:p.descriptor,targets:[{target:p.target,selector:p.selector}]}))});
  const github=new GithubApp({appId:6102884,installationId:190145461,privateKey:key,
   repositories:{'mrnwebdesigns/MRN':1202407760,'mrnwebdesigns/mrn-code-qa-runner':1416143362},
   fetchImpl:()=>{throw new Error('NO_UNIT_NETWORK');}});
@@ -148,4 +151,18 @@ test('ACF flags cannot skip original archive pins or authorize another App key',
   assert.throws(()=>takeNativeProtectedCredential(env),Object.keys(patch).length?undefined:/KEY_MISMATCH/);
   assert.equal(Object.hasOwn(env,'MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY'),false);
  }
+});
+
+test('core fixture requires the approved parent and cannot substitute a target or production policy',()=>{
+  for(const change of [
+    f=>{delete f.options.ownerContext;},f=>{f.options.ownerContext.parentRunId=0;},
+    f=>{f.options.ownerContext.parentCommit='not-a-commit';},
+    f=>{f.options.ownerContext.parentRunId=790;},
+    f=>{f.options.profiles[0].target.post_id=125;},f=>{f.options.profiles[0].site_id=125;},
+    f=>{f.options.profiles[0].selector='.other';},f=>{f.options.profiles[0].descriptor.runtime_context_sha256='f'.repeat(64);},
+    f=>{f.qa.policy.approval=nativeProtectedApproval;},
+  ]) {const f=fixture();change(f);assert.throws(()=>nativeProtectedQa(f.qa,f.options));}
+  assert.equal(nativeProtectedApproval.environment,'mrn-content-approval');
+  assert.equal(nativeProtectedApproval.reviewerId,310626530);
+  assert.equal(nativeProtectedApproval.maxAgeSeconds,900);
 });

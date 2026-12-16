@@ -35,6 +35,31 @@ export const fixtureOwnerApprovalPolicySchema = contentApprovalPolicySchema.exte
 }).strict();
 const approvalPolicy = z.union([contentApprovalPolicySchema, fixtureOwnerApprovalPolicySchema]);
 export function assertFixtureOwnerScope(request) {
+  if (request?.kind === 'content') {
+    const parsed = contentQaRequest.safeParse(request);
+    requireThat(parsed.success, 'FIXTURE_OWNER_SCOPE', 'Core owner authorization requires the complete closed request contract.');
+    const r = parsed.data, field = r.target.field;
+    const values = { post_title: ['Original lifecycle title', 'Reviewed native MCP title'],
+      post_content: ['<p>Original.</p>', '<p>Reviewed native MCP <strong>body</strong>.</p>'] };
+    const pair = values[field], inverse = r.rollback_operation_id !== '';
+    requireThat(pair && r.site_id === 1 && r.site_url === 'https://child.fixture.example.invalid'
+      && contentSame(r.target, { kind: 'post', post_type: 'page', post_id: 5, field })
+      && (!inverse || r.rollback_operation_id !== r.operation_id),
+    'FIXTURE_OWNER_SCOPE', 'Owner core authorization is limited to the four approved disposable requests.');
+    const before = { schema: 1, site_id: 1, site_url: r.site_url, target: r.target, post_status: 'publish',
+      post_name: 'native-child-fixture', post_title: values.post_title[0], post_excerpt: '', post_content: values.post_content[0] };
+    before[field] = pair[inverse ? 1 : 0];
+    const profile = { id: 'native-editorial-' + field,
+      sha256: field === 'post_title' ? '1ecb185a11370cb326743046414eb3aa503bda9fe3ce7f29a2e3c984afbe26db' : '5c793c10bbb31882e7f26606ac1b444c4d9c18af1fb2cb6d81567a4aa29cff69',
+      runtime_url: 'https://mrn-qa.internal:9443', runtime_context_sha256: 'e8f997bd79e7204e9a52deff6f274d3a4796aa2ce187f636ff701c5ffc964006',
+      ownership: 'wordpress-post', covered_fields: [field], requires_render_assertions: true };
+    requireThat(contentSame(r.before_snapshot, before) && r.new_value === pair[inverse ? 0 : 1]
+      && contentSame(r.profile, profile) && r.runtime_url === profile.runtime_url
+      && contentSame(r.affected_paths, ['/native-child-fixture/'])
+      && contentSame(r.stable_selector, { post_type: 'page', post_path: 'native-child-fixture' }),
+    'FIXTURE_OWNER_SCOPE', 'Owner core authorization cannot substitute values, state, profile or rendering paths.');
+    contentCandidate(r); return true;
+  }
   const m=request?.migration,input=m?.request,p=request?.review,before=m?.rollback_snapshot,after=m?.candidate_snapshot;
   const path=['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy'];
   const patch=input?.acf_patches?.[0],rows=before?.acf_values?.field_mrn_native_rows;
