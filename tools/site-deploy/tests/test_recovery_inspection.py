@@ -73,6 +73,39 @@ class RecoveryInspection(unittest.TestCase):
             target.return_value.shell.assert_not_called()
             target.return_value.controller.assert_not_called()
 
+    def test_same_attempt_rollback_reuses_original_job_without_backup_or_transfer(self):
+        from test_automatic_dev import order
+        sequence = order()
+        pointer = {'release_id': 'a'*64}
+        pages = ['https://site.example/']
+        original_job = '/private/jobs/123'
+        original = {'status': 'public-verified', 'previous': {'release_id': 'b'*64}, 'current': pointer,
+                    'repository': 'mrn/site', 'environment': 'live', 'slug': 'child', 'source_sha': 'a'*40,
+                    'activation': {'cache': {'pages': [{'url': pages[0]}]}}, 'deployment_order': sequence,
+                    'private_job': original_job, 'artifact_sha256': 'a'*64}
+        config = {'host_provider': 'kinsta', 'backup_provider': 'kinsta', 'native_transaction_backup_approved': True,
+                  'state_dir': '/private', 'root': '/site', 'template': 'parent', 'url': 'https://site.example',
+                  'host': 'host', 'user': 'owner', 'port': '22'}
+        with patch.dict(atomic_runner.os.environ, {'GITHUB_ACTIONS': 'true'}), patch.object(
+                atomic_runner, 'github_order', return_value=sequence):
+            plan = atomic_runner.rollback_plan(original, config, atomic_runner.os.environ)
+            with patch.object(atomic_runner, 'Target') as target, patch.object(atomic_runner, 'verify_identity'), \
+                    patch.object(atomic_runner, 'verify_state_privacy'), patch.object(atomic_runner, 'transfer_backup') as backup, \
+                    patch.object(atomic_runner, 'invoke_controller', return_value={'status': 'public-verified'}) as controller:
+                site = target.return_value
+                site.inspect.return_value = {'state': pointer, 'git': False, 'deployment_order': sequence}
+                self.assertEqual('public-verified', atomic_runner.run(plan, config)['status'])
+                backup.assert_not_called()
+                site.shell.assert_not_called()
+                controller.assert_called_once()
+                self.assertEqual((site, original_job), controller.call_args.args[:2])
+                self.assertIsNone(controller.call_args.args[3])
+                with self.assertRaisesRegex(ValueError, 'original private job path'):
+                    atomic_runner.run(dict(plan, transaction_job='/elsewhere/jobs/123'), config)
+            self.assertNotIn('transaction_job', atomic_runner.rollback_plan(original, config, {}))
+            with self.assertRaisesRegex(ValueError, 'original deployment attempt'):
+                atomic_runner.rollback_plan(dict(original, deployment_order=order(attempt=2)), config, atomic_runner.os.environ)
+
     def test_native_controller_keeps_credentials_out_of_arguments_and_returns_failed_receipt(self):
         target = Target({'root': '/site', 'key_file': '/key', 'port': '22',
                          'known_hosts_file': '/hosts', 'user': 'owner', 'host': 'host', 'state_dir': '/private'})

@@ -2,8 +2,8 @@
 """Backup-gated child-theme activation using explicitly selected provider adapters.
 
 Run with a trusted JSON plan on stdin, from a private, checksum-verified tool
-directory. The caller must back up before transferring these tools. Every code
-activation and rollback then obtains its own fresh verified database backup.
+directory. Tool transfer and code writes require verified backups. Automatic
+native Kinsta rollback in the original job rechecks that transaction's snapshot.
 """
 import hashlib
 import json
@@ -253,7 +253,39 @@ def public_check(plan, store, pointer, native_backup=None, delivery_cache=None):
     return receipt
 
 
-def execute(plan, native_backup=None, delivery_cache=None):
+def private_job_receipt(store, job_dir):
+    jobs = store.state / 'jobs'
+    if (job_dir is None or job_dir.parent != jobs or not re.fullmatch(r'[0-9]+', job_dir.name)
+            or job_dir.resolve() != job_dir or not job_dir.is_dir()
+            or job_dir.stat().st_mode & 0o077 or job_dir.stat().st_uid != os.geteuid()):
+        raise ValueError('Transaction evidence requires the original private deployment job')
+    return job_dir / 'activation-receipt.json'
+
+
+def transaction_backup(store, job_dir, plan, binding, current, previous_order):
+    path = private_job_receipt(store, job_dir)
+    if (str(job_dir) != plan['transaction_job'] or path.is_symlink() or not path.is_file()
+            or path.stat().st_mode & 0o077 or path.stat().st_uid != os.geteuid()):
+        raise ValueError('Original private activation receipt is unavailable')
+    original = json.loads(path.read_text())
+    order = plan.get('deployment_order')
+    if (not order or order != previous_order or order != original.get('deployment_order')
+            or original.get('status') != 'public-verified' or original.get('host_provider') != 'kinsta'
+            or any(original.get(key) != value for key, value in binding.items())
+            or original.get('current') != current
+            or (original.get('previous') or {}).get('release_id') != plan.get('rollback_to')
+            or any(original.get(key) != plan.get(key) for key in ('source_sha', 'artifact_sha256'))):
+        raise ValueError('Rollback does not match the original target, attempt and release pointers')
+    original_pages = list(dict.fromkeys(row['url'] for row in original['activation']['cache']['pages']))
+    if plan['pages'] != original_pages:
+        raise ValueError('Rollback URL scope differs from the original activation')
+    backups = [row['backup'] for row in original['steps'] if row['operation'] == 'activate']
+    if len(backups) != 1 or backups[0].get('provider') != 'kinsta':
+        raise ValueError('Original deployment has no verified native activation snapshot')
+    return backups[0]
+
+
+def execute(plan, native_backup=None, delivery_cache=None, *, job_dir=None):
     if plan.get('host_provider') == 'wpengine':
         if delivery_cache is None:
             raise ValueError('WP Engine API identity is required before writes')
@@ -280,9 +312,12 @@ def execute(plan, native_backup=None, delivery_cache=None):
             return public_check(plan, store, pointer, native_backup, delivery_cache)
         return public_check(plan, store, pointer, native_backup)
 
+    native_receipt = plan.get('native_backup_receipt', {})
+    same_transaction = 'transaction_job' in plan
+
     def guard(operation):
         if plan.get('host_provider') == 'kinsta':
-            return native_backup.verify_transaction_backup(plan.get('native_backup_receipt', {}), operation)
+            return native_backup.verify_transaction_backup(native_receipt, operation)
         return backup(plan['root'], operation)
 
     result, binding, origin = identity(plan)
@@ -310,6 +345,12 @@ def execute(plan, native_backup=None, delivery_cache=None):
         before = store.pointer()
         if before != plan.get('expected_current'):
             raise ValueError('Active release differs from the reviewed plan')
+        if same_transaction:
+            if (plan.get('host_provider') != 'kinsta' or not plan.get('rollback_to') or native_receipt
+                    or promotion is not None or plan.get('exercise_rollback')):
+                raise ValueError('Snapshot reuse requires a receipt-bound native code rollback')
+            native_receipt = transaction_backup(store, job_dir, plan, binding, before, previous_order)
+            receipt['action'] = 'same-transaction-code-rollback'
         try:
             if plan.get('host_provider', 'cloudpanel') == 'cloudpanel':
                 verify_uncached_html(plan['url'], plan['pages'])
@@ -350,7 +391,8 @@ def execute(plan, native_backup=None, delivery_cache=None):
                     durable_replace(order_path, (json.dumps(order, sort_keys=True) + '\n').encode())
                 installed = store.stage(plan['archive'], plan['artifact_sha256'], plan['source_sha'], plan['source_path'])
                 selected_id = installed['release_id']
-            receipt['steps'].append({'operation': 'activate', 'backup': guard('activate')})
+            operation = 'rollback' if same_transaction else 'activate'
+            receipt['steps'].append({'operation': operation, 'backup': guard(operation)})
             selected = store.select(selected_id, before)
             receipt['activation'] = prove(selected)
             verify_legacy_assets(old_assets)
@@ -365,11 +407,18 @@ def execute(plan, native_backup=None, delivery_cache=None):
                 verify_legacy_assets(old_assets)
             receipt.update(status='public-verified', current=selected, previous=before,
                            legacy_asset_urls_preserved=sorted(old_assets), runtime_qa_required=True)
+            if (job_dir is not None and order and not plan.get('rollback_to')
+                    and native_receipt.get('provider') == 'kinsta'):
+                durable_replace(private_job_receipt(store, job_dir), (json.dumps(receipt, indent=2) + '\n').encode())
         except Exception as error:
             receipt.update(status='failed', error=str(error), diagnostics=failure_receipt(error)['diagnostics'])
             if before is None and adopted:
                 before = store.pointer()
-            if before is not None:
+            if same_transaction:
+                # A cache/proof failure after restoration cannot justify
+                # reactivating the release which just failed acceptance.
+                receipt.update(current=store.pointer(), previous=before)
+            if before is not None and not same_transaction:
                 try:
                     receipt['steps'].append({'operation': 'recover', 'backup': guard('recover')})
                     current = store.pointer()
@@ -457,7 +506,7 @@ if __name__ == '__main__':
             from wpengine import WPEngine
             delivery_adapter = WPEngine(delivery['username'], delivery['password'], delivery['install_id'])
             del delivery
-        response = execute(request['plan'], adapter, delivery_adapter)
+        response = execute(request['plan'], adapter, delivery_adapter, job_dir=Path(__file__).absolute().parent)
     except Exception as error:
         response = failure_receipt(error)
     print('MRN_RESULT=' + json.dumps(response), flush=True)

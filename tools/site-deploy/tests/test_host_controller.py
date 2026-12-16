@@ -139,6 +139,63 @@ class HostControllerContract(unittest.TestCase):
         updraft.assert_not_called()
         self.assertNotIn('token', json.dumps(receipt))
 
+    def start_native_transaction(self):
+        from test_automatic_dev import order
+
+        provider = Mock()
+        provider.verify_transaction_backup.side_effect = lambda receipt, operation: dict(receipt, operation=operation)
+        pages = {'cache': {'pages': [{'url': self.plan['pages'][0], 'phase': 'first'}]}}
+        job = self.fixture.state / 'jobs' / '123'
+        job.mkdir(parents=True, mode=0o700)
+        plan = dict(self.plan, host_provider='kinsta', backup_provider='kinsta',
+                    ssh_host='host', ssh_user='owner', ssh_port='22', exercise_rollback=False,
+                    native_backup_receipt={'valid': True, 'provider': 'kinsta', 'backup_id': 42},
+                    deployment_order={**order(), 'source_sha': self.plan['source_sha']})
+        with patch.object(host, 'public_check', return_value=pages):
+            receipt = host.execute(plan, provider, job_dir=job)
+        self.assertEqual('public-verified', receipt['status'])
+        self.assertEqual(receipt, json.loads((job / 'activation-receipt.json').read_text()))
+        plan.pop('native_backup_receipt')
+        plan.update(adopt=False, expected_current=receipt['current'], transaction_job=str(job),
+                    rollback_to=receipt['previous']['release_id'])
+        provider.reset_mock()
+        return plan, provider, receipt, job
+
+    def test_same_transaction_rollback_checks_original_native_snapshot_and_previous_artifact(self):
+        plan, provider, original, job = self.start_native_transaction()
+        with patch.object(host, 'backup') as updraft, patch.object(host, 'public_check', return_value={}):
+            receipt = host.execute(plan, provider, job_dir=job)
+        self.assertEqual('public-verified', receipt['status'])
+        self.assertEqual('same-transaction-code-rollback', receipt['action'])
+        self.assertEqual(original['previous'], self.fixture.store.pointer())
+        provider.verify_transaction_backup.assert_called_once_with(original['steps'][-1]['backup'], 'rollback')
+        provider.backup.assert_not_called()
+        updraft.assert_not_called()
+
+    def test_same_transaction_rollback_rejects_foreign_receipts_and_missing_snapshot(self):
+        plan, provider, original, job = self.start_native_transaction()
+        for change in ({'artifact_sha256': 'e'*64}, {'rollback_to': 'a'*64},
+                       {'pages': ['https://test.mrndev.io/another/']}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'original'):
+                host.execute(dict(plan, **change), provider, job_dir=job)
+        provider.verify_transaction_backup.assert_not_called()
+        provider.verify_transaction_backup.side_effect = RuntimeError('snapshot is missing')
+        receipt = host.execute(plan, provider, job_dir=job)
+        self.assertEqual('failed', receipt['status'])
+        self.assertEqual(original['current'], self.fixture.store.pointer())
+        provider.verify_transaction_backup.assert_called_once()
+        provider.backup.assert_not_called()
+
+    def test_failed_rollback_proof_does_not_reactivate_failed_release(self):
+        plan, provider, original, job = self.start_native_transaction()
+        with patch.object(host, 'public_check', side_effect=ValueError('cache proof unavailable')):
+            receipt = host.execute(plan, provider, job_dir=job)
+        self.assertEqual('failed', receipt['status'])
+        self.assertEqual(original['previous'], self.fixture.store.pointer())
+        self.assertEqual(original['previous'], receipt['current'])
+        provider.verify_transaction_backup.assert_called_once()
+        provider.backup.assert_not_called()
+
     def test_missing_native_backup_blocks_adoption(self):
         adapter = Mock()
         adapter.verify_transaction_backup.side_effect = ValueError('snapshot missing')

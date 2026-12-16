@@ -154,6 +154,18 @@ capacity and the next retention/recovery action. Rotation is a protected adapter
 policy; standalone MainWP API Backups and older atomic workflows retain their
 existing behavior until routed through that enrolled controller.
 
+Live workflows check that the hosted browser can read HTML at the current
+homepage and affected URLs on all three device profiles before backup or
+activation. A denial or redirect fails the preflight. Review the browser access
+receipt in the Actions artifact.
+
+For an automatic native Kinsta rollback in the same GitHub deployment attempt,
+the host uses the original private activation receipt and re-verifies its
+transaction snapshot before switching to the exact retained prior code. This
+uses no additional manual slot. If the snapshot, target, attempt, or active
+pointer differs, inspect the private job before retrying. A standalone
+rollback requires its own verified backup.
+
 QA Engine owns desktop/tablet/mobile release and asset proof. Deployment calls
 it after provider cache invalidation. These are distinct emulated device profiles
 and first/warm public responses, not a guarantee about every geographic edge or

@@ -342,7 +342,7 @@ jobs:
           python3 "$RUNNER_TEMP/mrn-deploy-tools/tools/site-deploy/freedomhouse_acceptance.py" qualify \
             --receipt "$RUNNER_TEMP/site-local-qualification.json"
       - name: Check out pinned QA engine
-        if: inputs.mode == 'deploy'
+        if: inputs.mode == 'deploy' || inputs.target == 'live'
         uses: actions/checkout@v4
         with:
           repository: mrnwebdesigns/MRN-qa-engine
@@ -351,14 +351,14 @@ jobs:
           token: ${{ secrets.MRN_QA_ENGINE_TOKEN }}
           persist-credentials: false
       - name: Move QA engine outside site source
-        if: inputs.mode == 'deploy'
+        if: inputs.mode == 'deploy' || inputs.target == 'live'
         run: mv .mrn-qa-engine "$RUNNER_TEMP/mrn-qa-engine"
       - uses: actions/setup-node@v4
-        if: inputs.mode == 'deploy'
+        if: inputs.mode == 'deploy' || inputs.target == 'live'
         with:
           node-version: '22'
       - name: Install browser QA dependencies
-        if: inputs.mode == 'deploy'
+        if: inputs.mode == 'deploy' || inputs.target == 'live'
         run: |
           npm ci --prefix "$RUNNER_TEMP/mrn-qa-engine"
           # GitHub-hosted Ubuntu runners already include Chromium's system
@@ -366,6 +366,27 @@ jobs:
           # unnecessary and an external Ubuntu-package failure point during a
           # production release.
           "$RUNNER_TEMP/mrn-qa-engine/node_modules/.bin/playwright" install chromium
+      - name: Verify Live browser access before backup or activation
+        if: inputs.target == 'live'
+        env:
+          MRN_QA_ENGINE_ROOT: ${{ runner.temp }}/mrn-qa-engine
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/mrn-deploy-tools/tools/site-deploy" <<'PY'
+          import json, os, pathlib, sys
+          from urllib.parse import urlsplit
+          sys.path.insert(0, sys.argv[1])
+          from cache_policy import canonical_pages
+
+          url = os.environ['DEPLOY_URL'].rstrip('/')
+          site = urlsplit(url)
+          origin = site.scheme + '://' + site.netloc
+          pages = canonical_pages(url, json.loads(os.environ.get('DEPLOY_VERIFY_PAGES', '[]')))
+          request = {'origin': origin, 'urls': list(dict.fromkeys([url + '/', *pages]))}
+          (pathlib.Path(os.environ['RUNNER_TEMP']) / 'site-browser-access-request.json').write_text(json.dumps(request))
+          PY
+          node "$RUNNER_TEMP/mrn-deploy-tools/tools/site-deploy/verify_browser_access.mjs" \
+            "$RUNNER_TEMP/site-browser-access-request.json" "$RUNNER_TEMP/site-browser-access.json"
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
@@ -629,6 +650,7 @@ jobs:
             ${{ runner.temp }}/site-runtime-result.json
             ${{ runner.temp }}/site-local-qualification.json
             ${{ runner.temp }}/site-live-readback.json
+            ${{ runner.temp }}/site-browser-access.json
             ${{ runner.temp }}/site-browser
             ${{ runner.temp }}/site-layout
           if-no-files-found: warn
