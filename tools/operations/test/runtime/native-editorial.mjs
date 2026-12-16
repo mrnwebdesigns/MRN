@@ -56,6 +56,12 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   const runtimeProvider = JSON.parse(cli(`$r=json_decode(file_get_contents(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json'),true);echo wp_json_encode(array('commit'=>$r['source_commit']));`));
   const pinned = compatible;
   assert.equal(runtimeProvider.commit, pinned.provider.commit, 'EDITORIAL_PROVIDER_SOURCE_MISMATCH');
+  if (compatible.providerFixture) {
+    // Validate the real published WordPress schemas before any QA or backup.
+    const schemaProof = JSON.parse(cli(`$counts=array('nativeAccepted'=>0,'legacyAccepted'=>0,'unknownRejected'=>0,'missingRequiredRejected'=>0);$samples=array('mrn-mainwp/start-database-backup-v1'=>array('site_id'=>1,'site_url'=>'https://child.fixture.example.invalid','nonce'=>'0123456789ab','status'=>'started','files'=>false,'database'=>true,'sent_remote'=>false),'mrn-mainwp/get-database-backup-status-v1'=>array('site_id'=>1,'nonce'=>'0123456789ab','status'=>'running','message'=>'Native database backup is running.','receipt'=>'','receipt_ttl'=>0));foreach($samples as$name=>$sample){$ability=wp_get_ability($name);if(!$ability)throw new RuntimeException('Native backup ability missing');$schema=$ability->get_output_schema();foreach(array('mainwp-native','kinsta',null,'unapproved')as$provider){$data=$sample;if(null!==$provider)$data['provider']=$provider;$valid=true===rest_validate_value_from_schema($data,$schema,'native-backup-preflight');if('mainwp-native'===$provider)$counts['nativeAccepted']+=(int)$valid;elseif('unapproved'===$provider)$counts['unknownRejected']+=(int)!$valid;else$counts['legacyAccepted']+=(int)$valid;}unset($sample['site_id']);$counts['missingRequiredRejected']+=(int)is_wp_error(rest_validate_value_from_schema($sample,$schema,'native-backup-preflight'));}echo wp_json_encode($counts);`));
+    assert.deepEqual(schemaProof, { nativeAccepted: 2, legacyAccepted: 4, unknownRejected: 2, missingRequiredRejected: 2 },
+      'EDITORIAL_NATIVE_BACKUP_SCHEMA_PREFLIGHT');
+  }
   const providerSource = JSON.parse(cli(`$r=json_decode(file_get_contents(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json'),true);$r['files']['release-source.json']=hash_file('sha256',WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json');echo wp_json_encode($r['files']);`));
   const childCli = join(privateDirectory, 'wp-child-fixture-cli');
   assert.equal(lstatSync(childCli).mode & 0o077, 0);
