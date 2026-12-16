@@ -20,7 +20,11 @@ function sanitize_text_field( $value ) { return $value; }
 function absint( $value ) { return abs( (int) $value ); }
 function wp_verify_nonce( $nonce, $action ) { return 'good' === $nonce && 'mrn_base_stack_lazy_saved_rows_42' === $action; }
 function current_user_can( ...$args ) { return true; }
-function acf_allow_unfiltered_html() { return true; }
+function acf_allow_unfiltered_html() { return empty( $GLOBALS['mrn_test_restricted'] ); }
+function map_deep( $value, $callback ) { return is_array( $value ) ? array_map( static function ( $item ) use ( $callback ) { return map_deep( $item, $callback ); }, $value ) : $callback( $value ); }
+function wp_kses_normalize_entities( $value ) { return preg_replace( '/&(?!\w+;)/', '&amp;', $value ); }
+// Decodes a bare &region= and drops scripts, as WordPress 7.2 does.
+function wp_kses_post( $value ) { return str_replace( '&region', '&reg;ion', preg_replace( '#<script.*?</script>#s', '', (string) $value ) ); }
 function acf_is_empty( $value ) { return '' === $value || null === $value; }
 function wp_json_encode( $value ) { return json_encode( $value ); }
 function __( $text ) { return $text; }
@@ -129,6 +133,15 @@ $rows = $_POST['acf']['field_mrn_page_content_rows'];
 mrn_lazy_rows_expect( 'Three' === $rows['row-3']['field_heading'] && 'One' === $rows['row-1']['field_heading'] && 'Two' === $rows['row-2']['field_heading'], 'Moved rows carry their own stored values.' );
 mrn_lazy_rows_expect( ! array_key_exists( 'field_tab', $rows['row-3'] ) && '0' === $rows['row-3']['acf_fc_layout_disabled'], 'Unnamed fields are skipped and row inputs kept.' );
 mrn_lazy_rows_expect( 'Zero' === $rows['row-0']['field_heading'], 'Opened rows are left as submitted.' );
+
+// Refilled values get the restricted user's HTML rules without damage to links, classes or URL parameters.
+$GLOBALS['mrn_test_restricted']                         = true;
+$GLOBALS['mrn_test_meta']['page_content_rows_3_heading'] = '<a class="two words" href="https://example.com/?a=1&region=2">x</a><script>alert(1)</script>';
+mrn_lazy_rows_post( array( 'row-0' => array( 'acf_fc_layout' => 'basic', 'field_heading' => 'Zero' ), 'row-3' => $stub( 'basic' ) ) );
+mrn_base_stack_refill_lazy_saved_rows( 42 );
+mrn_lazy_rows_expect( '<a class="two words" href="https://example.com/?a=1&amp;region=2">x</a>' === $_POST['acf']['field_mrn_page_content_rows']['row-3']['field_heading'], 'Moved rows keep allowed HTML and URL parameters, and drop scripts.' );
+$GLOBALS['mrn_test_restricted']                         = false;
+$GLOBALS['mrn_test_meta']['page_content_rows_3_heading'] = 'Three';
 
 // Deleted row before stubs: later rows shift and are refilled.
 mrn_lazy_rows_post( array( 'row-0' => array( 'acf_fc_layout' => 'basic', 'field_heading' => 'Zero' ), 'row-2' => $stub( 'card' ), 'row-3' => $stub( 'basic' ) ) );

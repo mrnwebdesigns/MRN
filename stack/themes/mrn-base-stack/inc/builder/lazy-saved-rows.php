@@ -459,7 +459,13 @@ function mrn_base_stack_refill_lazy_saved_rows( $post_id ) {
 			$value = mrn_base_stack_lazy_saved_row_value( $source, $field, $index, $layout );
 			unset( $value['acf_fc_layout'] );
 			if ( function_exists( 'acf_allow_unfiltered_html' ) && ! acf_allow_unfiltered_html() ) {
-				$value = wp_kses_post_deep( $value );
+				// Encode bare ampersands first: WordPress 7.2 otherwise stores &region= as &reg;ion=.
+				$value = map_deep(
+					$value,
+					static function ( $item ) {
+						return wp_kses_post( is_string( $item ) ? wp_kses_normalize_entities( $item ) : $item );
+					}
+				);
 			}
 			$_POST['acf'][ $field_key ][ $row_id ] = array_merge( $row, wp_slash( $value ) );
 		}

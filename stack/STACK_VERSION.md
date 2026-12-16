@@ -22,8 +22,8 @@
 | `mrn-config-helper` | `0.1.75` |
 | `mrn-dashboard-support` | `1.3.0` |
 | `mrn-disable-comments` | `1.2.5` |
-| `mrn-editor-lockdown` | `1.0.36` |
-| `mrn-editor-lockdown-loader` | `1.0.36` |
+| `mrn-editor-lockdown` | `1.0.37` |
+| `mrn-editor-lockdown-loader` | `1.0.37` |
 | `mrn-environment-runtime` | `0.6.1` |
 | `mrn-environment-runtime-loader` | `0.6.1` |
 | `mrn-fontawesome-profile-manager` | `0.5.1` |
