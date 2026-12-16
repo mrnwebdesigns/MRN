@@ -8,7 +8,9 @@ canonical checkout on MRN Engine:
 
 `/home/mrn-server-admin/Development/MRN-workspaces/admin-editor-reconcile-20261208/admin-theme`
 
-This is a draft PR to main. Do not merge or deploy it as part of consolidation.
+The owner accepted the redesign on dev on 2026-12-16. Merging it changes no site:
+the redesign needs `MRN_EDITOR_EXPERIENCE_ENABLED` and an approved host. Merging,
+the live install and any site deployment each still need the owner's go.
 Claude owns dev's existing private-package rollback chain and Fleet 1.6.21
 installation. No dev runtime or private package was accessed or modified here.
 
@@ -101,16 +103,13 @@ The draft PR must keep these release blockers explicit:
 3. Separate Hub provisioning/restart qualification.
 4. Signed-in editor navigation and native save/reload checks on dev.
 
-**Dormant Fleet proposal:** the three admin/editor components are candidates for
-a separately qualified dormant payload: presentation checks the explicit true
-switch plus the allowed host boundary; the bootstrap is review tooling, not an
-automatically installed Fleet file. Disabled/unset and unrelated-host tests pass.
-However, the complete PR is **not entirely dormant**: the parent revision-cache
-hook and General Settings description helper are not behind that switch.
-Do not ship the combined change to Fleet as “disabled by default” until those
-helpers are independently qualified or explicitly gated, and merged-source
-promotion/distribution QA passes. An opt-in switch does not close the listed
-runtime blockers. Release/Fleet gates remain closed.
+**Off by default (checked 2026-12-16):** this PR no longer carries the two parent-theme
+helpers; they are in #522. On the isolated OpenLiteSpeed copy, 13 admin screens
+each as Administrator and Editor were compared between main's three components
+and these with the switch off. Apart from values that change on every request,
+the only difference was one inactive `if (false)` block in the editor script. The
+custom sign-in address was not part of that comparison. Merged-source
+promotion QA still applies before Fleet publishes it.
 
 ## Old refs: removal requires owner approval
 
