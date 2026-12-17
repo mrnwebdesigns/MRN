@@ -17,3 +17,19 @@ export function stylesheetFiles(manifest, url) {
   const routes = validateStylesheetRoutes(manifest.stylesheet_routes ?? {}, manifest.assets);
   return (routes[new URL(url).pathname] ?? ['style.css']).map(source => manifest.assets[source].file);
 }
+
+// Keep the legacy filename lookup neutral: only the release-proof adapter
+// translates an explicit route declaration into an any-one-applied contract.
+export function stylesheetProofContracts(manifest, urls) {
+  const routes = validateStylesheetRoutes(manifest.stylesheet_routes ?? {}, manifest.assets);
+  const required = [], alternatives = [];
+  for (const url of urls) {
+    const route = new URL(url).pathname;
+    const files = stylesheetFiles(manifest, url);
+    (Object.hasOwn(routes, route) ? alternatives : required).push([url, files]);
+  }
+  return {
+    ...(required.length ? { stylesheets: Object.fromEntries(required) } : {}),
+    ...(alternatives.length ? { stylesheet_alternatives: Object.fromEntries(alternatives) } : {}),
+  };
+}
