@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+readonly MRN_BOOTSTRAP_MAINWP_B2_CONTRACT=1
 
 STACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLUGINS_FILE="${STACK_ROOT}/manifests/plugins.txt"

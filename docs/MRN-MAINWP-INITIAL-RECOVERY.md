@@ -63,7 +63,9 @@ The production Dashboard MCP inventory checked for this change exposed
 MRN's Updraft policy and database-backup tools. Qualify the Dashboard-side
 protected route for exact B2 task, encryption, manifest and cleanup
 evidence, and prove it can access the exact private CloudPanel stage
-before enrolling a real target.
+before enrolling a real target. The Stack Manager worker also checks for
+MainWP B2 contract version 1 in the verified Stack bootstrap bytes before
+admitting a new site. Older Stack releases keep their existing policy.
 
 Keep existing deployment and maintenance recovery gates until the exact
 replacement workflow qualifies. Keep the Hummingbird, Kinsta, non-P&P and
