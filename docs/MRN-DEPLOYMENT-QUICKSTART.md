@@ -164,9 +164,13 @@ native Kinsta bot protection policy before retrying.
 
 A private site repository can set the repository Actions variable
 `MRN_LIVE_FIXED_EGRESS_RUNNER=true` and enroll a dedicated, ephemeral Ubuntu
-24.04 x64 runner labeled `mrn-live-fixed-egress`. Provision Chromium's Linux
-dependencies and `sshpass` on that runner image. Reserve its stable outbound
-IP for the approved site workflows. For Kinsta, use a per-environment
+24.04 x64 runner labeled `mrn-live-fixed-egress`. Put Node.js 22 with npm,
+Python 3.11 or newer with venv support, PHP 8.3 with the WPCS XML extensions,
+Composer 2, Git, OpenSSH, Chromium's Linux dependencies, and `sshpass` (for
+native Kinsta SSH) on the runner image and expose them to the runner service.
+The job verifies its preinstalled tools and downloads browser and QA
+dependencies into job-local directories under `RUNNER_TEMP`. It runs without
+sudo. Reserve its stable outbound IP for the approved site workflows. For Kinsta, use a per-environment
 Always allow exception for that one IP under Bot protection. Keep the
 site's other bot-protection settings in place. Run Live preflight on the
 enrolled runner before any Live deployment. Dev, staging and the standalone
