@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import os
 import subprocess
@@ -34,6 +35,27 @@ class SiteBootstrapContractTests(unittest.TestCase):
         self.assertIn("verify_managed_credential_delivery", self.bootstrap)
         self.assertIn("bootstrap_wpforms_recaptcha", self.bootstrap)
         self.assertIn('array("unchanged", "reused", "created")', self.bootstrap)
+
+    def test_plugin_lock_matches_installer_profiles(self):
+        manifest = (ROOT / "manifests/plugins.txt").read_text(encoding="utf-8")
+        lock = json.loads(
+            (ROOT / "manifests/bootstrap-packages.lock.json").read_text(encoding="utf-8")
+        )
+        manifest_inputs = []
+        for line in manifest.splitlines():
+            entry = line.partition("#")[0].strip()
+            if entry:
+                source, *fields = entry.split("|")
+                scope = fields[-1] if fields and fields[-1] in ("stack", "plain") else "all"
+                manifest_inputs.append((source, scope))
+
+        self.assertCountEqual(
+            manifest_inputs,
+            [(package["manifest_source"], package["profile"]) for package in lock["plugins"]],
+        )
+        for profile in ("stack", "plain"):
+            count = sum(scope in ("all", profile) for _, scope in manifest_inputs)
+            self.assertEqual(count, lock[f"{profile}_plugin_count"])
 
     def test_sendgrid_is_absent_even_with_old_opt_in_environment(self):
         manifest = (ROOT / "manifests/plugins.txt").read_text(encoding="utf-8")
