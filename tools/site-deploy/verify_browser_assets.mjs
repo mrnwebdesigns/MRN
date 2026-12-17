@@ -4,7 +4,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { stylesheetFiles } from './stylesheet-routes.mjs';
+import { stylesheetProofContracts } from './stylesheet-routes.mjs';
 
 const [manifestPath, receiptPath, outputDirectory] = process.argv.slice(2);
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
@@ -19,7 +19,7 @@ const input = { schema: 'mrn.release-proof/v1', source_sha: receipt.source_sha,
   asset_prefix: '/wp-content/' + manifest.public_path + '/',
   owned_prefixes: ['/wp-content/mrn-assets/' + manifest.slug + '/', '/wp-content/themes/' + manifest.slug + '/'],
   assets: manifest.static_files,
-  stylesheets: Object.fromEntries(urls.map(url => [url, stylesheetFiles(manifest, url)])) };
+  ...stylesheetProofContracts(manifest, urls) };
 await mkdir(outputDirectory, { recursive: true });
 const requestPath = path.join(outputDirectory, 'proof-request.json');
 await writeFile(requestPath, JSON.stringify(input, null, 2) + '\n');

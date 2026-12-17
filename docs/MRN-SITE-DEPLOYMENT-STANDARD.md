@@ -502,6 +502,12 @@ The builder validates CSS sources and copies the declaration into the immutable
 asset manifest. Undeclared paths still require `style.css`. HTML and browser
 checks require an applied stylesheet from the declared alternatives and verify
 its normal public URL and exact bytes; a preload alone does not qualify.
+The browser adapter sends each declared route as QA Engine
+`mrn.release-proof/v1` `stylesheet_alternatives[url]`, with built filenames
+from that route only. At least one approved sheet must be DOM-applied and
+observed with matching manifest bytes and checksum. Undeclared paths retain
+the required `stylesheets[url]` full-sheet contract. Existing required-all
+consumers keep that meaning; supplying both maps requires both contracts.
 
 Optional `stylesheet_contexts`, `stylesheet_subsets`, and `stylesheet_bundles`
 extend that existing route declaration. A context names required and absent

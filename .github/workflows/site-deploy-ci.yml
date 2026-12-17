@@ -141,6 +141,20 @@ jobs:
           python3 -m unittest discover -s tools/component-deploy/tests -v
           python3 -m unittest discover -s tools/site-deploy/tests -p test_release_v1_wordpress.py -v
           MRN_RELEASE_TEST_PLAYWRIGHT_ROOT="$GITHUB_WORKSPACE/tools/component-deploy" node --test tools/site-deploy/tests/release-v1-browser.test.mjs
+      - name: Check out the pinned release-proof engine
+        uses: actions/checkout@v4
+        with:
+          repository: mrnwebdesigns/MRN-qa-engine
+          ref: f2b2c7b11389a62cbd1f05cb466c75bcef36344c
+          path: .mrn-release-qa
+          token: ${{ secrets.MRN_QA_ENGINE_TOKEN }}
+          persist-credentials: false
+      - name: Qualify stylesheet route handoff with QA Engine Chromium
+        env:
+          MRN_RELEASE_TEST_QA_ROOT: ${{ github.workspace }}/.mrn-release-qa
+        run: |
+          npm ci --ignore-scripts --prefix "$MRN_RELEASE_TEST_QA_ROOT"
+          node --test tools/site-deploy/tests/stylesheet-proof.test.mjs
       - name: Install isolated source scanner
         run: bash tools/site-deploy/install-qa-python.sh
       - name: Scanner relocated-HOME regression
