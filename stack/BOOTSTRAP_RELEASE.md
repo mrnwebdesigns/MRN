@@ -2,7 +2,7 @@
 
 Plugin-input candidate: `2026.10.30-mail-media-security-candidate`. Source preparation only: full release qualification, immutable platform lock and publication remain pending. Site deployment remains separate.
 
-The Stack profile selects **36 standard plugins**. The plain profile selects **36**, excluding only Reusable Block Library. Community versions are pinned in `plugins.txt`; every plugin archive is checksum-bound in `manifests/bootstrap-packages.lock.json`. The MRN platform lock separately covers the parent/child pair, MU components and shared runtime.
+The Stack profile selects **38 standard plugins**. The plain profile selects **36**, excluding MainWP Child Reports and Reusable Block Library. Community versions are pinned in `plugins.txt`; every plugin archive is checksum-bound in `manifests/bootstrap-packages.lock.json`. The MRN platform lock separately covers the parent/child pair, MU components and shared runtime.
 
 ## Standard plugins
 
@@ -17,6 +17,7 @@ The Stack profile selects **36 standard plugins**. The plain profile selects **3
 | Converter for Media (`webp-converter-for-media`) | 6.7.0 | all |
 | Wordfence Security (`wordfence`) | 9.0.2 | all |
 | HappyFiles Pro (`happyfiles-pro`) | 1.9.1 | all |
+| MainWP Child Reports (`mainwp-child-reports`) | 2.4 | stack |
 | MRN ACF Focal Point (`mrn-acf-focal-point`) | 1.1.2 | all |
 | MRN Announcements (`mrn-announcements`) | 1.8.2 | all |
 | MRN Comment Management (`mrn-comment-management`) | 1.3.0 | all |
@@ -48,6 +49,7 @@ The Stack profile selects **36 standard plugins**. The plain profile selects **3
 
 ## Environment and ownership
 
+- Stack bootstrap activates MainWP Child Reports to collect site activity. Install MainWP Child during site enrollment and connect it to a MainWP Dashboard with Pro Reports to retrieve the activity.
 - Activate the MRN Base Stack Child 1.1.0 over parent 1.6.35. Child content remains site-owned.
 - Keep SEOPress Free/PRO 10.3 active for native editing. Development disables indexing, tracking and external jobs.
 - FluentSMTP 2.4.1 is installed and remains inactive throughout development bootstrap. Provider configuration and verified delivery belong to launch. Post SMTP is excluded from new defaults; existing mail settings and logs are retained for a separately approved cutover.
