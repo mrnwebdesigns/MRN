@@ -3048,6 +3048,35 @@
         "preserve_active_state": true
       },
       "version": "0.16.9"
+    },
+    {
+      "current_distribution": "catalog-only",
+      "package": {
+        "filename": "mrn-mainwp-operations-api-0.16.10-07748a14a852.zip",
+        "main_file": "mrn-mainwp-operations-api/mrn-mainwp-operations-api.php",
+        "path": "releases/stack-plugins/mrn-mainwp-operations-api-0.16.10-07748a14a852.zip",
+        "sha256": "8450ebea7f31956edbb31918015589bfa6574c08b65b99c5fb612af82815505e",
+        "size_bytes": 259049
+      },
+      "runtime_type": "standard-plugin",
+      "slug": "mrn-mainwp-operations-api",
+      "source": {
+        "git_commit": "07748a14a85234a8b80c0567858aa6f423b753be",
+        "path": "/Users/khofmeyer/Development/MRN-plugins/mrn-mainwp-operations-api",
+        "repository": "mrnwebdesigns/mrn-mainwp-operations-api"
+      },
+      "target_tier": "dashboard-only",
+      "tree": {
+        "file_count": 54,
+        "hash_algorithm": "sha256-tree-v1",
+        "sha256": "5476cfa0bcc58dd649b73d50b91bf6cc92ad327de3e733aa6c0d2a2137718774"
+      },
+      "update_policy": {
+        "mode": "upgrade-only",
+        "new_install": "requires-separate-owner-authorization-and-plan",
+        "preserve_active_state": true
+      },
+      "version": "0.16.10"
     }
   ],
   "schema_version": 1
