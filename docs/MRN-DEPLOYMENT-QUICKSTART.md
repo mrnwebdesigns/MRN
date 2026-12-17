@@ -156,8 +156,11 @@ existing behavior until routed through that enrolled controller.
 
 Live workflows check that the hosted browser can read HTML at the current
 homepage and affected URLs on all three device profiles before backup or
-activation. A denial or redirect fails the preflight. Review the browser access
-receipt in the Actions artifact.
+activation. A denial or redirect fails the preflight. Run Live preflight with
+the same runner and network path used for deployment acceptance. The Actions
+artifact records the runner, workflow attempt, page and HTTP result. A Kinsta
+edge denial can include a Cloudflare Ray ID. Check access under the site's
+native Kinsta bot protection policy before retrying.
 
 For an automatic native Kinsta rollback in the same GitHub deployment attempt,
 the host uses the original private activation receipt and re-verifies its

@@ -25,6 +25,11 @@ export async function verifyBrowserAccess({ origin, urls }, playwright) {
             row.http_status = response?.status() ?? null;
             row.passed = row.http_status === 200 && page.url() === url && headers['cf-mitigated'] !== 'challenge' &&
               /^text\/html(?:;|$)/i.test(headers['content-type'] ?? '');
+            if (!row.passed) {
+              if (headers['ki-edge'] || headers['x-edge-location-klb']) row.edge = 'kinsta';
+              if (/^[a-f\d]{8,32}-[a-z]{3}$/i.test(headers['cf-ray'] ?? '')) row.cloudflare_ray = headers['cf-ray'];
+              if (headers['cf-mitigated'] === 'challenge') row.challenge = true;
+            }
           } catch {
             const { throttle } = observe();
             if (throttle) row = { ...row, http_status: throttle.status, retry_after: throttle.retry_after };
@@ -61,12 +66,22 @@ async function main(inputPath, receiptPath) {
   } catch (error) {
     receipt = { status: 'blocked', origin: input.origin, diagnostic: error.name, rows: [] };
   }
-  await writeFile(receiptPath, JSON.stringify(receipt, null, 2) + '\n');
+  const runner = {
+    name: process.env.RUNNER_NAME,
+    environment: process.env.RUNNER_ENVIRONMENT,
+    job: process.env.GITHUB_JOB,
+    run_id: process.env.GITHUB_RUN_ID,
+    run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+  };
+  await writeFile(receiptPath, JSON.stringify({ ...receipt, runner }, null, 2) + '\n');
   if (receipt.status !== 'passed') {
     const row = receipt.rows.at(-1);
     console.error(row
       ? 'Live browser access blocked: ' + (row.http_status ?? 'navigation failed') + ' for ' + row.device + ' ' + row.url
       : 'Live browser access probe did not complete: ' + receipt.diagnostic);
+    if (row?.edge === 'kinsta' && (row.http_status === 403 || row.challenge)) {
+      console.error('The intended QA runner was denied at the Kinsta edge. Check its access under the site’s Kinsta bot protection policy.');
+    }
     process.exitCode = 1;
   }
 }

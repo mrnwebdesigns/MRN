@@ -72,7 +72,10 @@ test('Live browser access blocks a plain 403 and checks each device when allowed
   let forbidden = true;
   const server = createServer((request, response) => {
     requests.push(request.url);
-    response.writeHead(forbidden ? 403 : 200, { 'Content-Type': 'text/html; charset=utf-8' });
+    response.writeHead(forbidden ? 403 : 200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      ...(forbidden ? { 'ki-edge': 'test', 'cf-ray': 'aabbccddeeff0011-RDU' } : {}),
+    });
     response.end(forbidden ? 'Forbidden' : '<h1>Baseline</h1><img src="/unused.png">');
   });
   try {
@@ -82,7 +85,10 @@ test('Live browser access blocks a plain 403 and checks each device when allowed
     const urls = [origin + '/', origin + '/careers/'];
     const blocked = await verifyBrowserAccess({ origin, urls }, playwright);
     assert.equal(blocked.status, 'blocked');
-    assert.deepEqual(blocked.rows, [{ url: urls[0], device: 'Desktop Chrome', http_status: 403, passed: false }]);
+    assert.deepEqual(blocked.rows, [{
+      url: urls[0], device: 'Desktop Chrome', http_status: 403, passed: false,
+      edge: 'kinsta', cloudflare_ray: 'aabbccddeeff0011-RDU',
+    }]);
     assert.deepEqual(requests, ['/']);
     requests.length = 0;
     forbidden = false;

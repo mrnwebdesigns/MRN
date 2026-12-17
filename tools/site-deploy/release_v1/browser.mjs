@@ -49,7 +49,7 @@ export async function paceBrowser(context, origins, {
           // Keep the body inert so Chromium cannot execute page code or start
           // fetching subresources when the probe closes the browser page.
           const headers = Object.fromEntries(Object.entries(response.headers())
-            .filter(([name]) => ['content-type', 'cf-mitigated'].includes(name)));
+            .filter(([name]) => ['content-type', 'cf-mitigated', 'cf-ray', 'ki-edge', 'x-edge-location-klb'].includes(name)));
           await route.fulfill({ status, headers, body: '' });
         } else {
           await route.fulfill({ response });
