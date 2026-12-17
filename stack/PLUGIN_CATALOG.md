@@ -19,7 +19,7 @@ The exact new-site selection and package versions are listed in [BOOTSTRAP_RELEA
 | `mrn-admin-ui-css` | 3.3.14 | MU loader | Platform required | Provides shared WordPress admin presentation and usability rules. |
 | `mrn-dashboard-support` | 1.3.3 | MU loader | Platform required | Provides MRN support information, dashboard metadata, and the admin-only Notifications Center with unread/read views, per-admin read/remove controls, and centralized admin notices. |
 | `mrn-disable-comments` | 1.2.5 | MU loader | Platform required | Enforces the MRN no-comments policy. |
-| `mrn-editor-lockdown` | 1.0.49 | MU loader | Platform required | Applies shared editor, metabox, and capability policy. |
+| `mrn-editor-lockdown` | 1.0.50 | MU loader | Platform required | Applies shared editor, metabox, and capability policy. |
 | `mrn-environment-runtime` | 0.6.1 | MU loader | Platform required | Provides environment, runtime, and notification diagnostics. |
 | `mrn-public-security-hardening` | 0.4.4 | MU loader | Platform required | Applies shared public REST and discovery hardening and preserves AME decisions for the native Advanced admin menu. |
 | `mrn-shared-assets` | 0.2.2 | MU loader | Platform required | Provides shared asset and icon interfaces, including consumer-aware ACF admin asset detection. |
@@ -68,7 +68,7 @@ The machine catalog also records each tracked top-level MU wrapper as its own re
 
 | Slug | Version | Responsibility |
 | --- | ---: | --- |
-| `mrn-mainwp-operations-api` | 0.16.6 | Independent repository (`mrnwebdesigns/mrn-mainwp-operations-api`); dashboard-only controller that records exact post-write Stack-plugin overlays, labels matching sites `current_with_approved_overlays`, preserves raw drift evidence, and fails changed or unrecorded artifacts back to hard drift; never installed on child sites. |
+| `mrn-mainwp-operations-api` | 0.16.8 | Independent repository (`mrnwebdesigns/mrn-mainwp-operations-api`); dashboard-only controller that records exact post-write Stack-plugin overlays, labels matching sites `current_with_approved_overlays`, preserves raw drift evidence, and fails changed or unrecorded artifacts back to hard drift; never installed on child sites. |
 | `mrn-wp-control` | 1.1.2 | Independent repository (`mrnwebdesigns/mrn-wp-control`); dashboard-only, not installed in client-site plugins. |
 | `mrn-wp-control-table-exporter` | 1.4.4 | Independent repository (`mrnwebdesigns/mrn-wp-control-table-exporter`); dashboard-only, not installed in client-site plugins. |
 | `mrn-mainwp-mcp` | 0.1.1 | Node MCP adapter exposing MainWP/WPControl workflows to Codex and Claude Code. Agent tooling only; never installed on a WordPress site. |
