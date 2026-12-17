@@ -4967,7 +4967,18 @@
                 "wpforms_view_own_forms",
                 "wpforms_view_others_forms",
                 "wpforms_edit_own_forms",
-                "wpforms_view_entries_own_forms"
+                "wpforms_view_entries_own_forms",
+                "delete_posts",
+                "delete_others_posts",
+                "delete_published_posts",
+                "delete_private_posts",
+                "delete_pages",
+                "delete_others_pages",
+                "delete_published_pages",
+                "delete_private_pages",
+                "mrn_manage_navigation_menus",
+                "wpforms_edit_others_forms",
+                "wpforms_view_entries_others_forms"
             ],
             "roles": {
                 "editor": {
@@ -4998,7 +5009,18 @@
                             20,
                             21,
                             22,
-                            23
+                            23,
+                            24,
+                            25,
+                            26,
+                            27,
+                            28,
+                            29,
+                            30,
+                            31,
+                            32,
+                            33,
+                            34
                         ]
                     }
                 },
@@ -5030,7 +5052,18 @@
                             20,
                             21,
                             22,
-                            23
+                            23,
+                            24,
+                            25,
+                            26,
+                            27,
+                            28,
+                            29,
+                            30,
+                            31,
+                            32,
+                            33,
+                            34
                         ]
                     }
                 }

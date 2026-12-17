@@ -23,21 +23,21 @@ unchanged optional-asset loading path.
 
 - **Editor** (`editor`) can publish and maintain ordinary Stack content
   and media. The parent theme delegates Business Information, Header Utility
-  Message, Footer Copy and 404 content with ACF PRO 6.8.7 or newer. Theme
-  layout, plugin configuration, unfiltered HTML and destructive content actions
-  require administrator access.
+  Message, Footer Copy and 404 content with ACF PRO 6.8.7 or newer. Editors can
+  manage navigation menus on the native Menus screen, and can move content to the
+  Trash and restore it. Theme layout, plugin configuration, unfiltered HTML,
+  permanent deletion and deleting media require administrator access.
 - **Editor-Advanced** (`mrn_editor_advanced`) adds delegated user management
   on single-site installs. Only Editor, Author, Contributor and Subscriber
   roles with approved capabilities are assignable. Administrators, peers,
   mixed-role accounts, accounts with direct grants and application-password
   accounts are protected. User deletion and application-password changes are
   administrator operations within these roles.
-- **WPForms** uses its native access controls. Both roles can create and edit
-  their own forms and view submissions for forms they own. Viewing the list
-  of shared forms lets editors embed existing forms. A site administrator
-  can separately enable editing shared forms or viewing their entries under
-  WPForms Settings → Access. Entry viewing includes export, and form editing
-  can change notification recipients. Review those effects before opting in.
+- **WPForms** uses its native access controls. Both roles can create forms, edit
+  every form and view every submission. They cannot delete forms or submissions.
+  Entry viewing includes export, and form editing can change notification
+  recipients. A site administrator can withdraw any of these grants; the role
+  upgrade runs once per policy version and does not add them back.
 
 These roles save filtered HTML. On ACF releases before 6.8.13.1, WordPress 7.2
 damages links, images and classes during that filtering, so
