@@ -148,7 +148,8 @@ try {
 		array(
 			'username' => "roles-qa-{$token}-invited",
 			'email'    => "roles-qa-{$token}@example.test",
-			'password' => wp_generate_password( 32, false ) . 'Aa!42',
+			// Separators keep chance runs such as aaa or 321 out; Wordfence rejects those as weak.
+			'password' => 'Aa!' . implode( '-', str_split( bin2hex( random_bytes( 16 ) ) ) ),
 			'roles'    => array( 'editor' ),
 		)
 	);
