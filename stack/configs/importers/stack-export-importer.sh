@@ -824,162 +824,6 @@ exit(1);'
   run_wp eval "${code}"
 }
 
-apply_updraftplus_settings_json() {
-  local file_path="$1"
-  local option_name="${2:-updraft_options}"
-  local payload_b64 option_b64 payload
-
-  if [[ ! -f "${file_path}" ]]; then
-    echo "Updraft settings file not found: ${file_path}" >&2
-    return 1
-  fi
-
-  payload="$(cat "${file_path}")"
-  payload_b64="$(printf '%s' "${payload}" | base64 | tr -d '\n')"
-  option_b64="$(printf '%s' "${option_name}" | base64 | tr -d '\n')"
-
-  run_wp eval '
-$json = base64_decode("'"${payload_b64}"'", true);
-$option_name = base64_decode("'"${option_b64}"'", true);
-if ($json === false || $option_name === false) {
-    fwrite(STDERR, "Invalid Updraft importer arguments.\n");
-    exit(1);
-}
-if ($json === "") { fwrite(STDERR, "Updraft settings payload is empty.\n"); exit(1); }
-$decoded = json_decode($json, true);
-if (!is_array($decoded)) { fwrite(STDERR, "Invalid Updraft settings JSON payload.\n"); exit(1); }
-
-$settings = $decoded["data"] ?? null;
-if (!is_array($settings)) {
-    fwrite(STDERR, "Updraft settings export is missing a valid data payload.\n");
-    exit(1);
-}
-
-$placeholder_array_keys = [
-    "updraft_service",
-    "updraft_email",
-    "updraft_report_warningsonly",
-    "updraft_report_wholebackup",
-    "updraft_report_dbbackup",
-];
-
-foreach ($placeholder_array_keys as $key) {
-    if (!array_key_exists($key, $settings)) {
-        continue;
-    }
-    $value = $settings[$key];
-    if (is_array($value)) {
-        $settings[$key] = array_values(array_filter($value, static function ($item) {
-            return $item !== "0" && $item !== "" && $item !== 0 && $item !== null;
-        }));
-        continue;
-    }
-    if ($value === "0" || $value === "" || $value === 0) {
-        $settings[$key] = [];
-    }
-}
-
-// Apply the shared backup policy to every imported site. Use a deterministic
-// overnight slot so CloudPanel sites do not all start large jobs at midnight.
-$site_host = function_exists("mrn_updraft_backup_policy_get_hostname") ? mrn_updraft_backup_policy_get_hostname() : (string) wp_parse_url(home_url("/"), PHP_URL_HOST);
-if (!filter_var($site_host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) {
-    fwrite(STDERR, "Backup settings import stopped: invalid backup hostname.\n");
-    exit(1);
-}
-$site_namespace = sanitize_title($site_host);
-$schedule_slot = (int) ((int) sprintf("%u", crc32($site_host)) % 240);
-$schedule_time = sprintf("%02d:%02d", 1 + intdiv($schedule_slot, 60), $schedule_slot % 60);
-
-$interval = function_exists("mrn_updraft_backup_policy_is_dev_environment") && mrn_updraft_backup_policy_is_dev_environment() ? "manual" : "daily";
-$settings["updraft_interval"] = $interval;
-$settings["updraft_interval_database"] = $interval;
-$settings["updraft_starttime_files"] = $schedule_time;
-$settings["updraft_starttime_db"] = $schedule_time;
-$settings["updraft_retain"] = "23";
-$settings["updraft_retain_db"] = "100";
-$retention_rules = [
-    [
-        "after-howmany" => "7",
-        "after-period" => "86400",
-        "every-howmany" => "1",
-        "every-period" => "604800",
-    ],
-    [
-        "after-howmany" => "35",
-        "after-period" => "86400",
-        "every-howmany" => "30",
-        "every-period" => "86400",
-    ],
-];
-$settings["updraft_retain_extrarules"] = [
-    "db" => $retention_rules,
-    "files" => $retention_rules,
-];
-$settings["updraft_delete_local"] = "1";
-$settings["updraft_include_wpcore"] = "0";
-foreach (["plugins", "themes", "uploads", "others", "mu-plugins"] as $entity) {
-    $settings["updraft_include_" . $entity] = "1";
-}
-
-// The Updraft S3 path is "bucket/optional-prefix". Give each site its own
-// prefix so a restore or remote rescan cannot import another site history.
-if (isset($settings["updraft_s3"]["settings"]) && is_array($settings["updraft_s3"]["settings"])) {
-    foreach ($settings["updraft_s3"]["settings"] as $instance_id => $instance_settings) {
-        if (!is_array($instance_settings)) {
-            continue;
-        }
-        $current_path = isset($instance_settings["path"]) ? trim((string) $instance_settings["path"], "/") : "";
-        $path_parts = array_values(array_filter(explode("/", $current_path), "strlen"));
-        $bucket = $path_parts[0] ?? "";
-        if ("" === $bucket) {
-            continue;
-        }
-        $settings["updraft_s3"]["settings"][$instance_id]["path"] = $bucket . "/sites/" . $site_namespace;
-    }
-}
-
-$imported = 0;
-foreach ($settings as $key => $value) {
-    if (!is_string($key) || $key === "") {
-        continue;
-    }
-    update_option($key, $value);
-    $imported++;
-}
-
-// Keep a full payload copy for diagnostics/compatibility, but write live settings
-// as individual options because Updraft reads them that way.
-update_option($option_name, $settings);
-echo "Imported Updraft settings into {$imported} individual options and {$option_name}\n";
-echo "Applied Updraft policy for {$site_namespace}: daily at {$schedule_time}, retain 7 daily / 4 weekly / 12 thirty-day sets\n";
-
-// Direct option imports do not invoke the settings API callbacks that normally
-// create the Updraft WP-Cron rows. Schedule them explicitly after import.
-global $updraftplus;
-if (is_object($updraftplus)) {
-    if (method_exists($updraftplus, "schedule_backup")) {
-        $updraftplus->schedule_backup($settings["updraft_interval"]);
-    }
-    if (method_exists($updraftplus, "schedule_backup_database")) {
-        $updraftplus->schedule_backup_database($settings["updraft_interval_database"]);
-    }
-}
-
-// If the MU retention helper is available, reconcile its schedule immediately
-// after importing Updraft settings.
-if (function_exists("mrn_updraft_local_retention_schedule_cleanup")) {
-    mrn_updraft_local_retention_schedule_cleanup();
-    $hook = "mrn_updraft_local_retention_cleanup";
-    $event = function_exists("wp_get_scheduled_event") ? wp_get_scheduled_event($hook) : false;
-
-    if ($event && isset($event->schedule)) {
-        echo "Verified MU retention cron hook {$hook} ({$event->schedule})\n";
-    } else {
-        echo "MU retention cron hook {$hook} is not currently scheduled\n";
-    }
-}'
-}
-
 resolve_file_path() {
   local ref="$1"
   if [[ "${ref}" == /* ]]; then
@@ -1005,6 +849,11 @@ while IFS= read -r raw || [[ -n "${raw}" ]]; do
   file_ref="$(printf '%s' "${file_ref:-}" | xargs)"
   target="$(printf '%s' "${target:-}" | xargs)"
   mode="$(printf '%s' "${mode:-}" | xargs)"
+
+  if [[ "${type}" == "updraftplus_settings_json" || "${target,,}" == updraft* ]]; then
+    echo "Backup settings are managed through the approved backup provider." >&2
+    exit 1
+  fi
 
   if [[ -z "${type}" || -z "${file_ref}" ]]; then
     echo "Importer warning: invalid mapping line (missing type/file): ${line}"
@@ -1076,15 +925,6 @@ while IFS= read -r raw || [[ -n "${raw}" ]]; do
     fi
     if ! apply_option_text "${type}" "${file_path}" "${target}"; then
       echo "Importer warning: failed applying ${type} (${target}) from ${file_path}"
-      errors=$((errors + 1))
-    fi
-    continue
-  fi
-
-  if [[ "${type}" == "updraftplus_settings_json" ]]; then
-    option_name="${target:-updraft_options}"
-    if ! apply_updraftplus_settings_json "${file_path}" "${option_name}"; then
-      echo "Importer warning: failed importing Updraft settings from ${file_path}"
       errors=$((errors + 1))
     fi
     continue

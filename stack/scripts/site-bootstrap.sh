@@ -2228,7 +2228,9 @@ main() {
   provision_seopress_schema_defaults
   provision_external_services
   reconcile_development_environment_policy
-  ensure_updraft_local_retention_schedule
+  if [[ "${MRN_BOOTSTRAP_BACKUP_PROVIDER:-}" != "mainwp-native-b2" ]]; then
+    ensure_updraft_local_retention_schedule
+  fi
   sudo -u "${SITE_USER}" touch "${SITE_PATH}/${MARKER_NAME}"
   echo "Bootstrap complete: ${SITE_PATH}"
   domain="$(basename "${SITE_PATH}")"

@@ -19,7 +19,59 @@
 - Historical S3 backups remain available for the approved one-month hold.
   Decommissioning the legacy schedule does not delete those recovery points.
 
+## Initial Setup Recovery Exception
+
+This exception applies to an exact, unpaired private CloudPanel WordPress
+stage for an approved first-level `mrndev.io` request eligible for P&P.
+Hummingbird, Kinsta, non-P&P and separately enrolled Quality DB-only targets
+remain on their own policy routes. Production, existing WordPress sites and
+maintenance jobs cannot use this exception.
+
+1. The host worker holds the hostname claim and scanner exclusion, creates
+   stock WordPress, verifies its database and site-owner SSH baseline, and
+   keeps the WordPress directory private. The public document root continues
+   to serve its placeholder.
+2. The protected initial provider creates one encrypted remote full recovery
+   point in the approved B2 initial-enrollment namespace. It must verify
+   the remote manifest and archive hashes and sizes. Recovery must include
+   WordPress files, `wp-config.php`, the database, and the site's SSH and
+   hosting configuration baseline. Supply provider credentials by stdin or
+   in a root-owned mode `0600` file. Exclude credentials and encoded exports
+   from environment variables, process arguments, receipts, logs and Git.
+   Initial setup does not configure Updraft schedules, retention or S3.
+3. Record the checkpoint in the private job journal and independently read
+   it back from the provider. Verify the exact request, plan digest, host,
+   private WordPress root and identity, database identity, approved bucket
+   and namespace, archive objects, encryption, freshness and recovery
+   reference. Recheck private staging and scanner exclusion before pairing.
+   A missing, stale, mismatched, or unreadable checkpoint blocks Child
+   installation, pairing, bootstrap and publication.
+4. Pair MainWP Child through the protected route while keeping public access
+   closed. MainWP applies the 7 daily / 4 weekly / 12 monthly native B2
+   policy to the exact paired site. Record a separate enrollment receipt
+   with its site ID and URL, task IDs, snapshot, destination ID/path,
+   encryption, manifest readability, offsite verification and Dashboard
+   archive cleanup. Wait for independently readable evidence before
+   decommissioning the initial provider or publishing the site.
+5. Decommission the initial provider through its protected route after
+   verified MainWP enrollment. Disable or remove any initial credentials
+   from the runtime configuration and keep the historical recovery point.
+   On terminal abort, close the exception and disable initial credentials
+   while retaining the point. Failed or ambiguous MainWP enrollment retains
+   the recovery point, keeps publication blocked, and requires reconciliation
+   before retrying. The normal MainWP policy is active before publication
+   and remains active after Stack bootstrap.
+
+Use the [initial enrollment contract](../docs/MRN-MAINWP-INITIAL-RECOVERY.md)
+for protected integration and qualification.
+
 ## Legacy Updraft Scheduled Backups
+
+Maintain existing settings only for explicitly approved legacy routes. The
+Stack settings importer no longer provisions Updraft configuration. Keep the
+separate pre-write recovery gate until the exact deployment or maintenance
+workflow qualifies for its replacement.
+
 
 - This scheduled remote-backup policy applies only to sites marked **Yes** for
   P&P in the MRN Website Information source. MainWP targets must be reconciled
@@ -187,9 +239,10 @@
 - Remove Always Keep protection when that milestone is no longer useful.
 - Never scan a shared bucket root; remotely scanned imports are exempt from
   Updraft's normal retention.
-- Provision every development site with a unique S3 prefix ending in
-  `sites/<sanitized-hostname>`. Development sites do not have to be enrolled in MainWP; use the
-  dedicated site-owner SSH path when they are managed directly.
+- Scope existing legacy Updraft routes to their unique S3 prefix ending in
+  `sites/<sanitized-hostname>`. Development sites outside the MainWP
+  enrollment workflow use their existing dedicated site-owner SSH route.
+  New MainWP initial enrollment uses the approved private B2 namespace.
 
 ## Restores and Cleanup
 
