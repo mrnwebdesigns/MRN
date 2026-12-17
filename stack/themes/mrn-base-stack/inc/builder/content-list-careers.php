@@ -5,7 +5,7 @@
 function mrn_base_stack_get_career_list_fields( $seed ) {
     $fields = array( array( 'key' => $seed . '_list_count_mode', 'name' => 'list_count_mode', 'label' => 'Collection Size', 'type' => 'select', 'choices' => array( 'limited' => 'Use Item Count', 'all' => 'All Published Items' ), 'default_value' => 'limited', 'instructions' => 'All Published Items disables pagination and offset. Existing lists retain their item count.' ) );
     $career = array();
-    foreach ( array( 'apply' => 'apply_link', 'tags' => 'tags', 'tag_label' => 'label' ) as $part => $default ) { $career[] = array( 'key' => $seed . '_career_' . $part . '_field', 'name' => 'career_' . $part . '_field', 'label' => 'Career ' . ucwords( str_replace( '_', ' ', $part ) ) . ' Field', 'type' => 'text', 'default_value' => $default, 'instructions' => 'Existing ACF field name. Apply accepts a link or URL; Tags is an ordered repeater. Empty destinations use the record permalink.' ); }
+    foreach ( array( 'apply' => 'apply_link', 'tags' => 'tags', 'tag_label' => 'label' ) as $part => $default ) { $career[] = array( 'key' => $seed . '_career_' . $part . '_field', 'name' => 'career_' . $part . '_field', 'label' => 'Career ' . ucwords( str_replace( '_', ' ', $part ) ) . ' Field', 'type' => 'text', 'default_value' => $default, 'instructions' => 'Existing ACF field name. Apply accepts a link or URL; Tags is an ordered repeater. Empty destinations use the record permalink. Job Postings without tags show their location and employment types.' ); }
     $career[] = array( 'key' => $seed . '_career_heading_tag', 'name' => 'career_heading_tag', 'label' => 'Career Title Heading Level', 'type' => 'select', 'choices' => array( 'h2' => 'H2', 'h3' => 'H3', 'h4' => 'H4', 'h5' => 'H5', 'h6' => 'H6' ), 'default_value' => 'h3' );
     foreach ( $career as &$field ) { $field['conditional_logic'] = array( array( array( 'field' => $seed . '_record_presentation', 'operator' => '==', 'value' => 'careers' ) ) ); } unset( $field );
     return array_merge( $fields, $career );
@@ -44,6 +44,7 @@ function mrn_base_stack_render_career_list_item( WP_Post $post, array $args ) {
     $tag_field = is_string( $row['career_tag_label_field'] ?? null ) ? sanitize_key( $row['career_tag_label_field'] ) : 'label';
     $tags = $get( 'tags', 'tags' ); $tag_html = '';
     foreach ( is_array( $tags ) ? $tags : array() as $tag ) { $label = is_array( $tag ) ? ( $tag[ $tag_field ] ?? '' ) : ''; if ( is_string( $label ) && '' !== trim( $label ) ) { $tag_html .= '<li class="mrn-career__tag">' . esc_html( $label ) . '</li>'; } }
+    if ( '' === $tag_html && 'job_posting' === $post->post_type && function_exists( 'mrn_base_stack_get_job_posting_list_labels' ) ) { foreach ( mrn_base_stack_get_job_posting_list_labels( $post->ID ) as $label ) { $tag_html .= '<li class="mrn-career__tag">' . esc_html( $label ) . '</li>'; } }
     $level = in_array( $row['career_heading_tag'] ?? '', array( 'h2','h3','h4','h5','h6' ), true ) ? $row['career_heading_tag'] : 'h3';
     $linked = ! empty( $args['link_items'] ); $title = esc_html( get_the_title( $post ) );
     $arrow = '<svg class="mrn-career__arrow" width="14" height="14" viewBox="0 0 12 10" aria-hidden="true" focusable="false"><path d="M4.608 9.952L9.584 4.96 4.624 0H6.4L11.36 4.976 6.384 9.952ZM0 4.32H10.56V5.632H0Z" fill="currentColor"/></svg>';
