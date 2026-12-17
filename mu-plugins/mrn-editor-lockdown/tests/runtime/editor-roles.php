@@ -58,10 +58,10 @@ try {
 
 	foreach ( array( $editor, $advanced ) as $user_id ) {
 		wp_set_current_user( $user_id );
-		foreach ( array( 'publish_pages', 'edit_others_posts', 'upload_files', 'mrn_edit_global_content', 'wpforms_create_forms', 'wpforms_view_entries_own_forms' ) as $cap ) {
+		foreach ( array( 'publish_pages', 'edit_others_posts', 'upload_files', 'mrn_edit_global_content', 'delete_others_pages', 'delete_published_posts', 'mrn_manage_navigation_menus', 'wpforms_create_forms', 'wpforms_edit_others_forms', 'wpforms_view_entries_others_forms' ) as $cap ) {
 			$assert( true, current_user_can( $cap ), "Editorial capability is available: {$cap}" );
 		}
-		foreach ( array( 'manage_options', 'edit_theme_options', 'install_plugins', 'unfiltered_html', 'delete_others_pages', 'wpforms_view_entries_others_forms', 'wpforms_delete_entries_own_forms' ) as $cap ) {
+		foreach ( array( 'manage_options', 'edit_theme_options', 'install_plugins', 'edit_files', 'unfiltered_html', 'delete_users', 'wpforms_delete_own_forms', 'wpforms_delete_entries_own_forms' ) as $cap ) {
 			$assert( false, current_user_can( $cap ), "Sensitive capability is denied: {$cap}" );
 		}
 	}
@@ -76,8 +76,42 @@ try {
 	$assert( true, current_user_can( 'edit_user', $editor ), 'Editor retains profile access' );
 	$assert( false, current_user_can( 'edit_user', $subscriber ), 'Editor cannot edit another user' );
 
-	$navigation_capability = 'mrn_manage_navigation_menus';
-	$assert( false, current_user_can( $navigation_capability ), 'Editor has no dedicated navigation capability' );
+	// Deleting stays recoverable: Trash and restore work, erasing and media deletion do not.
+	wp_set_current_user( $administrator );
+	$page  = wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => "roles-qa-{$token}" ) );
+	$media = wp_insert_post( array( 'post_type' => 'attachment', 'post_status' => 'inherit', 'post_title' => "roles-qa-{$token}", 'post_mime_type' => 'image/png' ) );
+	foreach ( array( $editor, $advanced ) as $user_id ) {
+		wp_set_current_user( $user_id );
+		$assert( true, current_user_can( 'delete_post', $page ), 'Editors can delete a page written by someone else' );
+		$assert( false, wp_delete_post( $page, true ), 'Editors cannot erase a published page' );
+		wp_trash_post( $page );
+		$assert( 'trash', get_post_status( $page ), 'Editors can move a page to the Trash' );
+		$assert( false, wp_delete_post( $page, true ), 'Editors cannot erase a page from the Trash' );
+		wp_untrash_post( $page );
+		$assert( 'draft', get_post_status( $page ), 'Editors can restore a page from the Trash' );
+		wp_update_post( array( 'ID' => $page, 'post_status' => 'publish' ) );
+		$assert( false, current_user_can( 'delete_post', $media ), 'Editors cannot delete media' );
+	}
+	wp_set_current_user( $administrator );
+	$assert( true, current_user_can( 'delete_post', $media ), 'Administrator can delete media' );
+	wp_delete_attachment( $media, true );
+	$assert( true, wp_delete_post( $page, true ) instanceof WP_Post, 'Administrator can erase a page' );
+	$page = 0;
+
+	// A site on the first role policy receives the added grants once.
+	$stored = get_role( 'editor' );
+	$stored->remove_cap( 'delete_pages' );
+	$stored->add_cap( 'manage_options' );
+	update_option( 'mrn_editor_roles_version', 1 );
+	mrn_editor_install_roles();
+	$stored = get_role( 'editor' );
+	$assert( true, $stored->has_cap( 'delete_pages' ), 'The upgrade adds deletion' );
+	$assert( false, isset( $stored->capabilities['manage_options'] ), 'The upgrade still removes settings access' );
+	$stored->remove_cap( 'delete_pages' );
+	mrn_editor_install_roles();
+	$assert( false, get_role( 'editor' )->has_cap( 'delete_pages' ), 'A later site-specific removal is kept' );
+	get_role( 'editor' )->add_cap( 'delete_pages' );
+	wp_set_current_user( $editor );
 
 	// A real ACF save by an Editor keeps allowed HTML and drops scripts.
 	$submitted = array(
@@ -122,7 +156,6 @@ try {
 	$assert( true, str_starts_with( $script, '<p>Safe</p>' ) && ! str_contains( $script, '<script' ), 'An Editor save drops scripts' );
 
 	wp_set_current_user( $advanced );
-	$assert( true, current_user_can( $navigation_capability ), 'Advanced has the dedicated navigation capability' );
 	$assert( true, current_user_can( 'edit_user', $subscriber ), 'Advanced can edit an approved account' );
 	$assert( true, current_user_can( 'promote_user', $subscriber ), 'Advanced can change an approved role' );
 	$assert( true, current_user_can( 'create_users' ), 'Advanced can create users when the default role is safe' );
@@ -148,7 +181,8 @@ try {
 		array(
 			'username' => "roles-qa-{$token}-invited",
 			'email'    => "roles-qa-{$token}@example.test",
-			'password' => wp_generate_password( 32, false ) . 'Aa!42',
+			// Separators keep chance runs such as aaa or 321 out; Wordfence rejects those as weak.
+			'password' => 'Aa!' . implode( '-', str_split( bin2hex( random_bytes( 16 ) ) ) ),
 			'roles'    => array( 'editor' ),
 		)
 	);
