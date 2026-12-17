@@ -1,6 +1,6 @@
 {
   "authority": "This file is the authoritative inventory and classification source for MRN-owned WordPress plugins and MU components. Inclusion does not imply installation.",
-  "catalog_updated": "2026-12-16",
+  "catalog_updated": "2026-12-17",
   "components": [
     {
       "classification": "platform",
@@ -238,7 +238,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "1.0.48"
+      "version": "1.0.49"
     },
     {
       "classification": "platform",
