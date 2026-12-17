@@ -162,6 +162,16 @@ artifact records the runner, workflow attempt, page and HTTP result. A Kinsta
 edge denial can include a Cloudflare Ray ID. Check access under the site's
 native Kinsta bot protection policy before retrying.
 
+A private site repository can set the repository Actions variable
+`MRN_LIVE_FIXED_EGRESS_RUNNER=true` and enroll a dedicated, ephemeral Ubuntu
+24.04 x64 runner labeled `mrn-live-fixed-egress`. Provision Chromium's Linux
+dependencies and `sshpass` on that runner image. Reserve its stable outbound
+IP for the approved site workflows. For Kinsta, use a per-environment
+Always allow exception for that one IP under Bot protection. Keep the
+site's other bot-protection settings in place. Run Live preflight on the
+enrolled runner before any Live deployment. Dev, staging and the standalone
+source QA jobs use their existing runner configuration.
+
 For an automatic native Kinsta rollback in the same GitHub deployment attempt,
 the host uses the original private activation receipt and re-verifies its
 transaction snapshot before switching to the exact retained prior code. This

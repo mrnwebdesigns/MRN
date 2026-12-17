@@ -107,9 +107,11 @@ jobs:
   deploy:
     name: Site target (${{ inputs.target }})
     if: github.ref == 'refs/heads/main'
-    # Playwright 1.60 is qualified on Ubuntu 24.04. Keep the deployment runner
-    # explicit so a moving GitHub "latest" label cannot bypass browser QA.
-    runs-on: ubuntu-24.04
+    # Fixed-egress runners are opt-in for private repos and only run Live jobs.
+    # The normal path keeps the Ubuntu image qualified for Chromium explicit.
+    runs-on: ${{ (inputs.target == 'live' && github.event.repository.private == true &&
+      vars.MRN_LIVE_FIXED_EGRESS_RUNNER == 'true' &&
+      fromJSON('["self-hosted","linux","x64","mrn-live-fixed-egress"]')) || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.local_qa_acceptance != '' && 65 || 40 }}
     outputs:
       promotion_evidence_id: ${{ steps.promotion-evidence.outputs.artifact-id }}
@@ -168,8 +170,18 @@ jobs:
     steps:
       - name: Validate request
         shell: bash
+        env:
+          REQUIRE_FIXED_EGRESS_RUNNER: ${{ vars.MRN_LIVE_FIXED_EGRESS_RUNNER == 'true' }}
+          PRIVATE_REPOSITORY: ${{ github.event.repository.private == true }}
+          RUNNER_KIND: ${{ runner.environment }}
         run: |
           set -euo pipefail
+          if [[ "$TARGET" == live && "$REQUIRE_FIXED_EGRESS_RUNNER" == true ]]; then
+            if [[ "$PRIVATE_REPOSITORY" != true || "$RUNNER_KIND" != self-hosted ]]; then
+              echo '::error::Live fixed-egress QA requires an enrolled runner for this private repository.'
+              exit 1
+            fi
+          fi
           [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_run || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
           [[ "$MODE" == preflight || "$MODE" == deploy || "$MODE" == hotfix ]]
           [[ "$TARGET" == dev || "$TARGET" == staging || "$TARGET" == live ]]
@@ -361,10 +373,8 @@ jobs:
         if: inputs.mode == 'deploy' || inputs.target == 'live'
         run: |
           npm ci --prefix "$RUNNER_TEMP/mrn-qa-engine"
-          # GitHub-hosted Ubuntu runners already include Chromium's system
-          # libraries.  Avoid apt-based `--with-deps` here: it is both
-          # unnecessary and an external Ubuntu-package failure point during a
-          # production release.
+          # Both supported Ubuntu images must have Chromium's system
+          # libraries installed before a Live job can use them.
           "$RUNNER_TEMP/mrn-qa-engine/node_modules/.bin/playwright" install chromium
       - name: Verify Live browser access before backup or activation
         if: inputs.target == 'live'
@@ -447,7 +457,10 @@ jobs:
           fi
       - name: Install native Kinsta SSH transport
         if: vars.DEPLOY_BACKUP_PROVIDER == 'kinsta' && vars.DEPLOY_KINSTA_MANUAL_BACKUP_APPROVAL == ''
-        run: sudo apt-get update && sudo apt-get install -y sshpass
+        run: |
+          if ! command -v sshpass >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y sshpass
+          fi
       - name: Preflight or deploy exact child-theme payload
         id: activation
         shell: bash
