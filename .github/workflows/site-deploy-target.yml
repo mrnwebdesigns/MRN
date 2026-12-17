@@ -211,6 +211,47 @@ jobs:
           if [[ "${QUALIFY_DOSTER_LIVE:-false}" == true ]]; then
             [[ "$GITHUB_REPOSITORY" == mrnwebdesigns/doster-and-brown-child-theme && "$GITHUB_EVENT_NAME" == workflow_dispatch && "$TARGET" == live && "$SOURCE_BRANCH" == main && "$QUALIFY_DEV" != true ]]
           fi
+      - name: Verify preprovisioned Live runner toolchain
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          set -euo pipefail
+          require() {
+            if ! "$@" >/dev/null; then
+              echo "::error::The Live runner must provide $requirement."
+              exit 1
+            fi
+          }
+          for requirement in git node npm python3 php composer ssh ssh-keygen; do
+            require command -v "$requirement"
+          done
+          requirement='Node.js 22'
+          require node -e 'process.exit(Number(process.versions.node.split(".")[0]) !== 22 ? 1 : 0)'
+          requirement='Python 3.11 or newer with venv support'
+          require python3 -c 'import ensurepip, sys, venv; sys.exit(sys.version_info < (3, 11))'
+          requirement='PHP 8.3'
+          require php -r 'exit(PHP_VERSION_ID < 80300 || PHP_VERSION_ID >= 80400 ? 1 : 0);'
+          if [[ "$DEPLOY_BACKUP_PROVIDER" == kinsta && -z "$DEPLOY_KINSTA_MANUAL_BACKUP_APPROVAL" ]]; then
+            requirement='sshpass for native Kinsta SSH'
+            require command -v sshpass
+          fi
+
+          tools_dir="$(mktemp -d "$RUNNER_TEMP/mrn-live-tools.XXXXXX")"
+          mkdir "$tools_dir"/{composer,composer-cache,npm-cache,pip-cache,playwright,wpcs}
+          if ! composer_version="$(COMPOSER_HOME="$tools_dir/composer" COMPOSER_CACHE_DIR="$tools_dir/composer-cache" \
+              composer --no-plugins --no-ansi --version)" || [[ "$composer_version" != 'Composer version 2.'* ]]; then
+            echo '::error::The Live runner must provide Composer 2.'
+            exit 1
+          fi
+          {
+            echo "COMPOSER_HOME=$tools_dir/composer"
+            echo "COMPOSER_CACHE_DIR=$tools_dir/composer-cache"
+            echo "npm_config_cache=$tools_dir/npm-cache"
+            echo "PIP_CACHE_DIR=$tools_dir/pip-cache"
+            echo 'PIP_REQUIRE_VIRTUALENV=true'
+            echo "PLAYWRIGHT_BROWSERS_PATH=$tools_dir/playwright"
+            echo "MRN_WPCS_PROJECT=$tools_dir/wpcs"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.source_sha || github.sha }}
@@ -366,7 +407,7 @@ jobs:
         if: inputs.mode == 'deploy' || inputs.target == 'live'
         run: mv .mrn-qa-engine "$RUNNER_TEMP/mrn-qa-engine"
       - uses: actions/setup-node@v4
-        if: inputs.mode == 'deploy' || inputs.target == 'live'
+        if: runner.environment == 'github-hosted' && (inputs.mode == 'deploy' || inputs.target == 'live')
         with:
           node-version: '22'
       - name: Install browser QA dependencies
@@ -398,22 +439,34 @@ jobs:
           node "$RUNNER_TEMP/mrn-deploy-tools/tools/site-deploy/verify_browser_access.mjs" \
             "$RUNNER_TEMP/site-browser-access-request.json" "$RUNNER_TEMP/site-browser-access.json"
       - uses: shivammathur/setup-php@v2
+        if: runner.environment == 'github-hosted'
         with:
           php-version: '8.3'
           tools: composer:v2
       - uses: actions/setup-python@v5
-        if: inputs.mode == 'deploy'
+        if: runner.environment == 'github-hosted' && inputs.mode == 'deploy'
         with:
           python-version: '3.11'
       - name: Install source QA dependencies
         if: inputs.mode == 'deploy'
         shell: bash
+        env:
+          RUNNER_KIND: ${{ runner.environment }}
         run: |
           set -euo pipefail
           bash "$RUNNER_TEMP/mrn-deploy-tools/tools/site-deploy/install-qa-python.sh"
-          composer global config allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
-          composer global require --no-interaction --no-progress squizlabs/php_codesniffer:^3.13 wp-coding-standards/wpcs:^3.0 dealerdirect/phpcodesniffer-composer-installer:^1.1
-          composer global config bin-dir --absolute >> "$GITHUB_PATH"
+          packages=(squizlabs/php_codesniffer:^3.13 wp-coding-standards/wpcs:^3.0 dealerdirect/phpcodesniffer-composer-installer:^1.1)
+          if [[ "$RUNNER_KIND" == self-hosted ]]; then
+            cd "$MRN_WPCS_PROJECT"
+            printf '%s\n' '{"name":"mrn/site-qa","type":"project"}' > composer.json
+            composer config --no-plugins allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
+            composer require --no-interaction --no-progress "${packages[@]}"
+            composer config bin-dir --absolute >> "$GITHUB_PATH"
+          else
+            composer global config allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
+            composer global require --no-interaction --no-progress "${packages[@]}"
+            composer global config bin-dir --absolute >> "$GITHUB_PATH"
+          fi
       - name: Configure pinned SSH identity
         shell: bash
         env:
@@ -456,7 +509,7 @@ jobs:
             fi
           fi
       - name: Install native Kinsta SSH transport
-        if: vars.DEPLOY_BACKUP_PROVIDER == 'kinsta' && vars.DEPLOY_KINSTA_MANUAL_BACKUP_APPROVAL == ''
+        if: runner.environment == 'github-hosted' && vars.DEPLOY_BACKUP_PROVIDER == 'kinsta' && vars.DEPLOY_KINSTA_MANUAL_BACKUP_APPROVAL == ''
         run: |
           if ! command -v sshpass >/dev/null; then
             sudo apt-get update && sudo apt-get install -y sshpass
