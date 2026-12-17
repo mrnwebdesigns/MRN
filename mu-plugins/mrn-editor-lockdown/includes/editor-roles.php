@@ -27,31 +27,34 @@ function mrn_editor_content_capabilities() {
 		'edit_private_pages',
 		'publish_pages',
 		'read_private_pages',
+		'delete_posts',
+		'delete_others_posts',
+		'delete_published_posts',
+		'delete_private_posts',
+		'delete_pages',
+		'delete_others_pages',
+		'delete_published_pages',
+		'delete_private_pages',
 		'upload_files',
 		'manage_categories',
 		'moderate_comments',
 		'duplicate_posts',
 		'duplicate_others_posts',
 		'mrn_edit_global_content',
+		'mrn_manage_navigation_menus',
 		'wpforms_create_forms',
 		'wpforms_view_own_forms',
 		'wpforms_view_others_forms',
 		'wpforms_edit_own_forms',
+		'wpforms_edit_others_forms',
 		'wpforms_view_entries_own_forms',
+		'wpforms_view_entries_others_forms',
 	);
 }
 
 /**
- * Return native WPForms grants a site admin can opt into per role.
- *
- * @return string[]
- */
-function mrn_editor_optional_form_capabilities() {
-	return array( 'wpforms_edit_others_forms', 'wpforms_view_entries_others_forms' );
-}
-
-/**
- * Persist the portable role baseline when this policy first lands on a site.
+ * Persist the portable role baseline once per policy version. Version 2 added
+ * deletion, menus and shared forms to both roles.
  *
  * User administration is granted at check time by this MU plugin. A database
  * copy with AME alone must not inherit unrestricted core user administration.
@@ -59,7 +62,7 @@ function mrn_editor_optional_form_capabilities() {
  * @return void
  */
 function mrn_editor_install_roles() {
-	if ( wp_installing() || 1 === (int) get_option( 'mrn_editor_roles_version' ) ) {
+	if ( wp_installing() || 2 === (int) get_option( 'mrn_editor_roles_version' ) ) {
 		return;
 	}
 
@@ -77,7 +80,6 @@ function mrn_editor_install_roles() {
 		return;
 	}
 
-	$approved = array_merge( $caps, array_fill_keys( mrn_editor_optional_form_capabilities(), true ) );
 	foreach ( array( $editor, $advanced ) as $role ) {
 		foreach ( $caps as $cap => $grant ) {
 			if ( ! $role->has_cap( $cap ) ) {
@@ -85,12 +87,12 @@ function mrn_editor_install_roles() {
 			}
 		}
 
-		foreach ( array_keys( array_diff_key( $role->capabilities, $approved ) ) as $cap ) {
+		foreach ( array_keys( array_diff_key( $role->capabilities, $caps ) ) as $cap ) {
 			$role->remove_cap( $cap );
 		}
 	}
 
-	update_option( 'mrn_editor_roles_version', 1 );
+	update_option( 'mrn_editor_roles_version', 2 );
 }
 add_action( 'init', 'mrn_editor_install_roles', 1 );
 
@@ -114,18 +116,7 @@ function mrn_editor_assignable_roles() {
 	$allowed = array_fill_keys(
 		array_merge(
 			mrn_editor_content_capabilities(),
-			mrn_editor_optional_form_capabilities(),
-			array(
-				'delete_posts',
-				'delete_others_posts',
-				'delete_published_posts',
-				'delete_private_posts',
-				'delete_pages',
-				'delete_others_pages',
-				'delete_published_pages',
-				'delete_private_pages',
-				'manage_links',
-			),
+			array( 'manage_links' ),
 			array_map( static function ( $level ) {
 				return 'level_' . $level;
 			}, range( 0, 7 ) )
@@ -178,7 +169,7 @@ function mrn_editor_is_navigation_request() {
 }
 
 /**
- * Give Editor-Advanced a direct link to the native navigation editor.
+ * Give both editor roles a direct link to the native navigation editor.
  *
  * @return void
  */
@@ -229,6 +220,40 @@ function mrn_editor_is_delegated_target( $user_id ) {
 }
 
 /**
+ * Let editors move content to the Trash and restore it, but not erase it.
+ *
+ * Internal records such as revisions and menu items have no admin screen and
+ * are still removed normally.
+ *
+ * @param WP_Post|false|null $delete Earlier decision, or null to continue.
+ * @param WP_Post            $post   Post about to be erased.
+ * @return WP_Post|false|null
+ */
+function mrn_editor_keep_content_recoverable( $delete, $post ) {
+	$type = get_post_type_object( $post->post_type );
+	if ( null === $delete && $type && $type->show_ui && 'auto-draft' !== $post->post_status && mrn_editor_is_managed( wp_get_current_user() ) ) {
+		return false;
+	}
+	return $delete;
+}
+add_filter( 'pre_delete_post', 'mrn_editor_keep_content_recoverable', PHP_INT_MAX, 2 );
+
+/**
+ * Hide the permanent deletion link from editors, who cannot use it.
+ *
+ * @param string[] $actions Row actions.
+ * @return string[]
+ */
+function mrn_editor_hide_permanent_delete( $actions ) {
+	if ( mrn_editor_is_managed( wp_get_current_user() ) ) {
+		unset( $actions['delete'] );
+	}
+	return $actions;
+}
+add_filter( 'post_row_actions', 'mrn_editor_hide_permanent_delete' );
+add_filter( 'page_row_actions', 'mrn_editor_hide_permanent_delete' );
+
+/**
  * Enforce the target boundary before WordPress checks primitive capabilities.
  *
  * @param string[] $required Primitive capabilities required by core.
@@ -241,9 +266,15 @@ function mrn_editor_map_capabilities( $required, $cap, $user_id, $args ) {
 	// Core uses a broad permission for Menus. Remap only direct checks on its native routes.
 	if ( 'edit_theme_options' === $cap && mrn_editor_is_navigation_request() && get_current_user_id() === $user_id ) {
 		$actor = get_userdata( $user_id );
-		if ( $actor && mrn_editor_can_delegate_users( $actor ) ) {
+		if ( $actor && mrn_editor_is_managed( $actor ) ) {
 			return array( 'mrn_manage_navigation_menus' );
 		}
+	}
+
+	// Media skips the Trash and may be in use anywhere. Core protects the homepage itself.
+	if ( in_array( $cap, array( 'delete_post', 'delete_page' ), true ) && isset( $args[0] ) && 'attachment' === get_post_type( $args[0] ) ) {
+		$actor = get_userdata( $user_id );
+		return $actor && mrn_editor_is_managed( $actor ) ? array( 'do_not_allow' ) : $required;
 	}
 
 	if ( ! in_array( $cap, array( 'mrn_edit_global_content', 'edit_user', 'promote_user', 'delete_user', 'remove_user', 'create_app_password', 'list_app_passwords', 'read_app_password', 'edit_app_password', 'delete_app_password', 'delete_app_passwords' ), true ) ) {
@@ -272,7 +303,7 @@ add_filter( 'map_meta_cap', 'mrn_editor_map_capabilities', PHP_INT_MAX, 4 );
 
 /**
  * Keep managed accounts within approved capabilities, even after an AME menu
- * override or a direct capability grant. Shared form access is site opt-in.
+ * override or a direct capability grant.
  *
  * @param array   $allcaps Effective grants before this filter.
  * @param array   $caps    Primitive capabilities for the current check.
@@ -285,8 +316,7 @@ function mrn_editor_filter_capabilities( $allcaps, $caps, $args, WP_User $user )
 		return $allcaps;
 	}
 
-	$allowed = array_merge( mrn_editor_content_capabilities(), mrn_editor_optional_form_capabilities() );
-	$allcaps = array_intersect_key( $allcaps, array_fill_keys( $allowed, true ) );
+	$allcaps = array_intersect_key( $allcaps, array_fill_keys( mrn_editor_content_capabilities(), true ) );
 
 	if ( mrn_editor_can_delegate_users( $user ) ) {
 		$allcaps['mrn_manage_navigation_menus'] = true;
