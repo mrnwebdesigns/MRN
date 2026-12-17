@@ -1409,6 +1409,10 @@ echo "Applied AME license payload for {$siteUrl}\n";
       continue
     fi
 
+    if [[ "${MRN_BOOTSTRAP_BACKUP_PROVIDER:-}" == "mainwp-native-b2"           && ( "${plugin_basename}" == updraftplus || "${plugin_basename}" == updraftplus/* || "${option_name,,}" == updraft* ) ]]; then
+      continue
+    fi
+
     local plugin_active_check_slug
     plugin_active_check_slug="${plugin_basename}"
     if ! run_wp plugin is-active "${plugin_active_check_slug}" >/dev/null 2>&1; then
