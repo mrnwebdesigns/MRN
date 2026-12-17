@@ -137,6 +137,21 @@
       "version": "1.9.1"
     },
     {
+      "main_file": "mainwp-child-reports/mainwp-child-reports.php",
+      "manifest_source": "mainwp-child-reports",
+      "name": "MainWP Child Reports",
+      "package": "mainwp-child-reports.2.4.zip",
+      "profile": "stack",
+      "sha256": "26d48fe06a23b726fefd7013fcdb524b9f5f2121f65a91c95207115e4052e709",
+      "size_bytes": 425944,
+      "slug": "mainwp-child-reports",
+      "source": {
+        "type": "wordpress.org",
+        "url": "https://downloads.wordpress.org/plugin/mainwp-child-reports.2.4.zip"
+      },
+      "version": "2.4"
+    },
+    {
       "main_file": "mrn-acf-focal-point/mrn-acf-focal-point.php",
       "manifest_source": "/home/mrndev-stack-manager/stack/packages/mrn-acf-focal-point.zip",
       "name": "MRN ACF Focal Point",
@@ -577,5 +592,5 @@
   "release_id": "2026.12.17-fleet-auto-73fc00ea8dee",
   "schema_version": 1,
   "scope": "new-site-bootstrap-inputs",
-  "stack_plugin_count": 36
+  "stack_plugin_count": 38
 }
