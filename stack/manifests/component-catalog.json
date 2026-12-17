@@ -238,7 +238,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "1.0.49"
+      "version": "1.0.50"
     },
     {
       "classification": "platform",
@@ -2024,7 +2024,7 @@
         "state": "confirmed-independent-dashboard"
       },
       "target_tier": "dashboard-only",
-      "version": "0.16.6"
+      "version": "0.16.8"
     },
     {
       "classification": "operations-policy",
