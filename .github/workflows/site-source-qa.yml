@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: mrnwebdesigns/MRN-qa-engine
-          ref: f2b2c7b11389a62cbd1f05cb466c75bcef36344c
+          ref: 212b9d063475df8b9a2c458c3fa1e2d5ccafaacf
           path: .mrn-qa-engine
           token: ${{ secrets.MRN_QA_ENGINE_TOKEN }}
           persist-credentials: false
