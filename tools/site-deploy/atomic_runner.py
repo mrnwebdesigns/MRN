@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import time
@@ -94,6 +95,16 @@ def run(plan, c, record_write=None):
     check_order(order, before.get('deployment_order'), rollback=bool(plan.get('rollback_to')))
     if not plan.get('rollback_to'):
         require_current_push(order, os.environ)
+    if 'transaction_job' in plan:
+        original_job = plan['transaction_job']
+        if (not native or c.get('manual_backup_approval') or not plan.get('rollback_to')
+                or os.environ.get('GITHUB_ACTIONS') != 'true'
+                or github_order(os.environ, plan['source_sha'], plan['environment'], 'deploy') != order):
+            raise ValueError('Snapshot reuse requires native Kinsta and the original GitHub deployment attempt')
+        check(original_job, re.escape(c['state_dir']) + r'/jobs/[0-9]+', 'original private job path')
+        remote_plan = host_plan(plan, c)
+        return invoke_controller(target, original_job, remote_plan, None, record_write)
+
     if record_write:
         record_write('backup-requested')
     backup = transfer_backup(target)
@@ -112,8 +123,7 @@ def run(plan, c, record_write=None):
         script += "p=pathlib.Path(" + repr(path) + "); p.open('xb').write(b)"
         transfers.append('python3 -c ' + shlex.quote(script))
     target.shell('umask 077\n' + '\n'.join(transfers) + '\n')
-    remote_plan = {**plan, **{k: c[k] for k in ('url', 'root', 'template', 'state_dir', 'backup_provider')},
-                   'host_provider': c.get('host_provider', 'cloudpanel'), 'ssh_host': c['host'], 'ssh_user': c['user'], 'ssh_port': c['port']}
+    remote_plan = host_plan(plan, c)
     if not plan.get('rollback_to'):
         # No shell interpolation of payload or credentials. Host key checking is
         # inherited from the verified site-owner Target connection.
@@ -128,30 +138,62 @@ def run(plan, c, record_write=None):
             target.shell('umask 077\nbase64 -d > ' + shlex.quote(original_archive) +
                          " <<'MRN_PROMOTED_SOURCE'\n" + encoded_original + '\nMRN_PROMOTED_SOURCE\n')
             remote_plan['promoted_source_archive'] = original_archive
+    return invoke_controller(target, job, remote_plan, backup, record_write)
+
+
+def host_plan(plan, config):
+    return {**plan, **{key: config[key] for key in ('url', 'root', 'template', 'state_dir', 'backup_provider')},
+            'host_provider': config.get('host_provider', 'cloudpanel'),
+            **{'ssh_' + key: config[key] for key in ('host', 'user', 'port')}}
+
+
+def invoke_controller(target, job, remote_plan, backup, record_write):
     envelope = {'plan': remote_plan}
-    if c.get('host_provider') == 'wpengine':
+    if target.c.get('host_provider') == 'wpengine':
         envelope['wpengine'] = {'username': target.delivery_cache.username,
                                 'password': target.delivery_cache.password,
                                 'install_id': target.delivery_cache.install_id}
-    if native:
-        remote_plan['native_backup_receipt'] = backup
+    if target.native_backup is not None:
+        if backup is not None:
+            remote_plan['native_backup_receipt'] = backup
         envelope['native'] = {'token': target.native_backup.token, 'site_id': target.native_backup.site_id,
                               'environment_id': target.native_backup.environment_id,
-                              'manual_approval': c.get('manual_backup_approval', '')}
-    if not plan.get('rollback_to'):
-        require_current_push(order, os.environ)
+                              'manual_approval': target.c.get('manual_backup_approval', '')}
+    if not remote_plan.get('rollback_to'):
+        require_current_push(remote_plan.get('deployment_order'), os.environ)
     if record_write:
         record_write('controller-requested')
     process = target.controller(job + '/host_controller.py', envelope)
     receipts = [json.loads(line[11:]) for line in process.stdout.splitlines() if line.startswith('MRN_RESULT=')]
     if len(receipts) != 1:
         raise RuntimeError('Host controller failed without a receipt; inspect the retained private job ' + job)
-    receipt = {**receipts[0], 'transfer_backup': backup, 'private_job': job}
+    receipt = {**receipts[0], 'private_job': job}
+    if backup is not None:
+        receipt['transfer_backup'] = backup
     receipt['request_binding'] = {key: remote_plan.get(key) for key in
         ('repository', 'environment', 'url', 'root', 'slug', 'source_sha', 'expected_current', 'deployment_order')}
     if record_write and receipt['status'] == 'public-verified':
         record_write('activation-verified')
     return receipt
+
+
+def rollback_plan(previous, settings, environ):
+    if previous.get('status') != 'public-verified' or not previous.get('previous'):
+        raise ValueError('No verified previous release is available for rollback')
+    pages = list(dict.fromkeys(row['url'] for row in previous['activation']['cache']['pages']))
+    plan = {key: previous[key] for key in ('repository', 'environment', 'slug')}
+    plan.update(expected_current=previous['current'], rollback_to=previous['previous']['release_id'], pages=pages)
+    if environ.get('GITHUB_ACTIONS') != 'true':
+        return plan
+    order = github_order(environ, previous['source_sha'], previous['environment'], 'deploy')
+    if order != previous.get('deployment_order'):
+        raise ValueError('Automatic rollback must belong to the original deployment attempt')
+    plan['deployment_order'] = order
+    if (settings.get('host_provider') == 'kinsta' and settings['backup_provider'] == 'kinsta'
+            and not settings.get('manual_backup_approval')):
+        plan.update(transaction_job=previous['private_job'], source_sha=previous['source_sha'],
+                    artifact_sha256=previous['artifact_sha256'])
+    return plan
 
 
 if __name__ == '__main__':
@@ -161,21 +203,15 @@ if __name__ == '__main__':
     source.add_argument('--rollback-receipt')
     parser.add_argument('--receipt', required=True)
     args = parser.parse_args()
+    settings = config(os.environ)
     if args.rollback_receipt:
         previous = json.loads(Path(args.rollback_receipt).read_text())
-        if previous.get('status') != 'public-verified' or not previous.get('previous'):
-            raise ValueError('No verified previous release is available for rollback')
-        pages = list(dict.fromkeys(row['url'] for row in previous['activation']['cache']['pages']))
-        plan = {key: previous[key] for key in ('repository', 'environment', 'slug')}
-        plan.update(expected_current=previous['current'], rollback_to=previous['previous']['release_id'], pages=pages,
-                    deployment_order=previous.get('deployment_order') if os.environ.get('GITHUB_ACTIONS') == 'true' else None)
-        if os.environ.get('GITHUB_ACTIONS') == 'true':
-            order = github_order(os.environ, previous['source_sha'], previous['environment'], 'deploy')
-            if order != plan['deployment_order']:
-                raise ValueError('Automatic rollback must belong to the original deployment job')
+        plan = rollback_plan(previous, settings, os.environ)
     else:
         plan = json.loads(Path(args.plan).read_text())
-    receipt = run(plan, config(os.environ))
+        if 'transaction_job' in plan:
+            raise ValueError('Snapshot reuse requires a rollback receipt')
+    receipt = run(plan, settings)
     Path(args.receipt).write_text(json.dumps(receipt, indent=2) + '\n')
     print(json.dumps({key: receipt.get(key) for key in ('status', 'current', 'previous', 'error', 'recovery')}))
     raise SystemExit(0 if receipt['status'] == 'public-verified' else 1)

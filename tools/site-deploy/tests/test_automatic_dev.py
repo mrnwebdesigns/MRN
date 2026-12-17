@@ -182,6 +182,11 @@ class WorkflowGraph(unittest.TestCase):
         gate = by_name['Require passing QA from the exact pre-production release'][0]
         self.assertLess(gate, by_name['Configure pinned SSH identity'][0])
         self.assertLess(gate, by_name['Preflight or deploy exact child-theme payload'][0])
+        browser_gate, step = by_name['Verify Live browser access before backup or activation']
+        self.assertEqual("inputs.target == 'live'", step['if'])
+        self.assertLess(by_name['Install browser QA dependencies'][0], browser_gate)
+        self.assertLess(browser_gate, by_name['Configure pinned SSH identity'][0])
+        self.assertLess(browser_gate, by_name['Preflight or deploy exact child-theme payload'][0])
         _, archive = by_name['Download the exact immutable release artifact']
         self.assertIn('steps.promotion.outputs.archive_id', archive['with']['artifact-ids'])
         self.assertIn("steps.runtime.outcome == 'success'",

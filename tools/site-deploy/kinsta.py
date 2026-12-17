@@ -161,6 +161,13 @@ class Kinsta:
         return self.api('/sites/environments/' + self.environment_id + '/ssh/password')['environment']['sftp_password']
 
     def backup(self, label):
+        inventory_path = '/sites/environments/' + self.environment_id + '/backups'
+        rows = self.api(inventory_path).get('environment', {}).get('backups')
+        if not isinstance(rows, list):
+            raise RuntimeError('Kinsta backup inventory could not be verified before creation')
+        if sum(row.get('type') == 'manual' for row in rows) >= 5:
+            raise RuntimeError('All five Kinsta manual backup slots are full. Use an enrolled protected v1 runner '
+                               'with signed eligible history or resolve a slot with the owner.')
         operation = self.api('/sites/environments/' + self.environment_id + '/manual-backups', {'tag': label})
         operation_id = operation.get('operation_id')
         if not operation_id:
@@ -175,12 +182,12 @@ class Kinsta:
             time.sleep(5)
         else:
             raise RuntimeError('Kinsta backup operation timed out')
-        data = self.api('/sites/environments/' + self.environment_id + '/backups')
+        data = self.api(inventory_path)
         backups = data.get('environment', {}).get('backups', [])
         matches = [b for b in backups if b.get('note') == label or b.get('tag') == label]
         if len(matches) != 1 or matches[0].get('type') != 'manual':
             raise RuntimeError('Completed labeled native backup could not be verified')
-        return {'valid': True, 'provider': 'kinsta', 'environment_id': self.environment_id,
+        return {'valid': True, 'provider': 'kinsta', 'site_id': self.site_id, 'environment_id': self.environment_id,
                 'label': label, 'operation_id': operation_id, 'backup_id': matches[0]['id'],
                 'created_at': int(time.time()), 'scope': 'deployment-transaction'}
 
@@ -189,7 +196,9 @@ class Kinsta:
         # transaction, backed up immediately before the first remote write.
         # Read back that native snapshot before each subsequent step. A later
         # deployment or standalone rollback must create its own fresh snapshot.
+        # An acceptance rollback from the original job is still the same transaction.
         if (receipt.get('valid') is not True or receipt.get('provider') != 'kinsta'
+                or receipt.get('site_id', self.site_id) != self.site_id
                 or receipt.get('environment_id') != self.environment_id
                 or receipt.get('scope') != 'deployment-transaction'
                 or not 0 <= time.time() - receipt.get('created_at', 0) < 3600):

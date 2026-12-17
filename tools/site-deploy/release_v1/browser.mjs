@@ -7,7 +7,9 @@ import { setTimeout as delay } from 'node:timers/promises';
  * provider throttling so the orchestrator can record Retry-After before retry.
  * Create the context with serviceWorkers blocked before installing this route.
  */
-export async function paceBrowser(context, origins, { intervalMs = 250, timeoutMs = 15000 } = {}) {
+export async function paceBrowser(context, origins, {
+  intervalMs = 250, timeoutMs = 15000, documentOnly = false,
+} = {}) {
   const allowed = new Set(origins);
   const queues = new Map();
   let throttle;
@@ -17,7 +19,8 @@ export async function paceBrowser(context, origins, { intervalMs = 250, timeoutM
     const request = route.request();
     const { origin, protocol } = new URL(request.url());
     if (!allowed.has(origin) || !['http:', 'https:'].includes(protocol) ||
-        !['GET', 'HEAD'].includes(request.method())) {
+        !['GET', 'HEAD'].includes(request.method()) ||
+        (documentOnly && (!request.isNavigationRequest() || request.resourceType() !== 'document'))) {
       await route.abort('blockedbyclient');
       return;
     }
@@ -41,6 +44,13 @@ export async function paceBrowser(context, origins, { intervalMs = 250, timeoutM
         if (status === 429 || (status === 503 && retryAfter !== undefined)) {
           throttle ??= { status, retry_after: retryAfter ?? null };
           await route.abort();
+        } else if (documentOnly) {
+          // The access probe needs the original document status and headers.
+          // Keep the body inert so Chromium cannot execute page code or start
+          // fetching subresources when the probe closes the browser page.
+          const headers = Object.fromEntries(Object.entries(response.headers())
+            .filter(([name]) => ['content-type', 'cf-mitigated', 'cf-ray', 'ki-edge', 'x-edge-location-klb'].includes(name)));
+          await route.fulfill({ status, headers, body: '' });
         } else {
           await route.fulfill({ response });
         }

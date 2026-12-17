@@ -154,6 +154,31 @@ capacity and the next retention/recovery action. Rotation is a protected adapter
 policy; standalone MainWP API Backups and older atomic workflows retain their
 existing behavior until routed through that enrolled controller.
 
+Live workflows check that the hosted browser can read HTML at the current
+homepage and affected URLs on all three device profiles before backup or
+activation. A denial or redirect fails the preflight. Run Live preflight with
+the same runner and network path used for deployment acceptance. The Actions
+artifact records the runner, workflow attempt, page and HTTP result. A Kinsta
+edge denial can include a Cloudflare Ray ID. Check access under the site's
+native Kinsta bot protection policy before retrying.
+
+A private site repository can set the repository Actions variable
+`MRN_LIVE_FIXED_EGRESS_RUNNER=true` and enroll a dedicated, ephemeral Ubuntu
+24.04 x64 runner labeled `mrn-live-fixed-egress`. Provision Chromium's Linux
+dependencies and `sshpass` on that runner image. Reserve its stable outbound
+IP for the approved site workflows. For Kinsta, use a per-environment
+Always allow exception for that one IP under Bot protection. Keep the
+site's other bot-protection settings in place. Run Live preflight on the
+enrolled runner before any Live deployment. Dev, staging and the standalone
+source QA jobs use their existing runner configuration.
+
+For an automatic native Kinsta rollback in the same GitHub deployment attempt,
+the host uses the original private activation receipt and re-verifies its
+transaction snapshot before switching to the exact retained prior code. This
+uses no additional manual slot. If the snapshot, target, attempt, or active
+pointer differs, inspect the private job before retrying. A standalone
+rollback requires its own verified backup.
+
 QA Engine owns desktop/tablet/mobile release and asset proof. Deployment calls
 it after provider cache invalidation. These are distinct emulated device profiles
 and first/warm public responses, not a guarantee about every geographic edge or
