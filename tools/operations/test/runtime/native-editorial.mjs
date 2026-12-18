@@ -36,7 +36,7 @@ export function nativeEditorialPublication(service, previewOnly) {
 }
 
 /** Match observed MCP receipts to the actual SQLite row and independent provider log. */
-export function nativeEditorialReadReceipt({ name, response, store, requests, auditRequests }) {
+export function nativeEditorialReadReceipt({ name, response, store, requests, auditRequests, auditPortfolioRequests }) {
   assert.ok(['list_websites','read_website_details','search_website_content','read_website_content',
     'inspect_website','get_operation','website_history'].includes(name));
   assert.equal(response.status, 200);
@@ -64,10 +64,30 @@ export function nativeEditorialReadReceipt({ name, response, store, requests, au
     assert.ok(matches[0].path.endsWith('/read-delegated-operation-v1/run'));
     return matches[0];
   });
-  if (observed.length) assert.equal(auditRequests(observed), observed.length);
+  // Native portfolio discovery has an exact empty target set. Site reads must
+  // retain the separate observer's exact-child binding; never waive that check.
+  const portfolio = observed.filter(r => r.ability === 'mainwp/get-sites-basic-v1');
+  const targeted = observed.filter(r => r.ability !== 'mainwp/get-sites-basic-v1');
+  if (portfolio.length) {
+    assert.equal(typeof auditPortfolioRequests, 'function');
+    assert.equal(auditPortfolioRequests(portfolio), portfolio.length);
+  }
+  if (targeted.length) assert.equal(auditRequests(targeted), targeted.length);
   const data = JSON.parse(result.content[0].text);
   if (data && !Array.isArray(data) && typeof data === 'object') assert.equal(data.auditReceipt, receipt);
   return { tool: name, receipt, providerReadCount: ids.length, independentProviderAudits: observed.length };
+}
+
+/** Only this native portfolio read may prove an exactly empty audit target set. */
+export function nativeEditorialPortfolioAuditPhp(requests) {
+  assert.ok(Array.isArray(requests) && requests.length > 0 && requests.length <= 1000);
+  const input = requests.map(x => ({ requestId: x.requestId, ability: x.ability, subject: x.subject }));
+  for (const x of input) {
+    assert.match(x.requestId ?? '', /^[a-f0-9-]{36}$/);
+    assert.equal(x.ability, 'mainwp/get-sites-basic-v1');
+    assert.equal(x.subject, 'google-oauth2|111111');
+  }
+  return `$rows=json_decode(base64_decode('${Buffer.from(JSON.stringify(input)).toString('base64')}',true),true);$n=0;foreach($rows as$r){$a=get_option('mrn_delegation_audit_'.$r['requestId']);if(!is_array($a)||($a['actor']['oauth_subject']??null)!==$r['subject']||($a['ability']??null)!==$r['ability']||($a['state']??null)!=='returned'||!isset($a['targets'])||$a['targets']!==array())throw new RuntimeException('Independent portfolio delegation audit mismatch');++$n;}echo wp_json_encode(array('matched'=>$n));`;
 }
 
 async function checkNativeEditorialReads({ fixture, owner, toolResult, store, network }) {
@@ -76,7 +96,7 @@ async function checkNativeEditorialReads({ fixture, owner, toolResult, store, ne
     const response = await owner('tools/call', { name, arguments: args });
     const data = toolResult(response);
     rows.push(nativeEditorialReadReceipt({ name, response, store, requests: network(),
-      auditRequests: fixture.auditRequests }));
+      auditRequests: fixture.auditRequests, auditPortfolioRequests: fixture.auditPortfolioRequests }));
     return data;
   };
   const target = { website: origin, environment: 'development' };
@@ -308,6 +328,10 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     return {matched:rows.length,exactSite:true,individualGoogleAttribution:true,wordpressExecutionIdentityVerified:true,sourceEdits:rows.filter(x=>x.mode==='apply').length,pairedParityChecks:rows.filter(x=>x.pairedParityVerified===true).length};
   }, wrapClient: client => client, publicProbe, runtimeProvider, runtimeRunner: compatible.runner,
     rawState: () => JSON.parse(privateExec(childCli, ['eval', `if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||wp_get_environment_type()!=='local'||untrailingslashit(home_url())!=='${origin}')throw new RuntimeException('Owned Child only');global $wpdb;$p=$wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->posts} WHERE ID=%d",${capture.post_id}),ARRAY_A);$m=$wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->postmeta} WHERE post_id=%d ORDER BY meta_id",${capture.post_id}),ARRAY_A);echo wp_json_encode(array('posts'=>$p,'metadata'=>$m));`], { encoding: 'utf8', maxBuffer: 1048576, stdio: ['ignore', 'pipe', 'pipe'] })),
+    auditPortfolioRequests: requests => {
+      const result = JSON.parse(cli(nativeEditorialPortfolioAuditPhp(requests)));
+      assert.equal(result.matched, requests.length); return result.matched;
+    },
     auditRequests: requests => {
       assert.ok(requests.length > 0 && requests.length <= 1000);
       const input = requests.map(x => ({ requestId: x.requestId, ability: x.ability, subject: x.subject }));
@@ -423,7 +447,8 @@ export function editorialFailure(error, stage) {
   const messages = ['Owned Child only', 'Owned profile dataset required', 'Exact provider adapter source required',
     'Independent profile read failed', 'Signed parity refused', 'Parity unavailable', 'Unrepresentable fixture record', 'Unrepresentable fixture metadata',
     'Unrepresentable activation', 'Unrepresentable plugin', 'Unsafe dependency root', 'Symlink dependency',
-    'Dependency bounds', 'Unsafe dependency file', 'Hardlinked dependency', 'Dependency stat changed', 'Dependency changed or exceeded bounds'];
+    'Dependency bounds', 'Unsafe dependency file', 'Hardlinked dependency', 'Dependency stat changed', 'Dependency changed or exceeded bounds',
+    'Independent delegation audit mismatch', 'Independent portfolio delegation audit mismatch'];
   const stderr = String(error.stderr ?? '').slice(-32768);
   const parity = stderr.split('\n').map(line=>{try{return JSON.parse(line);}catch{return null;}}).filter(Boolean);
   const transport=parity.map(x=>x.editorialParityTransport).find(x=>x&&Object.keys(x).sort().join(',')==='output_bytes,provider_error,reference_matches,status,truncated'
