@@ -17,6 +17,7 @@
 	$mrn_footer_logo                    = function_exists( 'mrn_base_stack_get_business_logo' ) ? mrn_base_stack_get_business_logo( 'footer', $mrn_business_information ) : null;
 	$mrn_footer_description             = function_exists( 'mrn_base_stack_get_site_tagline' ) ? mrn_base_stack_get_site_tagline() : wp_kses_post( get_bloginfo( 'description', 'display' ) );
 	$mrn_footer_address_lines           = function_exists( 'mrn_base_stack_get_business_address_lines' ) ? mrn_base_stack_get_business_address_lines() : array();
+	$mrn_footer_address_map_url         = function_exists( 'mrn_base_stack_get_business_address_map_url' ) ? mrn_base_stack_get_business_address_map_url( $mrn_footer_address_lines ) : '';
 	$mrn_footer_hours_rows              = function_exists( 'mrn_base_stack_get_business_hours_display_rows' ) ? mrn_base_stack_get_business_hours_display_rows() : array();
 	$mrn_footer_tertiary_location       = 'footer-tertiary';
 	$mrn_footer_privacy_location        = has_nav_menu( 'privacy-center' ) ? 'privacy-center' : '';
@@ -198,9 +199,25 @@
 
 		<?php if ( $mrn_show_address ) : ?>
 			<address class="mrn-theme-hf-layout-grid__item mrn-theme-hf-layout-grid__item--address mrn-site-footer__address" data-mrn-layout-slot="address" data-mrn-layout-item="address"<?php echo '' !== $mrn_footer_grid_item_style( 'address' ) ? ' style="' . esc_attr( $mrn_footer_grid_item_style( 'address' ) ) . '"' : ''; ?>>
-				<?php foreach ( $mrn_footer_address_lines as $mrn_address_line ) : ?>
+				<?php
+				if ( '' !== $mrn_footer_address_map_url ) {
+					?>
+					<a class="mrn-site-footer__address-link" href="<?php echo esc_url( $mrn_footer_address_map_url ); ?>">
+					<?php
+				}
+				foreach ( $mrn_footer_address_lines as $mrn_address_line ) :
+					?>
 					<div><?php echo esc_html( $mrn_address_line ); ?></div>
-				<?php endforeach; ?>
+				<?php
+				endforeach;
+
+				if ( '' !== $mrn_footer_address_map_url ) {
+					?>
+						<span class="screen-reader-text"><?php esc_html_e( ' (Google Maps)', 'mrn-base-stack' ); ?></span>
+					</a>
+					<?php
+				}
+				?>
 			</address>
 		<?php endif; ?>
 

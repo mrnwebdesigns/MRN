@@ -846,6 +846,7 @@ function mrn_base_stack_get_theme_header_footer_config_field_groups( $section ) 
 					'field_mrn_theme_header_show_utility_menu',
 					'field_mrn_theme_header_show_tertiary_menu',
 					'field_mrn_theme_header_primary_menu_id',
+					'field_mrn_theme_header_place_primary_menu',
 					'field_mrn_theme_header_primary_nav_inherit_header_settings',
 					'field_mrn_theme_header_primary_nav_center_to_canvas',
 				),
@@ -1181,6 +1182,7 @@ function mrn_base_stack_get_theme_header_footer_layout_items( $section ) {
 			'search'                 => __( 'Search', 'mrn-base-stack' ),
 			'header_tertiary_menu'   => __( 'Header Tertiary Menu', 'mrn-base-stack' ),
 			'header_cta'             => __( 'Header Button', 'mrn-base-stack' ),
+			'primary_menu'           => __( 'Primary Menu', 'mrn-base-stack' ),
 		);
 	}
 
@@ -1229,6 +1231,7 @@ function mrn_base_stack_get_theme_header_footer_layout_item_toggle_fields( $sect
 			'business_phone'       => 'header_show_business_phone',
 			'search'               => 'header_show_search',
 			'header_cta'           => 'header_show_cta',
+			'primary_menu'         => 'header_place_primary_menu',
 		);
 	}
 
@@ -1340,7 +1343,7 @@ function mrn_base_stack_get_theme_header_footer_active_layout_items( $section, $
  * @return array<int, string>
  */
 function mrn_base_stack_get_default_theme_header_footer_layout_order( $section ) {
-	return array_keys( mrn_base_stack_get_theme_header_footer_layout_items( $section ) );
+	return array_keys( array_diff_key( mrn_base_stack_get_theme_header_footer_layout_items( $section ), array( 'primary_menu' => true ) ) );
 }
 
 /**
@@ -1363,6 +1366,7 @@ function mrn_base_stack_normalize_theme_header_footer_layout_order( $order, $sec
 	}
 
 	$items          = null !== $items ? $items : mrn_base_stack_get_theme_header_footer_layout_items( $section );
+	unset( $items['primary_menu'] );
 	$valid_items    = array_fill_keys( array_keys( $items ), true );
 	$normalized     = array();
 	$normalized_map = array();
@@ -1809,6 +1813,13 @@ function mrn_base_stack_get_theme_header_footer_layout_grid( $section ) {
 	$value   = function_exists( 'get_field' ) ? get_field( $field, 'option' ) : array();
 	$items   = mrn_base_stack_get_theme_header_footer_active_layout_items( $section );
 
+	if ( isset( $items['primary_menu'] ) ) {
+		$layout = is_string( $value ) ? json_decode( $value, true ) : $value;
+		if ( empty( $layout['items']['primary_menu']['row'] ) || empty( $layout['items']['primary_menu']['column'] ) ) {
+			unset( $items['primary_menu'] );
+		}
+	}
+
 	return mrn_base_stack_normalize_theme_header_footer_layout_grid( $value, $section, $items );
 }
 
@@ -1957,6 +1968,7 @@ function mrn_base_stack_get_theme_header_footer_layout_order_editor_markup( $sec
 
 	$section_label = 'header' === $section ? __( 'Header', 'mrn-base-stack' ) : __( 'Footer', 'mrn-base-stack' );
 	$default_order = mrn_base_stack_get_default_theme_header_footer_layout_order( $section );
+	unset( $items['primary_menu'] );
 	$toggle_fields = mrn_base_stack_get_theme_header_footer_layout_item_toggle_fields( $section );
 	$items_json    = wp_json_encode( $items );
 	$order_json    = wp_json_encode( $default_order );
@@ -2697,6 +2709,15 @@ function mrn_base_stack_register_theme_options_field_groups() {
 						'instructions'  => __( 'Choose the WordPress menu that renders in the stack Primary menu area. Leave on Assigned Primary location to use Appearance > Menus.', 'mrn-base-stack' ),
 					),
 					array(
+						'key'           => 'field_mrn_theme_header_place_primary_menu',
+						'label'         => __( 'Place Primary Menu in Header Grid', 'mrn-base-stack' ),
+						'name'          => 'header_place_primary_menu',
+						'type'          => 'true_false',
+						'instructions'  => __( 'Enable the Primary Menu item, then position it on the Header Layout tab. When the grid is disabled, the menu appears below the header.', 'mrn-base-stack' ),
+						'default_value' => 0,
+						'ui'            => 1,
+					),
+					array(
 						'key'           => 'field_mrn_theme_header_primary_nav_inherit_header_settings',
 						'label'         => __( 'Primary Menu Matches Header', 'mrn-base-stack' ),
 						'name'          => 'header_primary_nav_inherit_header_settings',
@@ -3149,7 +3170,7 @@ function mrn_base_stack_register_theme_options_field_groups() {
 					'label'         => __( 'Copyright Text', 'mrn-base-stack' ),
 					'name'          => 'footer_copyright_text',
 					'type'          => 'text',
-					'instructions'  => __( 'Optional custom copyright line. Leave blank to use the site name and current year.', 'mrn-base-stack' ),
+					'instructions'  => __( 'Use {year} to insert the current year automatically. Leave blank to use the site name and current year.', 'mrn-base-stack' ),
 					'default_value' => '',
 				),
 				array(
@@ -3721,6 +3742,14 @@ function mrn_base_stack_register_theme_options_field_groups() {
 					'type'          => 'text',
 					'required'      => 0,
 					'default_value' => 'United States',
+				),
+				array(
+					'key'           => 'field_mrn_business_address_link_to_maps',
+					'label'         => __( 'Link Address to Google Maps', 'mrn-base-stack' ),
+					'name'          => 'address_link_to_maps',
+					'type'          => 'true_false',
+					'default_value' => 0,
+					'ui'            => 1,
 				),
 				array(
 					'key'          => 'field_mrn_business_hours_tab',

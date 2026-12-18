@@ -48,6 +48,25 @@
 		$mrn_header_default_layout_order   = function_exists( 'mrn_base_stack_get_default_theme_header_footer_layout_order' ) ? mrn_base_stack_get_default_theme_header_footer_layout_order( 'header' ) : array( 'secondary_menu', 'header_utility_message', 'header_brand', 'header_tagline', 'business_profile', 'business_phone', 'search', 'header_tertiary_menu', 'header_cta' );
 		$mrn_header_layout_order           = isset( $mrn_header_options['header_layout_order'] ) && is_array( $mrn_header_options['header_layout_order'] ) ? $mrn_header_options['header_layout_order'] : ( function_exists( 'mrn_base_stack_get_theme_header_footer_layout_order' ) ? mrn_base_stack_get_theme_header_footer_layout_order( 'header' ) : $mrn_header_default_layout_order );
 		$mrn_header_layout_order           = ! empty( $mrn_header_layout_order ) ? $mrn_header_layout_order : $mrn_header_default_layout_order;
+		$mrn_primary_menu_in_grid           = $mrn_show_primary_menu && $mrn_header_use_layout_grid && ! empty( $mrn_header_layout_grid['items']['primary_menu'] );
+		$mrn_header_render_order            = $mrn_header_use_layout_grid ? $mrn_header_default_layout_order : $mrn_header_layout_order;
+
+		if ( $mrn_primary_menu_in_grid ) {
+			$mrn_header_render_order[] = 'primary_menu';
+			$mrn_header_grid_items     = $mrn_header_layout_grid['items'];
+
+			// Match the grid's reading order and keep it when the columns collapse.
+			usort(
+				$mrn_header_render_order,
+				static function ( $first, $second ) use ( $mrn_header_grid_items ) {
+					$first_item  = $mrn_header_grid_items[ $first ] ?? array();
+					$second_item = $mrn_header_grid_items[ $second ] ?? array();
+
+					return array( $first_item['row'] ?? PHP_INT_MAX, $first_item['column'] ?? PHP_INT_MAX )
+						<=> array( $second_item['row'] ?? PHP_INT_MAX, $second_item['column'] ?? PHP_INT_MAX );
+				}
+			);
+		}
 		$mrn_header_attributes             = function_exists( 'mrn_base_stack_get_theme_header_footer_shell_attributes' ) ? mrn_base_stack_get_theme_header_footer_shell_attributes( 'header', $mrn_header_options, $mrn_header_layout_grid, $mrn_header_use_layout_grid ) : array();
 		$mrn_header_attribute_html         = function_exists( 'mrn_base_stack_get_theme_header_footer_html_attributes' ) ? mrn_base_stack_get_theme_header_footer_html_attributes( $mrn_header_attributes ) : '';
 		$mrn_header_content_width          = isset( $mrn_header_options['header_content_width'] ) ? $mrn_header_options['header_content_width'] : 'wide';
@@ -118,6 +137,68 @@
 		/* translators: %s: Site name. */
 		$mrn_header_home_label  = sprintf( __( '%s home', 'mrn-base-stack' ), get_bloginfo( 'name' ) );
 		$mrn_header_cta_markup  = ! empty( $mrn_header_options['header_show_cta'] ) && ! empty( $mrn_header_options['header_cta_link'] ) && function_exists( 'mrn_base_stack_get_theme_header_footer_link_markup' ) ? mrn_base_stack_get_theme_header_footer_link_markup( $mrn_header_options['header_cta_link'], 'mrn-site-header__cta-link' ) : '';
+		$mrn_render_primary_menu = static function () use ( $mrn_header_primary_nav_classes, $mrn_mobile_navigation_enabled, $mrn_mobile_submenu_open_label, $mrn_mobile_submenu_close_label, $mrn_header_primary_nav_style, $mrn_mobile_navigation_style, $mrn_mobile_navigation_uses_header, $mrn_mobile_navigation_logo, $mrn_header_home_label, $mrn_has_custom_logo, $mrn_mobile_navigation_action, $mrn_header_primary_menu_args, $mrn_mobile_navigation_bottom ) {
+			?>
+			<nav id="site-navigation" class="<?php echo esc_attr( $mrn_header_primary_nav_classes ); ?>" aria-label="<?php esc_attr_e( 'Primary menu', 'mrn-base-stack' ); ?>"<?php echo $mrn_mobile_navigation_enabled ? ' data-mrn-mobile-navigation data-submenu-open-label="' . esc_attr( $mrn_mobile_submenu_open_label ) . '" data-submenu-close-label="' . esc_attr( $mrn_mobile_submenu_close_label ) . '"' : ''; ?><?php echo '' !== trim( $mrn_header_primary_nav_style . ';' . $mrn_mobile_navigation_style, ';' ) ? ' style="' . esc_attr( trim( $mrn_header_primary_nav_style . ';' . $mrn_mobile_navigation_style, ';' ) ) . '"' : ''; ?>>
+				<button class="menu-toggle" aria-controls="<?php echo $mrn_mobile_navigation_enabled ? 'mrn-mobile-navigation-panel' : 'primary-menu'; ?>" aria-expanded="false" aria-label="<?php esc_attr_e( 'Open navigation', 'mrn-base-stack' ); ?>"<?php echo $mrn_mobile_navigation_enabled ? ' data-close-label="' . esc_attr__( 'Close navigation', 'mrn-base-stack' ) . '"' : ''; ?>>
+					<?php if ( $mrn_mobile_navigation_enabled ) : ?>
+						<span class="mrn-mobile-navigation__toggle-bar" aria-hidden="true"></span>
+						<span class="mrn-mobile-navigation__toggle-bar" aria-hidden="true"></span>
+						<span class="mrn-mobile-navigation__toggle-bar" aria-hidden="true"></span>
+						<span class="screen-reader-text"><?php esc_html_e( 'Menu', 'mrn-base-stack' ); ?></span>
+					<?php else : ?>
+						<?php esc_html_e( 'Primary Menu', 'mrn-base-stack' ); ?>
+					<?php endif; ?>
+				</button>
+				<?php if ( $mrn_mobile_navigation_enabled ) : ?>
+					<div id="mrn-mobile-navigation-panel" class="mrn-mobile-navigation__panel">
+						<?php if ( ! $mrn_mobile_navigation_uses_header ) : ?>
+							<div class="mrn-mobile-navigation__drawer-header">
+								<div class="mrn-mobile-navigation__drawer-branding">
+									<?php if ( function_exists( 'mrn_base_stack_image_has_content' ) && mrn_base_stack_image_has_content( $mrn_mobile_navigation_logo ) ) : ?>
+										<a class="mrn-mobile-navigation__logo-link" href="<?php echo esc_url( home_url( '/' ) ); ?>" rel="home" aria-label="<?php echo esc_attr( $mrn_header_home_label ); ?>">
+											<?php
+											// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Shared image helper returns escaped attachment markup.
+											echo function_exists( 'mrn_base_stack_get_attachment_image' ) ? mrn_base_stack_get_attachment_image(
+												$mrn_mobile_navigation_logo,
+												'mrn-logo',
+												array(
+													'class' => 'mrn-mobile-navigation__logo',
+													'alt' => get_bloginfo( 'name' ),
+												)
+											) : '';
+											?>
+										</a>
+									<?php elseif ( $mrn_has_custom_logo ) : ?>
+										<?php the_custom_logo(); ?>
+									<?php else : ?>
+										<a class="mrn-mobile-navigation__site-title" href="<?php echo esc_url( home_url( '/' ) ); ?>" rel="home"><?php bloginfo( 'name' ); ?></a>
+									<?php endif; ?>
+								</div>
+								<?php if ( '' !== $mrn_mobile_navigation_action ) : ?>
+									<div class="mrn-mobile-navigation__header-action">
+										<?php echo $mrn_mobile_navigation_action; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Mobile-navigation helper escapes built-in output; extension filter owns added markup. ?>
+									</div>
+								<?php endif; ?>
+							</div>
+						<?php endif; ?>
+				<?php endif; ?>
+				<?php
+				wp_nav_menu(
+					$mrn_header_primary_menu_args
+				);
+				?>
+				<?php if ( $mrn_mobile_navigation_enabled ) : ?>
+						<?php if ( '' !== $mrn_mobile_navigation_bottom ) : ?>
+							<div class="mrn-mobile-navigation__bottom">
+								<?php echo $mrn_mobile_navigation_bottom; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Reusable block renderer and extension hooks own escaping. ?>
+							</div>
+						<?php endif; ?>
+					</div>
+				<?php endif; ?>
+			</nav><!-- #site-navigation -->
+			<?php
+		};
 		$mrn_header_render_item = static function ( $mrn_header_item_key ) use ( $mrn_header_cta_markup, $mrn_header_item_attributes, $mrn_has_header_menu_rows, $mrn_header_rows, $mrn_business_logo, $mrn_has_custom_logo, $mrn_header_home_label, $mrn_show_header_tagline, $mrn_base_stack_description, $mrn_show_business_profile, $mrn_business_information, $mrn_show_business_phone, $mrn_show_search, $mrn_show_tertiary_menu, $mrn_header_tertiary_location ) {
 			switch ( $mrn_header_item_key ) {
 				case 'secondary_menu':
@@ -287,70 +368,25 @@
 			echo '' !== $mrn_header_attribute_html ? ' ' . $mrn_header_attribute_html : '';
 			?>
 		>
-			<?php foreach ( $mrn_header_use_layout_grid ? $mrn_header_default_layout_order : $mrn_header_layout_order as $mrn_header_render_item_key ) : ?>
-				<?php $mrn_header_render_item( $mrn_header_render_item_key ); ?>
+			<?php foreach ( $mrn_header_render_order as $mrn_header_render_item_key ) : ?>
+				<?php
+				if ( $mrn_primary_menu_in_grid && 'primary_menu' === $mrn_header_render_item_key ) {
+					?>
+					<div <?php echo $mrn_header_item_attributes( 'primary_menu', 'primary-menu' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Attribute helper escapes names and values. ?>>
+						<?php $mrn_render_primary_menu(); ?>
+					</div>
+					<?php
+				} else {
+					$mrn_header_render_item( $mrn_header_render_item_key );
+				}
+				?>
 			<?php endforeach; ?>
 		</header><!-- #masthead -->
 
-		<?php if ( $mrn_show_primary_menu ) : ?>
-			<nav id="site-navigation" class="<?php echo esc_attr( $mrn_header_primary_nav_classes ); ?>" aria-label="<?php esc_attr_e( 'Primary menu', 'mrn-base-stack' ); ?>"<?php echo $mrn_mobile_navigation_enabled ? ' data-mrn-mobile-navigation data-submenu-open-label="' . esc_attr( $mrn_mobile_submenu_open_label ) . '" data-submenu-close-label="' . esc_attr( $mrn_mobile_submenu_close_label ) . '"' : ''; ?><?php echo '' !== trim( $mrn_header_primary_nav_style . ';' . $mrn_mobile_navigation_style, ';' ) ? ' style="' . esc_attr( trim( $mrn_header_primary_nav_style . ';' . $mrn_mobile_navigation_style, ';' ) ) . '"' : ''; ?>>
-				<button class="menu-toggle" aria-controls="<?php echo $mrn_mobile_navigation_enabled ? 'mrn-mobile-navigation-panel' : 'primary-menu'; ?>" aria-expanded="false" aria-label="<?php esc_attr_e( 'Open navigation', 'mrn-base-stack' ); ?>"<?php echo $mrn_mobile_navigation_enabled ? ' data-close-label="' . esc_attr__( 'Close navigation', 'mrn-base-stack' ) . '"' : ''; ?>>
-					<?php if ( $mrn_mobile_navigation_enabled ) : ?>
-						<span class="mrn-mobile-navigation__toggle-bar" aria-hidden="true"></span>
-						<span class="mrn-mobile-navigation__toggle-bar" aria-hidden="true"></span>
-						<span class="mrn-mobile-navigation__toggle-bar" aria-hidden="true"></span>
-						<span class="screen-reader-text"><?php esc_html_e( 'Menu', 'mrn-base-stack' ); ?></span>
-					<?php else : ?>
-						<?php esc_html_e( 'Primary Menu', 'mrn-base-stack' ); ?>
-					<?php endif; ?>
-				</button>
-				<?php if ( $mrn_mobile_navigation_enabled ) : ?>
-					<div id="mrn-mobile-navigation-panel" class="mrn-mobile-navigation__panel">
-						<?php if ( ! $mrn_mobile_navigation_uses_header ) : ?>
-							<div class="mrn-mobile-navigation__drawer-header">
-								<div class="mrn-mobile-navigation__drawer-branding">
-									<?php if ( function_exists( 'mrn_base_stack_image_has_content' ) && mrn_base_stack_image_has_content( $mrn_mobile_navigation_logo ) ) : ?>
-										<a class="mrn-mobile-navigation__logo-link" href="<?php echo esc_url( home_url( '/' ) ); ?>" rel="home" aria-label="<?php echo esc_attr( $mrn_header_home_label ); ?>">
-											<?php
-											// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Shared image helper returns escaped attachment markup.
-											echo function_exists( 'mrn_base_stack_get_attachment_image' ) ? mrn_base_stack_get_attachment_image(
-												$mrn_mobile_navigation_logo,
-												'mrn-logo',
-												array(
-													'class' => 'mrn-mobile-navigation__logo',
-													'alt' => get_bloginfo( 'name' ),
-												)
-											) : '';
-											?>
-										</a>
-									<?php elseif ( $mrn_has_custom_logo ) : ?>
-										<?php the_custom_logo(); ?>
-									<?php else : ?>
-										<a class="mrn-mobile-navigation__site-title" href="<?php echo esc_url( home_url( '/' ) ); ?>" rel="home"><?php bloginfo( 'name' ); ?></a>
-									<?php endif; ?>
-								</div>
-								<?php if ( '' !== $mrn_mobile_navigation_action ) : ?>
-									<div class="mrn-mobile-navigation__header-action">
-										<?php echo $mrn_mobile_navigation_action; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Mobile-navigation helper escapes built-in output; extension filter owns added markup. ?>
-									</div>
-								<?php endif; ?>
-							</div>
-						<?php endif; ?>
-				<?php endif; ?>
-				<?php
-				wp_nav_menu(
-					$mrn_header_primary_menu_args
-				);
-				?>
-				<?php if ( $mrn_mobile_navigation_enabled ) : ?>
-						<?php if ( '' !== $mrn_mobile_navigation_bottom ) : ?>
-							<div class="mrn-mobile-navigation__bottom">
-								<?php echo $mrn_mobile_navigation_bottom; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Reusable block renderer and extension hooks own escaping. ?>
-							</div>
-						<?php endif; ?>
-					</div>
-				<?php endif; ?>
-			</nav><!-- #site-navigation -->
+		<?php
+		if ( $mrn_show_primary_menu && ! $mrn_primary_menu_in_grid ) :
+			$mrn_render_primary_menu();
+			?>
 		<?php endif; ?>
 		<?php
 		/**
