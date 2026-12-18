@@ -37,7 +37,7 @@ class BackupImportBoundary(TestCase):
             ):
                 with self.subTest(entry=entry):
                     (root / "manifests/importers.txt").write_text(entry.format(path=fixture) + "\n")
-                    result = subprocess.run(["/usr/bin/bash", str(IMPORTER)], env=env, capture_output=True, text=True)
+                    result = subprocess.run(["bash", str(IMPORTER)], env=env, capture_output=True, text=True)
                     self.assertEqual(1, result.returncode)
                     self.assertIn("approved backup provider", result.stderr)
                     self.assertNotIn(value, result.stdout + result.stderr)
