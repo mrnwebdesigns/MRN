@@ -15,6 +15,10 @@
  */
 function mrn_base_stack_get_layout_style_manifest() {
 	$manifest = array(
+		'before_after' => array(
+			'handle' => 'mrn-base-stack-before-after',
+			'path'   => 'css/layouts/before-after.css',
+		),
 		'row_background_media' => array(
 			'handle' => 'mrn-base-stack-row-background-media',
 			'path'   => 'css/layouts/row-background-media.css',

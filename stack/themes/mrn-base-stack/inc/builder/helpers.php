@@ -956,6 +956,7 @@ function mrn_base_stack_get_two_column_column_layout_source_names() {
 		'basic',
 		'cta',
 		'image_content',
+		'before_after',
 		'video',
 		'external_widget',
 		'wpforms',
@@ -6496,6 +6497,7 @@ function mrn_base_stack_layout_allows_section_width( $layout_name ) {
 		'faq_jump_nav',
 		'grid',
 		'image_content',
+		'before_after',
 		'logos',
 		'reusable_block',
 		'searchwp_form',
@@ -13251,6 +13253,7 @@ function mrn_base_stack_get_two_column_nested_layouts() {
 				mrn_base_stack_get_motion_group_field( 'field_mrn_nested_grid_motion_settings' ),
 			),
 		),
+		'layout_mrn_nested_before_after' => mrn_base_stack_comparison_layout( 'nested_' ),
 		'layout_mrn_nested_image_content' => array(
 			'key'        => 'layout_mrn_nested_image_content',
 			'name'       => 'image_content',
@@ -14132,4 +14135,55 @@ function mrn_base_stack_get_two_column_column_layouts() {
 	}
 
 	return $layouts;
+}
+
+/** Share the comparison fields between standalone rows and split columns. */
+function mrn_base_stack_comparison_layout( $prefix ) {
+	$key    = 'field_mrn_' . $prefix . 'before_after_';
+	$fields = array(
+		array( 'key' => $key . 'content', 'label' => 'Content', 'type' => 'tab', 'name' => '' ),
+		mrn_base_stack_get_inline_text_field( $key . 'heading', 'Heading', 'heading' ),
+		mrn_base_stack_get_text_tag_field( $key . 'heading_tag', 'heading_tag', 'h2', 'Heading Tag' ),
+	);
+	foreach ( array( 'before' => 'Before', 'after' => 'After' ) as $side => $label ) {
+		$fields[] = array(
+			'key'           => $key . $side . '_image',
+			'name'          => $side . '_image',
+			'label'         => $label . ' Image',
+			'type'          => 'image',
+			'return_format' => 'id',
+			'preview_size'  => 'medium',
+			'required'      => 1,
+			'instructions'  => 'Use matching framing and proportions. Set descriptive alt text in the Media Library.',
+		);
+		$fields[] = array(
+			'key'           => $key . $side . '_label',
+			'name'          => $side . '_label',
+			'label'         => $label . ' Label',
+			'type'          => 'text',
+			'default_value' => $label,
+			'maxlength'     => 40,
+		);
+	}
+	$fields[] = mrn_base_stack_get_inline_text_field( $key . 'caption', 'Caption', 'image_caption' );
+	$fields[] = array( 'key' => $key . 'config', 'label' => 'Configuration', 'type' => 'tab', 'name' => '' );
+	$fields[] = array(
+		'key' => $key . 'position', 'label' => 'Initial Divider Position (%)', 'name' => 'divider_position',
+		'type' => 'range', 'min' => 0, 'max' => 100, 'default_value' => 50,
+	);
+	$fields[] = array(
+		'key' => $key . 'demo', 'label' => 'Show one comparison sweep on entry', 'name' => 'comparison_demo',
+		'type' => 'true_false', 'ui' => 1, 'default_value' => 0,
+	);
+	if ( '' === $prefix ) {
+		$fields[] = mrn_base_stack_get_section_width_field( $key . 'width', 'section_width', 'wide' );
+	}
+	$fields[] = mrn_base_stack_get_anchor_field( $key . 'anchor' );
+	return array(
+		'key'        => 'layout_mrn_' . $prefix . 'before_after',
+		'name'       => 'before_after',
+		'label'      => 'Before & After',
+		'display'    => 'block',
+		'sub_fields' => $fields,
+	);
 }
