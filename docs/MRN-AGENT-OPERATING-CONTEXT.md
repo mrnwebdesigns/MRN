@@ -69,11 +69,8 @@ If `op` is not authenticated in the MCP server environment, have the caller sign
 
 ## 3) 1Password policy
 
-- 1Password is an authoritative credential source.
-- MRN SSH is normally authenticated through the MRN/business 1Password account -> 1Password SSH Agent -> SSH client -> target host.
-- Private SSH keys are normally stored and managed in the MRN/business 1Password account and exposed to SSH through the 1Password SSH Agent, not loose private-key files in project repositories.
-- If an expected SSH identity is not available through the MRN/business account and SSH Agent, stop and report the missing credential rather than falling back to `thehofmeyers` or creating replacement key files.
-- For all MRN business, client, development, infrastructure, hosting, deployment, DNS, provider, API, SSH, RunCloud, DigitalOcean, Cloudflare, MainWP, Production Hub, WordPress, and related operations, use only the MRN/business 1Password account.
+- 1Password is an authoritative credential source for MRN providers that use it. Infisical is the primary source for registered SSH identities. The MRN business 1Password account provides SSH recovery when needed.
+- When an MRN operation uses 1Password, use only the MRN business account. This includes SSH recovery, AWS, provider APIs, and Production Hub lookups.
 - The personal 1Password account `thehofmeyers` is explicitly out of scope for MRN operations and must never be searched or used to satisfy an MRN credential need.
 - If multiple 1Password accounts are available, explicitly target the MRN/business account before credential discovery.
 - Never fall back to `thehofmeyers`. If an MRN credential is missing from the MRN/business account, stop and report the missing credential as a configuration issue.
@@ -103,13 +100,15 @@ If `op` is not authenticated in the MCP server environment, have the caller sign
 - Prefer provider/site-specific hostnames and aliases over hard-coded legacy values.
 - Prefer dynamic resolution (Production Hub, Local Hub manifests, and local SSH config) for target-specific routing.
 
-MRN SSH identities are normally served by the 1Password SSH agent rather than by
-key files on disk:
+Use the Infisical-backed SSH routes for Codex, Vibe Engine, and Claude:
 
-- macOS agent socket: `/Users/khofmeyer/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock`. Use it when the shell's default `SSH_AUTH_SOCK` exposes no identities.
-- List identities with `SSH_AUTH_SOCK="<socket>" ssh-add -l` before concluding a key is missing.
-- The first use of an identity, or any use needing an approval or fingerprint prompt, requires an interactive/TTY session. Do not use `BatchMode=yes` for it — a non-interactive signing test can fail before the 1Password prompt is ever shown.
-- Account-boundary rules for these credentials are in section 3.
+- For an approved MCP command, use `mrn-operations`. Discover the exact target with `list_ssh_targets`, then use `execute_ssh_command` within its command allowlist.
+- For direct SSH on the Mac to any host except SiteGround, choose a registered alias from `/Users/khofmeyer/.local/bin/mrn-ssh-load --list` and run `/Users/khofmeyer/.local/bin/mrn-ssh-load --connect <alias> [command]`. To prepare an approved SFTP, Git, or Local Hub connection that uses the native agent, run the loader with the exact alias first. The loader verifies the public fingerprint and loads the key into the native macOS SSH agent.
+- Local Hub's saved Platform, SWCCP, and Trilliant profiles select their registered per-site aliases and prepare the matching Infisical key through OpenSSH. Keep each profile's exact alias and WordPress root together.
+- Resolve the registered target with `list_ssh_targets` and the Mac alias from `~/.config/mrn-operations/mac-ssh-identities.json`. Keep the saved host, user, port, key, and host-key checks together. If a route or key is missing, report the exact gap for enrollment.
+- Use 1Password SSH only for an explicitly authorized recovery with a configured recovery alias. Verify offline signing on the exact public `IdentityFile` through that agent before attempting a network connection. Apply the MRN account boundary in section 3.
+- Some older site or tool instructions name 1Password as the primary SSH agent. Follow this SSH section when choosing the credential source, while applying the project's host and environment checks.
+- The shared `mrndev-site-owner` alias is retired. Resolve the exact Infisical-backed `cloudpanel-<site-owner>` alias from the Mac inventory. For example, use `cloudpanel-mrnwebdesigns-stack` for the `mrnwebdesigns-stack` CloudPanel user.
 
 ### Tailscale
 - Use project/host-specific tailscale aliases where defined in local SSH config and associated inventory.
@@ -160,12 +159,11 @@ SSH access convention for CloudPanel `mrndev.io` sites:
 
 ### SiteGround
 
-- SiteGround SSH identities live in the 1Password SSH agent; see the agent notes under SSH above.
-- The shared public-key stub is `/Users/khofmeyer/.ssh/siteground.pub` and should match the 1Password `Siteground` identity.
-- SiteGround SSH uses a non-default port. Verification shape:
-  `SSH_AUTH_SOCK="<1password-agent-socket>" ssh -tt -p 18765 -i /Users/khofmeyer/.ssh/siteground.pub -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o PasswordAuthentication=no <user>@<host>`
-- Use `-tt` rather than `BatchMode=yes` for first use, so the 1Password approval prompt can appear.
-- Host and user values are per-site and change between customers. Resolve them from Production Hub or the site's own records rather than reusing a remembered pair.
+- Use `mrn-operations` for SiteGround SSH. Its enrolled SiteGround targets connect through MRN's SiteGround runner.
+- Do not retry a SiteGround login directly from the Mac or through another alias. Direct logins are expected to be refused, and many attempts close together can lead to a lockout.
+- Pick the exact site with `list_ssh_targets`, run a read-only `id -un` first, and space out connections. A failed SSH connection pauses the runner for every site until an operator reviews it.
+- The runner handles one short command at a time and passes no files or input. Long or multi-step work runs as an approved runner job. Placing a job, or changing the runner or its allowed sites, needs the owner's approval.
+- If a site is missing from the list, report it for enrollment.
 
 ### MainWP
 - MainWP is MRN's preferred and authoritative operational interface for WordPress site management whenever the required operation can safely be performed through MainWP or approved MRN tooling built around MainWP.
