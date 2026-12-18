@@ -2,7 +2,7 @@
 // protected worker, or contact a Dashboard. The unmodified pinned MCP process
 // talks to an authenticated loopback HTTPS fixture with a new private CA.
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,11 +12,16 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { delegationCanonical, delegationDigest } from '../../src/delegation.mjs';
 import { compileContentSchema } from '../../src/content-schema.mjs';
+import { editorialTransportRevision } from './native-editorial.mjs';
 
 process.umask(0o077);
 const source = resolve(process.env.MRN_GATEWAY_MCP_SOURCE);
 const lock = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url)));
-assert.equal(execFileSync('git', ['-C', source, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.transport.commit);
+const transportGit=(...args)=>execFileSync('git',['-C',source,...args],{encoding:'utf8'}).trim();
+const candidate=JSON.parse(readFileSync(new URL('./protected-editorial-sources.json',import.meta.url))).transport;
+const runtimeTransport=editorialTransportRevision(lock.transport,candidate,{commit:transportGit('rev-parse','HEAD'),parent:transportGit('rev-parse','HEAD^'),
+  packageLockSha256:createHash('sha256').update(readFileSync(join(source,'package-lock.json'))).digest('hex'),
+  changedFiles:transportGit('diff','--name-only',candidate.baselineCommit,candidate.commit).split('\n')});
 const wire = JSON.parse(readFileSync(new URL('../../contracts/content-qualification-v1.json', import.meta.url)));
 const vectors = JSON.parse(readFileSync(new URL('../fixtures/content-qualification-contract.json', import.meta.url)));
 const artifact = structuredClone(vectors.cases.find(row => row.definition === 'capture_artifact').value);
@@ -105,7 +110,7 @@ try {
   await run('slow-headers', 300);
   await run('slow-body', 300);
   await run('over-default-deadline', 150_000);
-  const report = { schema: 1, result: 'PASS', source: lock.transport, passed, artifactCanonicalBytes: 4_400_000,
+  const report = { schema: 1, result: 'PASS', source: lock.transport, runtimeTransport, passed, artifactCanonicalBytes: 4_400_000,
     httpBytes: Buffer.byteLength(body), fixtureOutputSha256: delegationDigest(output), tlsVerified: true, automaticRetries: 0,
     productionCredentials: false, realDashboardVerified: false, providerCaptureVerified: false, protectedWorkerVerified: false,
     semanticQualificationVerified: false, chatgptAcceptanceVerified: false };

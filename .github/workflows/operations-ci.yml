@@ -256,10 +256,19 @@ jobs:
           import assert from 'node:assert/strict';
           const lock = JSON.parse(readFileSync('tools/operations/test/runtime/sources.json', 'utf8'));
           assert.equal(lock.schema, 1);
+          // Reuse the accepted lock-only runtime; retain the original source pin.
+          const transport = JSON.parse(readFileSync('tools/operations/test/runtime/protected-editorial-sources.json', 'utf8')).transport;
+          assert.deepEqual(Object.keys(transport).sort(), ['baselineCommit','commit','packageLockSha256','repository']);
+          assert.equal(transport.repository, lock.transport.repository);
+          assert.equal(transport.baselineCommit, lock.transport.commit);
+          assert.match(transport.commit, /^[a-f0-9]{40}$/);
+          assert.notEqual(transport.commit, transport.baselineCommit);
+          assert.match(transport.packageLockSha256, /^[a-f0-9]{64}$/);
           for (const [name, repository] of [['provider', 'mrnwebdesigns/mrn-mainwp-operations-api'], ['transport', 'mrnwebdesigns/mainwp-mcp'], ['runner', 'mrnwebdesigns/mrn-code-qa-runner'], ['managementWorker', 'mrnwebdesigns/mrn-code-qa-runner']]) {
-            assert.equal(lock[name].repository, repository);
-            assert.match(lock[name].commit, /^[a-f0-9]{40}$/);
-            appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${lock[name].commit}\n`);
+            const source = name === 'transport' ? transport : lock[name];
+            assert.equal(source.repository, repository);
+            assert.match(source.commit, /^[a-f0-9]{40}$/);
+            appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${source.commit}\n`);
           }
           JS
       - name: Request existing read-only access to pinned provider and runner sources
@@ -287,6 +296,7 @@ jobs:
           repository: mrnwebdesigns/mainwp-mcp
           ref: ${{ steps.sources.outputs.transport }}
           path: .runtime/transport
+          fetch-depth: 2
           persist-credentials: false
       - name: Check out the qualified acquisition runner
         uses: actions/checkout@v4

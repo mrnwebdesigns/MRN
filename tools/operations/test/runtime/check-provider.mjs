@@ -34,17 +34,16 @@ assert.equal(runtimeCli, join(privateDirectory, 'wp-fixture-cli'));
 const transportRoot = resolve(process.env.MRN_GATEWAY_MCP_SOURCE);
 const lock = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url), 'utf8'));
 const transportGit=(...args)=>execFileSync('git',['-C',transportRoot,...args],{encoding:'utf8'}).trim();
-let runtimeTransport=lock.transport;
-if(editorial){
-  const candidate=JSON.parse(readFileSync(new URL(protectedKey ? './protected-editorial-sources.json' : './editorial-sources.json',import.meta.url))).transport;
-  runtimeTransport=editorialTransportRevision(lock.transport,candidate,{commit:transportGit('rev-parse','HEAD'),parent:transportGit('rev-parse','HEAD^'),
-    packageLockSha256:createHash('sha256').update(readFileSync(join(transportRoot,'package-lock.json'))).digest('hex'),
-    changedFiles:transportGit('diff','--name-only',candidate.baselineCommit,candidate.commit).split('\n')});
-}else assert.equal(transportGit('rev-parse','HEAD'),lock.transport.commit);
+// The baseline stays immutable. Both fixture paths verify the already accepted
+// direct-child, lock-only runtime before launching the MCP process.
+const candidate=JSON.parse(readFileSync(new URL(editorial && !protectedKey ? './editorial-sources.json' : './protected-editorial-sources.json',import.meta.url))).transport;
+const runtimeTransport=editorialTransportRevision(lock.transport,candidate,{commit:transportGit('rev-parse','HEAD'),parent:transportGit('rev-parse','HEAD^'),
+  packageLockSha256:createHash('sha256').update(readFileSync(join(transportRoot,'package-lock.json'))).digest('hex'),
+  changedFiles:transportGit('diff','--name-only',candidate.baselineCommit,candidate.commit).split('\n')});
 const report = { schema: 1, passed: [], source: lock, productionCredentials: false, liveGoogleVerified: false,
   chatgptAcceptanceVerified: false, managedSites: native ? 1 : 0, contentWriteVerified: false, codeWriteVerified: false,
   remoteBackupVerified: false, protectedQaVerified: false };
-if(editorial)report.runtimeTransport=runtimeTransport;
+report.runtimeTransport=runtimeTransport;
 const pass = label => { report.passed.push(label); process.stdout.write(`PASS ${label}\n`); };
 const fixtureOption = value => execFileSync(runtimeCli, ['option', 'update', 'mrn_fixture_suspended', value], { stdio: 'ignore', timeout: 30000 });
 const credentials = JSON.parse(readFileSync(join(privateDirectory, 'credentials.json'), 'utf8'));
