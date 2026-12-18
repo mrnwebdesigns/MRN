@@ -1,5 +1,10 @@
 # Stack Changelog
 
+## 2026.12.18-fleet-auto-56c90cb88e6a
+
+- Automatic cumulative release from accepted source vector `1b607640ccc804f566395736ce8281f348eaef0dca226447b65ee5682013b0c6`.
+- Matching platform, Fleet and bootstrap distributions; site rollout remains separate.
+
 ## Base theme 1.8.2
 
 - Added an optional Primary Menu item to the header grid. Its keyboard order follows the grid from left to right and top to bottom, including when the layout stacks.
