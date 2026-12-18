@@ -1,14 +1,22 @@
 <?php
 /** Comparison stage inside the standard image figure. */
 
-$before = mrn_base_stack_get_attachment_image( $args['before_image'] ?? 0, 'full' );
-$after  = mrn_base_stack_get_attachment_image( $args['after_image'] ?? 0, 'full' );
+if ( empty( $args['before_image'] ) || empty( $args['after_image'] ) ) {
+	return;
+}
+
+$before = mrn_base_stack_get_attachment_image( $args['before_image'], 'full' );
+$after  = mrn_base_stack_get_attachment_image( $args['after_image'], 'full' );
 if ( ! $before || ! $after ) {
 	echo $before . $after; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Stack attachment markup.
 	return;
 }
 
 $size     = mrn_base_stack_get_attachment_image_src( $args['before_image'], 'full' );
+if ( ! is_array( $size ) || empty( $size[1] ) || empty( $size[2] ) ) {
+	echo $before . $after; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Stack attachment markup.
+	return;
+}
 $ratio    = sprintf( '%d / %d', $size[1], $size[2] );
 $position = max( 0, min( 100, (int) ( $args['divider_position'] ?? 50 ) ) );
 $left     = trim( (string) ( $args['before_label'] ?? '' ) ) ?: __( 'Before', 'mrn-base-stack' );
