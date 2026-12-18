@@ -409,6 +409,24 @@ if ( ! function_exists( 'mrn_base_stack_get_business_address_lines' ) ) :
 	}
 endif;
 
+if ( ! function_exists( 'mrn_base_stack_get_business_address_map_url' ) ) :
+	/**
+	 * Return the Google Maps search URL when the address link is enabled.
+	 *
+	 * @param array<int, string> $lines Formatted business address lines.
+	 * @return string
+	 */
+	function mrn_base_stack_get_business_address_map_url( array $lines ) {
+		$query = implode( ', ', array_filter( array_map( 'trim', $lines ) ) );
+
+		if ( '' === $query || ! function_exists( 'get_field' ) || ! get_field( 'address_link_to_maps', 'option' ) ) {
+			return '';
+		}
+
+		return 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode( $query );
+	}
+endif;
+
 if ( ! function_exists( 'mrn_base_stack_get_business_hours_display_rows' ) ) :
 	/**
 	 * Return formatted weekday business hours rows.
@@ -510,7 +528,8 @@ if ( ! function_exists( 'mrn_base_stack_get_footer_copyright_text' ) ) :
 		$options = function_exists( 'mrn_base_stack_get_theme_header_footer_options' ) ? mrn_base_stack_get_theme_header_footer_options() : array();
 
 		if ( ! empty( $options['footer_copyright_text'] ) ) {
-			return (string) $options['footer_copyright_text'];
+			$text = (string) $options['footer_copyright_text'];
+			return str_contains( $text, '{year}' ) ? str_replace( '{year}', wp_date( 'Y' ), $text ) : $text;
 		}
 
 		return sprintf(

@@ -1,5 +1,11 @@
 # Stack Changelog
 
+## Base theme 1.8.2
+
+- Added an optional Primary Menu item to the header grid. Its keyboard order follows the grid from left to right and top to bottom, including when the layout stacks.
+- Added a Business Information setting to link the displayed address to Google Maps.
+- Added the `{year}` placeholder to custom footer copyright text.
+
 ## 2026.12.18-fleet-auto-3efa4fc2103e
 
 - Automatic cumulative release from accepted source vector `c4c957252c96ca44cc8aecca3ddc98d0b840d38304b0578ae14ef19a9ee03425`.

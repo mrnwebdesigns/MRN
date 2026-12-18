@@ -7,6 +7,8 @@
  */
 
 define( 'ABSPATH', __DIR__ );
+define( 'WPINC', 'wp-includes' );
+define( 'WP_CONTENT_DIR', __DIR__ );
 
 $GLOBALS['mrn_hf_parts_fields']     = array();
 $GLOBALS['mrn_hf_parts_shortcodes'] = array( 'newsletter_form' );
@@ -48,6 +50,10 @@ function esc_url( $url ) {
 	return preg_match( '#^(https?:|mailto:|tel:|/)#i', $url ) ? htmlspecialchars( $url, ENT_QUOTES ) : '';
 }
 
+function sanitize_text_field( $value ) {
+	return trim( strip_tags( (string) $value ) );
+}
+
 function sanitize_email( $email ) {
 	return preg_replace( '/[^a-zA-Z0-9@._+\-]/', '', (string) $email );
 }
@@ -58,6 +64,31 @@ function is_email( $email ) {
 
 function get_field( $name, $post_id = false ) {
 	return $GLOBALS['mrn_hf_parts_fields'][ $name ] ?? null;
+}
+
+function mrn_site_colors_get_all() {
+	return array();
+}
+
+function mrn_site_colors_normalize_slug( $value ) {
+	return (string) $value;
+}
+
+function wp_parse_args( $args, $defaults = array() ) {
+	return array_merge( $defaults, (array) $args );
+}
+
+function get_option( $name, $default = false ) {
+	return $default;
+}
+
+function wp_date( $format ) {
+	check( 'Y' === $format, 'Copyright uses the WordPress site year.' );
+	return '2042';
+}
+
+function get_bloginfo( $name ) {
+	return 'Example Company';
 }
 
 function shortcode_exists( $tag ) {
@@ -78,6 +109,7 @@ function check( $condition, $message ) {
 }
 
 require dirname( __DIR__, 2 ) . '/inc/theme-options.php';
+require dirname( __DIR__, 2 ) . '/inc/template-tags.php';
 
 // Layout items and their toggles.
 $header_items = mrn_base_stack_get_theme_header_footer_layout_items( 'header' );
@@ -118,6 +150,38 @@ foreach ( array( 'header', 'footer' ) as $section ) {
 	}
 	check( count( $grid['items'] ) === count( mrn_base_stack_get_theme_header_footer_layout_items( $section ) ), "{$section} default grid places every item." );
 }
+
+// Primary navigation must be explicitly placed on an enabled header grid.
+check( isset( $header_items['primary_menu'] ), 'The header grid offers a Primary Menu item.' );
+check( ! in_array( 'primary_menu', mrn_base_stack_get_default_theme_header_footer_layout_order( 'header' ), true ), 'The non-grid sort order excludes the Primary Menu.' );
+$legacy_grid = mrn_base_stack_get_theme_header_footer_layout_grid( 'header' );
+check( ! isset( $legacy_grid['items']['primary_menu'] ), 'Existing grids do not get a Primary Menu item.' );
+$GLOBALS['mrn_hf_parts_fields']['header_place_primary_menu'] = true;
+check( $legacy_grid === mrn_base_stack_get_theme_header_footer_layout_grid( 'header' ), 'An enabled menu without a saved placement does not alter the grid.' );
+$primary_placement = array( 'row' => 2, 'column' => 2, 'columnSpan' => 2 );
+$placed_grid = $legacy_grid;
+$placed_grid['items']['primary_menu'] = $primary_placement;
+$GLOBALS['mrn_hf_parts_fields']['header_layout_grid'] = json_encode( $placed_grid );
+check( $primary_placement === mrn_base_stack_get_theme_header_footer_layout_grid( 'header' )['items']['primary_menu'], 'The grid honors the saved Primary Menu position and span.' );
+$GLOBALS['mrn_hf_parts_fields']['header_place_primary_menu'] = false;
+check( $legacy_grid === mrn_base_stack_get_theme_header_footer_layout_grid( 'header' ), 'Disabling placement restores the legacy grid.' );
+
+// Google Maps opt-in and URL encoding.
+$address_lines = array( '15 Example St & Plaza', 'Suite #5', 'Montréal, QC' );
+check( '' === mrn_base_stack_get_business_address_map_url( $address_lines ), 'Addresses are plain text by default.' );
+$GLOBALS['mrn_hf_parts_fields']['address_link_to_maps'] = true;
+check( '' === mrn_base_stack_get_business_address_map_url( array( ' ' ) ), 'An empty address does not link to Maps.' );
+check(
+	'https://www.google.com/maps/search/?api=1&query=15%20Example%20St%20%26%20Plaza%2C%20Suite%20%235%2C%20Montr%C3%A9al%2C%20QC' === mrn_base_stack_get_business_address_map_url( $address_lines ),
+	'The search URL encodes all formatted address lines.'
+);
+
+// Custom copyright with and without the placeholder and the original fallback.
+check( 'Copyright 2042 Example Company. All rights reserved.' === mrn_base_stack_get_footer_copyright_text(), 'The default copyright still uses the site name and year.' );
+$GLOBALS['mrn_hf_parts_fields']['footer_copyright_text'] = '© 2001 Example Company';
+check( '© 2001 Example Company' === mrn_base_stack_get_footer_copyright_text(), 'Existing literal copyright text is retained.' );
+$GLOBALS['mrn_hf_parts_fields']['footer_copyright_text'] = '© {year} <Example Company> [{year}]';
+check( '© 2042 &lt;Example Company&gt; [2042]' === esc_html( mrn_base_stack_get_footer_copyright_text() ), 'Every placeholder resolves to the site year and output is still escaped.' );
 
 // Links.
 check( array() === mrn_base_stack_normalize_theme_header_footer_link( null ), 'A missing link normalizes to empty.' );
