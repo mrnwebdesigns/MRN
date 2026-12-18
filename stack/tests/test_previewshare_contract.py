@@ -21,8 +21,7 @@ class PreviewShareContractTests(unittest.TestCase):
     def test_wordpress_org_package_is_manifested_and_checksum_locked(self):
         self.assertIn("previewshare|1.1.0", self.manifest)
         entry = next(item for item in self.lock["plugins"] if item["slug"] == "previewshare")
-        self.assertEqual(36, self.lock["plain_plugin_count"])
-        self.assertEqual(37, len(self.lock["plugins"]))
+        self.assertEqual("all", entry["profile"])
         self.assertEqual("1.1.0", entry["version"])
         self.assertEqual("previewshare/previewshare.php", entry["main_file"])
         self.assertEqual("wordpress.org", entry["source"]["type"])

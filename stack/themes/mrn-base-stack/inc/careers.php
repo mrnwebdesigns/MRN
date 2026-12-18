@@ -124,9 +124,11 @@ function mrn_base_stack_register_job_posting_field_group() {
 					'aria-label'    => '',
 					'type'          => 'select',
 					'choices'       => mrn_base_stack_get_job_posting_employment_type_choices(),
-					'default_value' => 'full_time',
+					'default_value' => array( 'full_time' ),
+					'multiple'      => 1,
 					'ui'            => 1,
 					'allow_null'    => 1,
+					'instructions'  => 'Choose every type that applies, such as Full Time and Internship.',
 					'wrapper'       => array(
 						'width' => '33',
 					),
@@ -170,6 +172,14 @@ function mrn_base_stack_register_job_posting_field_group() {
 					'wrapper'       => array(
 						'width' => '50',
 					),
+				),
+				array(
+					'key'          => 'field_mrn_job_posting_experience',
+					'label'        => 'Experience',
+					'name'         => 'job_posting_experience',
+					'aria-label'   => '',
+					'type'         => 'text',
+					'instructions' => 'Example: 1-5 years, Mid-level, or Entry level.',
 				),
 				array(
 					'key'          => 'field_mrn_job_posting_compensation_note',
@@ -316,6 +326,27 @@ function mrn_base_stack_get_job_posting_choice_label( $value, array $choices ) {
 }
 
 /**
+ * Get the valid employment type keys saved on a job posting.
+ *
+ * Records saved before the field accepted several types hold one key.
+ *
+ * @param mixed $value Saved key or list of keys.
+ * @return array<int, string>
+ */
+function mrn_base_stack_get_job_posting_employment_type_keys( $value ) {
+	$keys = array();
+
+	foreach ( is_array( $value ) ? $value : array( $value ) as $key ) {
+		$key = is_scalar( $key ) ? sanitize_key( (string) $key ) : '';
+		if ( '' !== mrn_base_stack_get_job_posting_choice_label( $key, mrn_base_stack_get_job_posting_employment_type_choices() ) ) {
+			$keys[] = $key;
+		}
+	}
+
+	return array_values( array_unique( $keys ) );
+}
+
+/**
  * Get public job posting data for a post.
  *
  * @param int|null $post_id Post ID to inspect.
@@ -332,10 +363,12 @@ function mrn_base_stack_get_job_posting_data( $post_id = null ) {
 		'department'           => '',
 		'employment_type'      => '',
 		'employment_type_key'  => '',
+		'employment_type_keys' => array(),
 		'workplace_type'       => '',
 		'workplace_type_key'   => '',
 		'location'             => '',
 		'location_record'      => 0,
+		'experience'           => '',
 		'compensation_note'    => '',
 		'application_deadline' => '',
 		'application_url'      => '',
@@ -363,16 +396,16 @@ function mrn_base_stack_get_job_posting_data( $post_id = null ) {
 		}
 	}
 
-	foreach ( array( 'department', 'location', 'compensation_note', 'application_deadline', 'application_url', 'application_email' ) as $key ) {
+	foreach ( array( 'department', 'location', 'experience', 'compensation_note', 'application_deadline', 'application_url', 'application_email' ) as $key ) {
 		$value = get_field( 'job_posting_' . $key, $post_id );
 		if ( is_string( $value ) ) {
 			$data[ $key ] = trim( $value );
 		}
 	}
 
-	$employment_type_key          = sanitize_key( (string) get_field( 'job_posting_employment_type', $post_id ) );
-	$data['employment_type_key']  = $employment_type_key;
-	$data['employment_type']      = mrn_base_stack_get_job_posting_choice_label( $employment_type_key, mrn_base_stack_get_job_posting_employment_type_choices() );
+	$data['employment_type_keys'] = mrn_base_stack_get_job_posting_employment_type_keys( get_field( 'job_posting_employment_type', $post_id ) );
+	$data['employment_type_key']  = $data['employment_type_keys'][0] ?? '';
+	$data['employment_type']      = implode( ', ', array_intersect_key( mrn_base_stack_get_job_posting_employment_type_choices(), array_flip( $data['employment_type_keys'] ) ) );
 	$workplace_type_key           = sanitize_key( (string) get_field( 'job_posting_workplace_type', $post_id ) );
 	$data['workplace_type_key']   = $workplace_type_key;
 	$data['workplace_type']       = mrn_base_stack_get_job_posting_choice_label( $workplace_type_key, mrn_base_stack_get_job_posting_workplace_type_choices() );
@@ -383,6 +416,53 @@ function mrn_base_stack_get_job_posting_data( $post_id = null ) {
 
 	return $data;
 }
+
+/**
+ * Get the short labels that describe a job posting in a list: location, then employment types.
+ *
+ * @param int $post_id Post ID to inspect.
+ * @return array<int, string>
+ */
+function mrn_base_stack_get_job_posting_list_labels( $post_id ) {
+	$data     = mrn_base_stack_get_job_posting_data( $post_id );
+	$location = $data['location_record'] ? trim( (string) get_the_title( $data['location_record'] ) ) : '';
+	$labels   = array( '' !== $location ? $location : $data['location'] );
+
+	foreach ( $data['employment_type_keys'] as $key ) {
+		$labels[] = mrn_base_stack_get_job_posting_choice_label( $key, mrn_base_stack_get_job_posting_employment_type_choices() );
+	}
+
+	return array_values( array_filter( $labels, 'strlen' ) );
+}
+
+/**
+ * List every employment type in JobPosting schema when a job has more than one.
+ *
+ * @param mixed $node Schema node from MRN Schema Bridge, which holds the first type.
+ * @param mixed $post Job posting.
+ * @param mixed $data Job posting data.
+ * @return mixed
+ */
+function mrn_base_stack_add_job_posting_schema_employment_types( $node, $post, $data ) {
+	unset( $post );
+	$schema_types = array(
+		'full_time'  => 'FULL_TIME',
+		'part_time'  => 'PART_TIME',
+		'contract'   => 'CONTRACTOR',
+		'temporary'  => 'TEMPORARY',
+		'internship' => 'INTERN',
+		'volunteer'  => 'VOLUNTEER',
+	);
+	$keys         = is_array( $data ) && is_array( $data['employment_type_keys'] ?? null ) ? $data['employment_type_keys'] : array();
+	$types        = array_values( array_intersect_key( $schema_types, array_flip( $keys ) ) );
+
+	if ( is_array( $node ) && ! empty( $node ) && count( $types ) > 1 ) {
+		$node['employmentType'] = $types;
+	}
+
+	return $node;
+}
+add_filter( 'mrn_schema_bridge_job_posting_schema_node', 'mrn_base_stack_add_job_posting_schema_employment_types', 10, 3 );
 
 /**
  * Get a compact job posting excerpt.
