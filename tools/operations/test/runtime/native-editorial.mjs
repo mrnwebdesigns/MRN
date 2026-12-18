@@ -22,6 +22,81 @@ export const nativeEditorialParityProjectionPhp = `if(($v["success"]??false)!==t
 const origin = 'https://child.fixture.example.invalid';
 const options = ['WPLANG', 'blog_charset', 'blogdescription', 'blogname', 'html_type', 'mainwp_child_changes_logs_enabled', 'mainwp_child_recent_custom_cpt_ids_limit', 'permalink_structure', 'show_on_front'];
 const guard = `if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!defined('WP_CLI')||!WP_CLI||wp_get_environment_type()!=='local'||home_url()!=='https://wpcontrol.mrndev.io')throw new RuntimeException('Owned Dashboard only');wp_set_current_user(1);`;
+
+/** Fixture configuration only; cannot activate a shipping service or grant consent. */
+export function nativeEditorialPublication(service, previewOnly) {
+  assert.equal(typeof previewOnly, 'boolean');
+  assert.notEqual(service.readOnlySurface, true);
+  assert.equal(service.registry?.approvedTeam, true);
+  assert.equal(typeof service.verifyStaff, 'function');
+  assert.ok(service.contentWorkflow && !service.codeWorkflow);
+  service.editorialSurface = true;
+  service.readOnlyCodeInspection = false;
+  if (previewOnly) service.writesEnabled = false;
+}
+
+/** Match observed MCP receipts to the actual SQLite row and independent provider log. */
+export function nativeEditorialReadReceipt({ name, response, store, requests, auditRequests }) {
+  assert.ok(['list_websites','read_website_details','search_website_content','read_website_content',
+    'inspect_website','get_operation','website_history'].includes(name));
+  assert.equal(response.status, 200);
+  const result = response.body.result;
+  assert.ok(result && result.isError !== true);
+  const receipt = result._meta?.['mrn/auditReceipt'];
+  assert.match(receipt ?? '', /^mrn-read:[1-9][0-9]*$/);
+  const row = store.db.prepare('SELECT * FROM audit WHERE seq=?').get(Number(receipt.split(':')[1]));
+  assert.ok(row);
+  assert.equal(row.subject, 'google-oauth2|111111');
+  assert.equal(row.event, 'readonly:' + name);
+  assert.equal(row.outcome, 'returned');
+  const identity = JSON.parse(row.identity);
+  assert.equal(identity.googleSubject, '111111');
+  assert.equal(identity.email, 'alice@mrnwebdesigns.com');
+  assert.equal(identity.provider, 'google-oauth2');
+  const ids = identity.providerReadIds ?? [];
+  assert.ok(Array.isArray(ids) && ids.length <= 100);
+  assert.equal(new Set(ids).size, ids.length);
+  const observed = ids.map(id => {
+    assert.match(id, /^[a-f0-9-]{36}$/);
+    const matches = requests.filter(r => r.requestId === id && r.status === 200);
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].subject, row.subject);
+    assert.ok(matches[0].path.endsWith('/read-delegated-operation-v1/run'));
+    return matches[0];
+  });
+  if (observed.length) assert.equal(auditRequests(observed), observed.length);
+  const data = JSON.parse(result.content[0].text);
+  if (data && !Array.isArray(data) && typeof data === 'object') assert.equal(data.auditReceipt, receipt);
+  return { tool: name, receipt, providerReadCount: ids.length, independentProviderAudits: observed.length };
+}
+
+async function checkNativeEditorialReads({ fixture, owner, toolResult, store, network }) {
+  const before = fixture.fingerprint(), rows = [];
+  const read = async (name, args = {}) => {
+    const response = await owner('tools/call', { name, arguments: args });
+    const data = toolResult(response);
+    rows.push(nativeEditorialReadReceipt({ name, response, store, requests: network(),
+      auditRequests: fixture.auditRequests }));
+    return data;
+  };
+  const target = { website: origin, environment: 'development' };
+  await read('list_websites');
+  await read('read_website_details', { ...target, section: 'plugins' });
+  await read('search_website_content', { ...target, kind: 'pages', search: 'Original', maximum: 10 });
+  // The accepted keyless provider exposes this complete combined contract,
+  // rather than the newer optional core-only reader. No fallback is attempted.
+  await read('read_website_content', { ...target, kind: 'pages',
+    recordId: fixture.profiles[0].target.post_id, view: 'core_and_acf' });
+  const inspection = await read('inspect_website', target);
+  assert.match(inspection.id, /^[a-f0-9-]{36}$/);
+  await read('get_operation', { operationId: inspection.id });
+  await read('website_history', target);
+  assert.equal(fixture.fingerprint(), before, 'EDITORIAL_READS_MUTATED_POST_OR_META');
+  assert.equal(rows.length, 7);
+  return { result: 'PASS', tools: rows, requesterAndProviderAuditsMatched: true,
+    childPostAndMetadataUnchanged: true, liveGoogleVerified: false };
+}
+
 export async function nativeEditorialFixture({ privateDirectory, certificate, runtimeCli, protectedQa = null, protectedKey = null }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true'); assert.equal(process.platform, 'linux');
   assert.equal(process.env.GITHUB_REPOSITORY, 'mrnwebdesigns/MRN');
@@ -244,7 +319,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     registry: { version: 1, websites: [{ id: 'native-editorial-fixture', name: 'Owned editorial fixture', environments: [{ name: 'development', url: origin, management: 'mainwp', backup: 'updraft', sources: ['mainwp'], coordination: { exclusiveWriter: 'mrn-operations', evidenceRef: 'owned-disposable-network', validUntil: new Date(Date.now() + 3600000).toISOString() } }] }] },
     configure(service) {
       service.contentWorkflow = new ContentWorkflow(service, { qa });
-      if (protectedQa) { service.editorialSurface = true; service.readOnlyCodeInspection = false; }
+      if (protectedQa || (!acf && !ssh)) nativeEditorialPublication(service, process.env.MRN_EDITORIAL_PREVIEW_ONLY === '1');
       const original = service.session.bind(service);
       service.session = async (...args) => observeRecovery(await original(...args));
     },
@@ -385,6 +460,10 @@ export async function checkNativeEditorial({ fixture, token, call, toolResult, p
   }
   const alice = nativeEditorialRequester(token, call, '111111');
   const bob = nativeEditorialRequester(token, call, '222222');
+  if (service.editorialSurface && !fixture.acf) {
+    report.readReceiptAcceptance = await checkNativeEditorialReads({ fixture, owner: alice, toolResult, store, network });
+    if (process.env.MRN_EDITORIAL_PREVIEW_ONLY === '1') assert.equal(service.writesEnabled, false);
+  }
   const invoke = async (name, args, requester = alice) => toolResult(await requester('tools/call', { name, arguments: args }));
   const settle = async id => { await service.jobs.get(id); return invoke('get_operation', { operationId: id }); };
   report.runtimeProvider = fixture.runtimeProvider;
