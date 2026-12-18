@@ -28,6 +28,11 @@
 				slug: 'search',
 				label: 'Search',
 				fields: ['header_show_search', 'header_search_style', 'header_search_icon_source', 'header_search_standard_icon', 'header_search_fa_class', 'header_search_media_icon']
+			},
+			{
+				slug: 'button',
+				label: 'Button',
+				fields: ['header_show_cta', 'header_cta_link']
 			}
 		],
 		footer: [
@@ -44,12 +49,17 @@
 			{
 				slug: 'business',
 				label: 'Business Info',
-				fields: ['footer_show_business_profile', 'footer_show_business_phone', 'footer_show_text_phone', 'footer_show_address', 'footer_show_business_hours']
+				fields: ['footer_show_business_profile', 'footer_show_business_phone', 'footer_show_text_phone', 'footer_show_address', 'footer_show_business_hours', 'footer_show_business_email']
 			},
 			{
 				slug: 'social',
 				label: 'Social',
 				fields: ['footer_show_social_menu', 'footer_social_icon_color', 'footer_social_icon_hover_color']
+			},
+			{
+				slug: 'cta',
+				label: 'Call to Action',
+				fields: ['footer_show_cta', 'footer_show_signup']
 			},
 			{
 				slug: 'text',

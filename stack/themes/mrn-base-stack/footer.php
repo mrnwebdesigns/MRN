@@ -43,6 +43,20 @@
 	$mrn_show_business_hours      = ! empty( $mrn_footer_options['footer_show_business_hours'] ) && ! empty( $mrn_footer_hours_rows );
 	$mrn_show_back_to_top         = ! empty( $mrn_footer_options['footer_show_back_to_top'] );
 	$mrn_footer_legal_text        = ! empty( $mrn_footer_options['footer_legal_text'] ) ? (string) $mrn_footer_options['footer_legal_text'] : '';
+	$mrn_footer_email             = ! empty( $mrn_footer_options['footer_show_business_email'] ) && function_exists( 'mrn_base_stack_get_business_public_email' ) ? mrn_base_stack_get_business_public_email() : '';
+	$mrn_footer_cta_heading       = ! empty( $mrn_footer_options['footer_show_cta'] ) && ! empty( $mrn_footer_options['footer_cta_heading'] ) ? (string) $mrn_footer_options['footer_cta_heading'] : '';
+	$mrn_footer_cta_links         = array();
+	if ( ! empty( $mrn_footer_options['footer_show_cta'] ) && function_exists( 'mrn_base_stack_get_theme_header_footer_link_markup' ) ) {
+		foreach ( array( 'primary', 'secondary' ) as $mrn_footer_cta_variant ) {
+			$mrn_footer_cta_link = isset( $mrn_footer_options[ 'footer_cta_' . $mrn_footer_cta_variant . '_link' ] ) && is_array( $mrn_footer_options[ 'footer_cta_' . $mrn_footer_cta_variant . '_link' ] ) ? $mrn_footer_options[ 'footer_cta_' . $mrn_footer_cta_variant . '_link' ] : array();
+			$mrn_footer_cta_html = mrn_base_stack_get_theme_header_footer_link_markup( $mrn_footer_cta_link, 'mrn-site-footer__cta-link mrn-site-footer__cta-link--' . $mrn_footer_cta_variant );
+			if ( '' !== $mrn_footer_cta_html ) {
+				$mrn_footer_cta_links[] = $mrn_footer_cta_html;
+			}
+		}
+	}
+	$mrn_show_footer_cta          = '' !== $mrn_footer_cta_heading || ! empty( $mrn_footer_cta_links );
+	$mrn_footer_signup_markup     = ! empty( $mrn_footer_options['footer_show_signup'] ) && function_exists( 'mrn_base_stack_get_footer_signup_markup' ) ? mrn_base_stack_get_footer_signup_markup( isset( $mrn_footer_options['footer_signup_shortcode'] ) ? $mrn_footer_options['footer_signup_shortcode'] : '' ) : '';
 	$mrn_footer_body_rows         = array(
 		array(
 			'show'       => $mrn_show_primary_menu,
@@ -51,6 +65,7 @@
 			'menu_id'    => 'footer-primary-menu',
 			'menu_class' => 'menu',
 			'aria_label' => __( 'Footer primary menu', 'mrn-base-stack' ),
+			'heading'    => isset( $mrn_footer_options['footer_primary_menu_heading'] ) ? (string) $mrn_footer_options['footer_primary_menu_heading'] : '',
 		),
 		array(
 			'show'       => $mrn_show_secondary_menu,
@@ -59,6 +74,7 @@
 			'menu_id'    => 'footer-secondary-menu',
 			'menu_class' => 'menu',
 			'aria_label' => __( 'Footer secondary menu', 'mrn-base-stack' ),
+			'heading'    => isset( $mrn_footer_options['footer_secondary_menu_heading'] ) ? (string) $mrn_footer_options['footer_secondary_menu_heading'] : '',
 		),
 	);
 	$mrn_footer_rows              = array(
@@ -77,6 +93,7 @@
 			'style'      => $mrn_footer_social_icon_style,
 			'renderer'   => 'configured_social_links',
 			'aria_label' => __( 'Footer social menu', 'mrn-base-stack' ),
+			'heading'    => isset( $mrn_footer_options['footer_social_heading'] ) ? (string) $mrn_footer_options['footer_social_heading'] : '',
 		),
 		array(
 			'show'       => $mrn_show_privacy_links,
@@ -98,6 +115,13 @@
 	};
 	/* translators: %s: Site name. */
 	$mrn_footer_home_label = sprintf( __( '%s home', 'mrn-base-stack' ), get_bloginfo( 'name' ) );
+
+	/**
+	 * Fires before the site footer, after the page content.
+	 *
+	 * Lets a child theme close wrappers it opened on mrn_base_stack_after_site_header.
+	 */
+	do_action( 'mrn_base_stack_before_site_footer' );
 	?>
 
 		<footer
@@ -108,7 +132,7 @@
 				echo '' !== $mrn_footer_attribute_html ? ' ' . $mrn_footer_attribute_html : '';
 			?>
 		>
-		<?php if ( function_exists( 'mrn_base_stack_image_has_content' ) && mrn_base_stack_image_has_content( $mrn_footer_logo ) ) : ?>
+		<?php if ( empty( $mrn_footer_options['footer_hide_brand'] ) && function_exists( 'mrn_base_stack_image_has_content' ) && mrn_base_stack_image_has_content( $mrn_footer_logo ) ) : ?>
 			<div class="mrn-theme-hf-layout-grid__item mrn-theme-hf-layout-grid__item--footer-brand mrn-site-footer__brand" data-mrn-layout-slot="footer" data-mrn-layout-item="footer_brand"<?php echo '' !== $mrn_footer_grid_item_style( 'footer_brand' ) ? ' style="' . esc_attr( $mrn_footer_grid_item_style( 'footer_brand' ) ) . '"' : ''; ?>>
 				<a class="custom-logo-link mrn-site-logo-link" href="<?php echo esc_url( home_url( '/' ) ); ?>" rel="home" aria-label="<?php echo esc_attr( $mrn_footer_home_label ); ?>">
 					<?php
@@ -132,6 +156,19 @@
 			</div>
 		<?php endif; ?>
 
+		<?php if ( $mrn_show_footer_cta ) : ?>
+			<div class="mrn-theme-hf-layout-grid__item mrn-theme-hf-layout-grid__item--footer-cta mrn-site-footer__cta" data-mrn-layout-slot="footer-cta" data-mrn-layout-item="footer_cta"<?php echo '' !== $mrn_footer_grid_item_style( 'footer_cta' ) ? ' style="' . esc_attr( $mrn_footer_grid_item_style( 'footer_cta' ) ) . '"' : ''; ?>>
+				<?php if ( '' !== $mrn_footer_cta_heading ) : ?>
+					<h2 class="mrn-site-footer__cta-heading"><?php echo esc_html( $mrn_footer_cta_heading ); ?></h2>
+				<?php endif; ?>
+				<?php if ( ! empty( $mrn_footer_cta_links ) ) : ?>
+					<div class="mrn-site-footer__cta-links">
+						<?php echo implode( '', $mrn_footer_cta_links ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Link helper escapes the URL, target and title. ?>
+					</div>
+				<?php endif; ?>
+			</div>
+		<?php endif; ?>
+
 		<?php if ( $mrn_show_business_profile ) : ?>
 			<div class="mrn-theme-hf-layout-grid__item mrn-theme-hf-layout-grid__item--business-profile mrn-site-footer__profile" data-mrn-layout-slot="business-profile" data-mrn-layout-item="business_profile"<?php echo '' !== $mrn_footer_grid_item_style( 'business_profile' ) ? ' style="' . esc_attr( $mrn_footer_grid_item_style( 'business_profile' ) ) . '"' : ''; ?>>
 				<?php echo esc_html( $mrn_business_information['business_profile'] ); ?>
@@ -149,6 +186,13 @@
 			<div class="mrn-theme-hf-layout-grid__item mrn-theme-hf-layout-grid__item--text-phone mrn-site-footer__contact-item" data-mrn-layout-slot="text-phone" data-mrn-layout-item="text_phone"<?php echo '' !== $mrn_footer_grid_item_style( 'text_phone' ) ? ' style="' . esc_attr( $mrn_footer_grid_item_style( 'text_phone' ) ) . '"' : ''; ?>>
 				<strong><?php esc_html_e( 'Text', 'mrn-base-stack' ); ?>:</strong>
 				<a href="<?php echo esc_url( $mrn_business_information['text_phone_uri'] ); ?>"><?php echo esc_html( $mrn_business_information['text_phone'] ); ?></a>
+			</div>
+		<?php endif; ?>
+
+		<?php if ( '' !== $mrn_footer_email ) : ?>
+			<div class="mrn-theme-hf-layout-grid__item mrn-theme-hf-layout-grid__item--business-email mrn-site-footer__contact-item mrn-site-footer__email" data-mrn-layout-slot="business-email" data-mrn-layout-item="business_email"<?php echo '' !== $mrn_footer_grid_item_style( 'business_email' ) ? ' style="' . esc_attr( $mrn_footer_grid_item_style( 'business_email' ) ) . '"' : ''; ?>>
+				<strong><?php esc_html_e( 'Email', 'mrn-base-stack' ); ?>:</strong>
+				<a href="<?php echo esc_attr( 'mailto:' . antispambot( $mrn_footer_email ) ); ?>"><?php echo esc_html( antispambot( $mrn_footer_email ) ); ?></a>
 			</div>
 		<?php endif; ?>
 
@@ -179,6 +223,9 @@
 			$mrn_footer_body_item_key = 'primary' === $mrn_footer_body_row['modifier'] ? 'footer_primary_menu' : 'footer_secondary_menu';
 			?>
 			<nav class="mrn-theme-hf-layout-grid__item mrn-theme-hf-layout-grid__item--<?php echo esc_attr( $mrn_footer_body_item_key ); ?> mrn-site-footer__nav mrn-site-footer__nav--<?php echo esc_attr( $mrn_footer_body_row['modifier'] ); ?>" data-mrn-layout-slot="<?php echo esc_attr( $mrn_footer_body_row['modifier'] ); ?>" data-mrn-layout-item="<?php echo esc_attr( $mrn_footer_body_item_key ); ?>" aria-label="<?php echo esc_attr( $mrn_footer_body_row['aria_label'] ); ?>"<?php echo '' !== $mrn_footer_grid_item_style( $mrn_footer_body_item_key ) ? ' style="' . esc_attr( $mrn_footer_grid_item_style( $mrn_footer_body_item_key ) ) . '"' : ''; ?>>
+				<?php if ( ! empty( $mrn_footer_body_row['heading'] ) ) : ?>
+					<h2 class="mrn-site-footer__nav-heading"><?php echo esc_html( $mrn_footer_body_row['heading'] ); ?></h2>
+				<?php endif; ?>
 				<?php
 				wp_nav_menu(
 					array(
@@ -205,6 +252,9 @@
 			$mrn_footer_nav_style = ! empty( $mrn_footer_row['style'] ) ? (string) $mrn_footer_row['style'] : '';
 			?>
 			<nav class="mrn-theme-hf-layout-grid__item mrn-theme-hf-layout-grid__item--<?php echo esc_attr( $mrn_footer_item_key ); ?> <?php echo esc_attr( $mrn_footer_nav_class ); ?>" data-mrn-layout-slot="<?php echo esc_attr( $mrn_footer_row['modifier'] ); ?>" data-mrn-layout-item="<?php echo esc_attr( $mrn_footer_item_key ); ?>" aria-label="<?php echo esc_attr( $mrn_footer_row['aria_label'] ); ?>"<?php echo '' !== $mrn_footer_grid_item_style( $mrn_footer_item_key ) || '' !== $mrn_footer_nav_style ? ' style="' . esc_attr( trim( $mrn_footer_grid_item_style( $mrn_footer_item_key ) . ' ' . $mrn_footer_nav_style ) ) . '"' : ''; ?>>
+				<?php if ( ! empty( $mrn_footer_row['heading'] ) ) : ?>
+					<h2 class="mrn-site-footer__nav-heading"><?php echo esc_html( $mrn_footer_row['heading'] ); ?></h2>
+				<?php endif; ?>
 				<?php
 				if ( isset( $mrn_footer_row['renderer'] ) && 'configured_social_links' === $mrn_footer_row['renderer'] ) {
 					mrn_base_stack_render_social_links(
@@ -225,6 +275,12 @@
 				?>
 			</nav>
 		<?php endforeach; ?>
+
+		<?php if ( '' !== $mrn_footer_signup_markup ) : ?>
+			<div class="mrn-theme-hf-layout-grid__item mrn-theme-hf-layout-grid__item--footer-signup mrn-site-footer__signup" data-mrn-layout-slot="footer-signup" data-mrn-layout-item="footer_signup"<?php echo '' !== $mrn_footer_grid_item_style( 'footer_signup' ) ? ' style="' . esc_attr( $mrn_footer_grid_item_style( 'footer_signup' ) ) . '"' : ''; ?>>
+				<?php echo $mrn_footer_signup_markup; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Output of an active plugin's registered form shortcode. ?>
+			</div>
+		<?php endif; ?>
 
 		<div class="mrn-theme-hf-layout-grid__item mrn-theme-hf-layout-grid__item--copyright site-info" data-mrn-layout-slot="copyright" data-mrn-layout-item="copyright"<?php echo '' !== $mrn_footer_grid_item_style( 'copyright' ) ? ' style="' . esc_attr( $mrn_footer_grid_item_style( 'copyright' ) ) . '"' : ''; ?>>
 			<?php if ( '' !== $mrn_footer_legal_text ) : ?>

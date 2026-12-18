@@ -4,7 +4,7 @@ Theme URI: https://mrndev.io/
 Author: MRN Web Designs
 Author URI: https://mrndev.io/
 Description: Stack starter theme for MRN sites. Includes builder-aware templates, reusable-block support, and a clean development shell for site builds.
-Version: 1.7.0
+Version: 1.8.0
 Tested up to: 6.8
 Requires PHP: 8.0
 License: GNU General Public License v2 or later
@@ -4395,6 +4395,42 @@ button.mrn-ui__link--button {
 
 .mrn-site-footer__hours-row {
 	margin-bottom: 0.5rem;
+}
+
+.mrn-site-header__cta,
+.mrn-site-footer__cta-links {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.75rem;
+}
+
+.mrn-site-header__cta-link,
+.mrn-site-footer__cta-link {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 44px;
+	padding: 0.6rem 1.25rem;
+	border: 2px solid currentColor;
+	border-radius: 999px;
+	color: inherit;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.mrn-site-footer__cta-heading,
+.mrn-site-footer__nav-heading {
+	margin: 0 0 0.75rem;
+	font-size: 1.125rem;
+}
+
+.mrn-site-footer__cta-heading {
+	font-size: 1.5rem;
+}
+
+.mrn-site-footer__signup {
+	margin: 0 0 0.85rem;
 }
 
 .mrn-site-footer__nav .menu,
