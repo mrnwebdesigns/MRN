@@ -24,11 +24,23 @@ function run({combined=false,protectedQa=true,mutate=()=>{}}={}){
   return {status:result.status,lines:readFileSync(output,'utf8').trim().split('\n')};
  }finally{rmSync(root,{recursive:true,force:true});}
 }
-test('actual workflow input step preserves legacy pins and binds the separate fixture composer',()=>{
- const legacy=run();assert.equal(legacy.status,0);assert.equal(legacy.lines.length,3);
- const combined=run({combined:true});assert.equal(combined.status,0);assert.equal(combined.lines.length,4);
- assert.ok(combined.lines.includes('providerFixture='+fixture.commit));
- const preview=run({protectedQa:false});assert.equal(preview.status,0);assert.equal(preview.lines.length,3);
+test('actual workflow input step preserves all source outputs and separately pins the qualified runtime',()=>{
+ const runtime=files['protected-editorial-sources.json'].transport.commit;
+ const output=result=>{
+  assert.equal(result.status,0);
+  const entries=result.lines.map(line=>line.split('='));
+  assert.equal(new Set(entries.map(([key])=>key)).size,entries.length);
+  return Object.fromEntries(entries);
+ };
+ for(const protectedQa of [false,true]){
+  const source=files[protectedQa?'protected-editorial-sources.json':'editorial-sources.json'];
+  const expected={provider:source.provider.commit,runner:source.runner.commit,transport:source.transport.commit,runtimeTransport:runtime};
+  assert.deepEqual(output(run({protectedQa})),expected);
+ }
+ const combined=output(run({combined:true}));
+ const source=files['protected-editorial-sources.json'];
+ assert.deepEqual(combined,{provider:'a'.repeat(40),runner:source.runner.commit,transport:source.transport.commit,
+  runtimeTransport:runtime,providerFixture:fixture.commit});
 });
 test('actual workflow rejects foreign, stale, open or preview-only fixture composition before checkout',()=>{
  for(const mutate of [

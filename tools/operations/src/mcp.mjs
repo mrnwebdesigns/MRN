@@ -73,6 +73,9 @@ export function createMcp(service, actor, { publicUrl } = {}) {
   const register = (name, description, schema, readOnlyHint, fn) => {
     if ((readOnly && !publishedReads.has(name)) || (editorialPublication && !editorialTools.has(name))
       || (!codeInspection && name === 'inspect_website_code')) return;
+    // Preserve the existing individually correlated read receipts when the
+    // same seven reads are published alongside protected content tools.
+    const auditedRead = readOnly || (editorialPublication && publishedReads.has(name));
     const annotations = { readOnlyHint,
       destructiveHint: ['execute_operation', 'reconcile_operation', 'approve_code_source'].includes(name),
       idempotentHint: readOnlyHint || name.startsWith('prepare_content_') || ['prepare_repair', 'prepare_rollback', 'prepare_code_edit', 'approve_operation', 'execute_operation', 'reconcile_operation'].includes(name),
@@ -87,9 +90,9 @@ export function createMcp(service, actor, { publicUrl } = {}) {
       try {
         authorizeMember();
         if (toolNeedsWriteScope(name)) requireWriteScope(actor);
-        const trace = readOnly ? await traceProviderReads(actor, () => fn(args)) : { value: await fn(args), ids: [] };
+        const trace = auditedRead ? await traceProviderReads(actor, () => fn(args)) : { value: await fn(args), ids: [] };
         let result = trace.value, receipt;
-        if (readOnly) {
+        if (auditedRead) {
           await service.verifyStaff(actor);
           authorizeMember();
           const audited = args.website ? service.registry.resolve(actor, args.website, args.environment) : result?.target || { url: 'mainwp://portfolio' };

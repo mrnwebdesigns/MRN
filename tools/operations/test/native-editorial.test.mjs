@@ -1,7 +1,8 @@
 // Offline composition boundaries only; this is never native acceptance evidence.
 import test from 'node:test';
 import { generateKeyPair, jwtVerify, SignJWT } from 'jose';
-import { nativeEditorialRequester } from './runtime/native-editorial.mjs';
+import { nativeEditorialRequester, nativeEditorialPublication, nativeEditorialReadReceipt } from './runtime/native-editorial.mjs';
+import { Store } from '../src/store.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -376,4 +377,73 @@ test('native requester preserves an authentication rejection without automatic r
   assert.deepEqual(await request('tools/list', {}), { status: 401 });
   assert.equal(tokens, 1); assert.equal(calls, 1);
   assert.throws(() => nativeEditorialRequester(() => {}, () => {}, '999999'), /NATIVE_EDITORIAL_REQUESTER/);
+});
+
+
+test('keyless core previews reuse the restricted editorial publication and cannot enable execution', () => {
+  const service = () => ({ registry: { approvedTeam: true }, verifyStaff() {}, contentWorkflow: {},
+    readOnlySurface: false, readOnlyCodeInspection: true, writesEnabled: true });
+  const preview = service(), originalWorkflow = preview.contentWorkflow;
+  nativeEditorialPublication(preview, true);
+  assert.equal(preview.editorialSurface, true);
+  assert.equal(preview.readOnlyCodeInspection, false);
+  assert.equal(preview.writesEnabled, false);
+  assert.equal(preview.contentWorkflow, originalWorkflow);
+  for (const initial of [false, true]) {
+    const execute = service(); execute.writesEnabled = initial;
+    nativeEditorialPublication(execute, false);
+    assert.equal(execute.writesEnabled, initial, 'Fixture configuration cannot grant execution');
+  }
+  for (const change of [{ readOnlySurface: true }, { registry: { approvedTeam: false } },
+    { verifyStaff: null }, { contentWorkflow: null }, { codeWorkflow: {} }]) {
+    const invalid = { ...service(), ...change };
+    assert.throws(() => nativeEditorialPublication(invalid, true));
+    assert.equal(invalid.editorialSurface, undefined);
+    assert.equal(invalid.writesEnabled, true);
+  }
+  assert.throws(() => nativeEditorialPublication(service(), '1'));
+});
+
+function readReceiptFixture(t, { history = false } = {}) {
+  // Offline verifier vectors use real disposable SQLite, not acceptance evidence.
+  const store = new Store(':memory:'); t.after(() => store.close());
+  const actor = { subject: 'google-oauth2|111111', googleSubject: '111111',
+    identityProvider: 'google-oauth2', verifiedEmail: 'alice@mrnwebdesigns.com' };
+  const name = history ? 'website_history' : 'read_website_content';
+  const id = '00000000-0000-4000-8000-000000000001', ids = history ? [] : [id];
+  const seq = store.audit(actor, { url: 'https://child.fixture.example.invalid' }, '', 'readonly:' + name, 'returned', ids);
+  const receipt = 'mrn-read:' + seq, text = JSON.stringify(history ? [] : { fixture: 'Complete data é雪', auditReceipt: receipt });
+  const response = { status: 200, body: { result: { _meta: { 'mrn/auditReceipt': receipt }, content: [{ type: 'text', text }] } } };
+  const requests = history ? [] : [{ requestId: id, status: 200, subject: actor.subject,
+    path: '/wp-json/wp-abilities/v1/abilities/mrn-mainwp/read-delegated-operation-v1/run' }];
+  let observed = 0;
+  return { input: { name, response, store, requests, auditRequests(rows) {
+    assert.deepEqual(rows, requests); observed++; return rows.length;
+  } }, seq, text, observed: () => observed };
+}
+test('native read verifier requires the actual SQLite actor and matching independent provider observations', t => {
+  const f = readReceiptFixture(t), result = nativeEditorialReadReceipt(f.input);
+  assert.equal(result.providerReadCount, 1);
+  assert.equal(result.independentProviderAudits, 1);
+  assert.equal(f.observed(), 1);
+  assert.equal(f.input.response.body.result.content[0].text, f.text);
+  const history = readReceiptFixture(t, { history: true }), stored = nativeEditorialReadReceipt(history.input);
+  assert.equal(stored.providerReadCount, 0);
+  assert.equal(stored.independentProviderAudits, 0);
+  assert.equal(history.observed(), 0, 'Never fabricate a provider request for local history');
+});
+test('native read verifier rejects missing receipts, substituted actors, replayed IDs and unmatched audit evidence', t => {
+  for (const mutate of [
+    f => { delete f.input.response.body.result._meta['mrn/auditReceipt']; },
+    f => { f.input.store.db.prepare('UPDATE audit SET subject=? WHERE seq=?').run('google-oauth2|222222', f.seq); },
+    f => { const identity = JSON.parse(f.input.store.db.prepare('SELECT identity FROM audit WHERE seq=?').get(f.seq).identity);
+      identity.googleSubject = '222222'; f.input.store.db.prepare('UPDATE audit SET identity=? WHERE seq=?').run(JSON.stringify(identity), f.seq); },
+    f => { f.input.requests[0].subject = 'google-oauth2|222222'; },
+    f => { f.input.requests.push({ ...f.input.requests[0] }); },
+    f => { f.input.auditRequests = () => 0; },
+    f => { f.input.response.body.result.content[0].text = JSON.stringify({ auditReceipt: 'mrn-read:999' }); },
+  ]) {
+    const f = readReceiptFixture(t); mutate(f);
+    assert.throws(() => nativeEditorialReadReceipt(f.input));
+  }
 });
