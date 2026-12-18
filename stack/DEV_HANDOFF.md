@@ -337,11 +337,26 @@ Current footer option toggles:
 - `footer_show_address`
 - `footer_show_business_hours`
 - `footer_show_social_links`
+- `footer_show_business_email` (Public Email from `Business Information`)
+- `footer_show_cta`
+- `footer_show_signup`
 
-Current footer text fields:
+Current footer text fields (`Footer Copy` page, editable by content editors):
 
 - `footer_copyright_text`
 - `footer_legal_text`
+- `footer_cta_heading`, `footer_cta_primary_link`, `footer_cta_secondary_link`
+- `footer_primary_menu_heading`, `footer_secondary_menu_heading`, `footer_social_heading`
+- `footer_signup_shortcode` (one shortcode of an active plugin; anything else renders nothing)
+
+Child-theme hooks around the page content:
+
+- `mrn_base_stack_after_site_header` fires after the header and primary navigation
+- `mrn_base_stack_before_site_footer` fires before the footer
+
+Header button (`Theme Header/Footer` > Header):
+
+- `header_show_cta` and `header_cta_link` render the `header_cta` layout item
 
 Footer data sources:
 
@@ -354,6 +369,9 @@ Footer helpers:
 - `mrn_base_stack_get_business_address_lines()`
 - `mrn_base_stack_get_business_hours_display_rows()`
 - `mrn_base_stack_get_footer_copyright_text()`
+- `mrn_base_stack_get_business_public_email()`
+- `mrn_base_stack_get_theme_header_footer_link_markup()`
+- `mrn_base_stack_get_footer_signup_markup()`
 - `mrn_base_stack_render_social_links()`
 
 ## Site Styles And Tokens

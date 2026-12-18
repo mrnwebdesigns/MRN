@@ -45,7 +45,7 @@
 		$mrn_show_header_tagline           = ! empty( $mrn_header_options['header_show_tagline'] ) && ( '' !== $mrn_base_stack_description || is_customize_preview() );
 		$mrn_header_layout_grid            = isset( $mrn_header_options['header_layout_grid'] ) && is_array( $mrn_header_options['header_layout_grid'] ) ? $mrn_header_options['header_layout_grid'] : ( function_exists( 'mrn_base_stack_get_theme_header_footer_layout_grid' ) ? mrn_base_stack_get_theme_header_footer_layout_grid( 'header' ) : array() );
 		$mrn_header_use_layout_grid        = ! isset( $mrn_header_options['header_use_layout_grid'] ) || ! empty( $mrn_header_options['header_use_layout_grid'] );
-		$mrn_header_default_layout_order   = function_exists( 'mrn_base_stack_get_default_theme_header_footer_layout_order' ) ? mrn_base_stack_get_default_theme_header_footer_layout_order( 'header' ) : array( 'secondary_menu', 'header_utility_message', 'header_brand', 'header_tagline', 'business_profile', 'business_phone', 'search', 'header_tertiary_menu' );
+		$mrn_header_default_layout_order   = function_exists( 'mrn_base_stack_get_default_theme_header_footer_layout_order' ) ? mrn_base_stack_get_default_theme_header_footer_layout_order( 'header' ) : array( 'secondary_menu', 'header_utility_message', 'header_brand', 'header_tagline', 'business_profile', 'business_phone', 'search', 'header_tertiary_menu', 'header_cta' );
 		$mrn_header_layout_order           = isset( $mrn_header_options['header_layout_order'] ) && is_array( $mrn_header_options['header_layout_order'] ) ? $mrn_header_options['header_layout_order'] : ( function_exists( 'mrn_base_stack_get_theme_header_footer_layout_order' ) ? mrn_base_stack_get_theme_header_footer_layout_order( 'header' ) : $mrn_header_default_layout_order );
 		$mrn_header_layout_order           = ! empty( $mrn_header_layout_order ) ? $mrn_header_layout_order : $mrn_header_default_layout_order;
 		$mrn_header_attributes             = function_exists( 'mrn_base_stack_get_theme_header_footer_shell_attributes' ) ? mrn_base_stack_get_theme_header_footer_shell_attributes( 'header', $mrn_header_options, $mrn_header_layout_grid, $mrn_header_use_layout_grid ) : array();
@@ -117,7 +117,8 @@
 		);
 		/* translators: %s: Site name. */
 		$mrn_header_home_label  = sprintf( __( '%s home', 'mrn-base-stack' ), get_bloginfo( 'name' ) );
-		$mrn_header_render_item = static function ( $mrn_header_item_key ) use ( $mrn_header_item_attributes, $mrn_has_header_menu_rows, $mrn_header_rows, $mrn_business_logo, $mrn_has_custom_logo, $mrn_header_home_label, $mrn_show_header_tagline, $mrn_base_stack_description, $mrn_show_business_profile, $mrn_business_information, $mrn_show_business_phone, $mrn_show_search, $mrn_show_tertiary_menu, $mrn_header_tertiary_location ) {
+		$mrn_header_cta_markup  = ! empty( $mrn_header_options['header_show_cta'] ) && ! empty( $mrn_header_options['header_cta_link'] ) && function_exists( 'mrn_base_stack_get_theme_header_footer_link_markup' ) ? mrn_base_stack_get_theme_header_footer_link_markup( $mrn_header_options['header_cta_link'], 'mrn-site-header__cta-link' ) : '';
+		$mrn_header_render_item = static function ( $mrn_header_item_key ) use ( $mrn_header_cta_markup, $mrn_header_item_attributes, $mrn_has_header_menu_rows, $mrn_header_rows, $mrn_business_logo, $mrn_has_custom_logo, $mrn_header_home_label, $mrn_show_header_tagline, $mrn_base_stack_description, $mrn_show_business_profile, $mrn_business_information, $mrn_show_business_phone, $mrn_show_search, $mrn_show_tertiary_menu, $mrn_header_tertiary_location ) {
 			switch ( $mrn_header_item_key ) {
 				case 'secondary_menu':
 					if ( ! $mrn_has_header_menu_rows ) {
@@ -263,6 +264,17 @@
 					</div>
 					<?php
 					break;
+
+				case 'header_cta':
+					if ( '' === $mrn_header_cta_markup ) {
+						return;
+					}
+					?>
+					<div <?php echo $mrn_header_item_attributes( 'header_cta', 'header-cta', 'mrn-site-header__cta' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Attribute helper escapes attribute names and values. ?>>
+						<?php echo $mrn_header_cta_markup; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Link helper escapes the URL, target and title. ?>
+					</div>
+					<?php
+					break;
 			}
 		};
 		?>
@@ -340,3 +352,11 @@
 				<?php endif; ?>
 			</nav><!-- #site-navigation -->
 		<?php endif; ?>
+		<?php
+		/**
+		 * Fires after the site header and primary navigation, before the page content.
+		 *
+		 * Lets a child theme add a site-wide bar (for example breadcrumbs) or open a content wrapper.
+		 */
+		do_action( 'mrn_base_stack_after_site_header' );
+		?>

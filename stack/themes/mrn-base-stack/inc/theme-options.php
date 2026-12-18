@@ -868,6 +868,13 @@ function mrn_base_stack_get_theme_header_footer_config_field_groups( $section ) 
 					'field_mrn_theme_header_search_media_icon',
 				),
 			),
+			'button' => array(
+				'label'  => __( 'Button', 'mrn-base-stack' ),
+				'fields' => array(
+					'field_mrn_theme_header_show_cta',
+					'field_mrn_theme_header_cta_link',
+				),
+			),
 		);
 	}
 
@@ -885,6 +892,7 @@ function mrn_base_stack_get_theme_header_footer_config_field_groups( $section ) 
 			'site_identity' => array(
 				'label'  => __( 'Site Identity', 'mrn-base-stack' ),
 				'fields' => array(
+					'field_mrn_theme_footer_hide_brand',
 					'field_mrn_theme_footer_show_tagline',
 				),
 			),
@@ -905,6 +913,7 @@ function mrn_base_stack_get_theme_header_footer_config_field_groups( $section ) 
 					'field_mrn_theme_footer_show_text_phone',
 					'field_mrn_theme_footer_show_address',
 					'field_mrn_theme_footer_show_business_hours',
+					'field_mrn_theme_footer_show_business_email',
 				),
 			),
 			'social' => array(
@@ -913,6 +922,13 @@ function mrn_base_stack_get_theme_header_footer_config_field_groups( $section ) 
 					'field_mrn_theme_footer_show_social_menu',
 					'field_mrn_theme_footer_social_icon_color',
 					'field_mrn_theme_footer_social_icon_hover_color',
+				),
+			),
+			'cta' => array(
+				'label'  => __( 'Call to Action', 'mrn-base-stack' ),
+				'fields' => array(
+					'field_mrn_theme_footer_show_cta',
+					'field_mrn_theme_footer_show_signup',
 				),
 			),
 			'text' => array(
@@ -1164,6 +1180,7 @@ function mrn_base_stack_get_theme_header_footer_layout_items( $section ) {
 			'business_phone'         => __( 'Business Phone', 'mrn-base-stack' ),
 			'search'                 => __( 'Search', 'mrn-base-stack' ),
 			'header_tertiary_menu'   => __( 'Header Tertiary Menu', 'mrn-base-stack' ),
+			'header_cta'             => __( 'Header Button', 'mrn-base-stack' ),
 		);
 	}
 
@@ -1182,6 +1199,9 @@ function mrn_base_stack_get_theme_header_footer_layout_items( $section ) {
 			'social_media'          => __( 'Social Media', 'mrn-base-stack' ),
 			'privacy_center_links'  => __( 'Privacy Center Links', 'mrn-base-stack' ),
 			'copyright'             => __( 'Copyright', 'mrn-base-stack' ),
+			'footer_cta'            => __( 'Call to Action', 'mrn-base-stack' ),
+			'business_email'        => __( 'Business Email', 'mrn-base-stack' ),
+			'footer_signup'         => __( 'Signup Form', 'mrn-base-stack' ),
 		);
 	}
 
@@ -1208,6 +1228,7 @@ function mrn_base_stack_get_theme_header_footer_layout_item_toggle_fields( $sect
 			'business_profile'     => 'header_show_business_profile',
 			'business_phone'       => 'header_show_business_phone',
 			'search'               => 'header_show_search',
+			'header_cta'           => 'header_show_cta',
 		);
 	}
 
@@ -1224,6 +1245,9 @@ function mrn_base_stack_get_theme_header_footer_layout_item_toggle_fields( $sect
 			'footer_tertiary_menu'  => 'footer_show_tertiary_menu',
 			'social_media'          => 'footer_show_social_menu',
 			'privacy_center_links'  => 'footer_show_privacy_center_links',
+			'footer_cta'            => 'footer_show_cta',
+			'business_email'        => 'footer_show_business_email',
+			'footer_signup'         => 'footer_show_signup',
 		);
 	}
 
@@ -1242,12 +1266,35 @@ function mrn_base_stack_is_theme_header_footer_layout_item_enabled( $section, $i
 	$section       = sanitize_key( (string) $section );
 	$item_key      = sanitize_key( (string) $item_key );
 	$toggle_fields = mrn_base_stack_get_theme_header_footer_layout_item_toggle_fields( $section );
+	$inverted      = false;
+
+	// The footer logo shows by default; sites opt out with a hide switch so unsaved sites keep it.
+	if ( 'footer' === $section && 'footer_brand' === $item_key ) {
+		$toggle_fields[ $item_key ] = 'footer_hide_brand';
+		$inverted                   = true;
+	}
 
 	if ( empty( $toggle_fields[ $item_key ] ) ) {
 		return true;
 	}
 
 	$field_name = $toggle_fields[ $item_key ];
+	if ( $inverted ) {
+		return ! mrn_base_stack_theme_header_footer_switch_is_on( $field_name, $options );
+	}
+
+	return mrn_base_stack_theme_header_footer_switch_is_on( $field_name, $options );
+}
+
+/**
+ * Return whether a Header/Footer true/false switch is on, honoring an in-flight admin save.
+ *
+ * @param string     $field_name Switch field name.
+ * @param array|null $options    Optional options payload.
+ * @return bool
+ */
+function mrn_base_stack_theme_header_footer_switch_is_on( $field_name, $options = null ) {
+	$field_name = sanitize_key( (string) $field_name );
 	$field_key  = 'field_mrn_theme_' . $field_name;
 
 	if ( isset( $_POST['acf'] ) && is_array( $_POST['acf'] ) && array_key_exists( $field_key, $_POST['acf'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
@@ -1414,6 +1461,11 @@ function mrn_base_stack_get_default_theme_header_footer_layout_grid( $section ) 
 					'column'     => 1,
 					'columnSpan' => 3,
 				),
+				'header_cta' => array(
+					'row'        => 3,
+					'column'     => 1,
+					'columnSpan' => 1,
+				),
 			),
 		);
 	}
@@ -1487,6 +1539,21 @@ function mrn_base_stack_get_default_theme_header_footer_layout_grid( $section ) 
 					'row'        => 6,
 					'column'     => 1,
 					'columnSpan' => 3,
+				),
+				'footer_cta' => array(
+					'row'        => 7,
+					'column'     => 1,
+					'columnSpan' => 1,
+				),
+				'business_email' => array(
+					'row'        => 7,
+					'column'     => 2,
+					'columnSpan' => 1,
+				),
+				'footer_signup' => array(
+					'row'        => 7,
+					'column'     => 3,
+					'columnSpan' => 1,
 				),
 			),
 		);
@@ -2831,6 +2898,32 @@ function mrn_base_stack_register_theme_options_field_groups() {
 						'ui'            => 1,
 					),
 					array(
+						'key'           => 'field_mrn_theme_header_show_cta',
+						'label'         => __( 'Show Header Button', 'mrn-base-stack' ),
+						'name'          => 'header_show_cta',
+						'type'          => 'true_false',
+						'instructions'  => __( 'Shows one button link in the header, such as Contact Us.', 'mrn-base-stack' ),
+						'required'      => 0,
+						'default_value' => 0,
+						'ui'            => 1,
+					),
+					array(
+						'key'               => 'field_mrn_theme_header_cta_link',
+						'label'             => __( 'Header Button Link', 'mrn-base-stack' ),
+						'name'              => 'header_cta_link',
+						'type'              => 'link',
+						'return_format'     => 'array',
+						'conditional_logic' => array(
+							array(
+								array(
+									'field'    => 'field_mrn_theme_header_show_cta',
+									'operator' => '==',
+									'value'    => '1',
+								),
+							),
+						),
+					),
+					array(
 						'key'       => 'field_mrn_theme_footer_tab',
 						'label'     => __( 'Footer', 'mrn-base-stack' ),
 						'name'      => '',
@@ -2990,6 +3083,42 @@ function mrn_base_stack_register_theme_options_field_groups() {
 						'default_value' => 0,
 						'ui'            => 1,
 					),
+					array(
+						'key'           => 'field_mrn_theme_footer_hide_brand',
+						'label'         => __( 'Hide Footer Logo', 'mrn-base-stack' ),
+						'name'          => 'footer_hide_brand',
+						'type'          => 'true_false',
+						'instructions'  => __( 'Leaves the Business Information logo out of the footer.', 'mrn-base-stack' ),
+						'default_value' => 0,
+						'ui'            => 1,
+					),
+					array(
+						'key'           => 'field_mrn_theme_footer_show_business_email',
+						'label'         => __( 'Show Business Email', 'mrn-base-stack' ),
+						'name'          => 'footer_show_business_email',
+						'type'          => 'true_false',
+						'instructions'  => __( 'Pulls the Public Email value from Business Information.', 'mrn-base-stack' ),
+						'default_value' => 0,
+						'ui'            => 1,
+					),
+					array(
+						'key'           => 'field_mrn_theme_footer_show_cta',
+						'label'         => __( 'Show Call to Action', 'mrn-base-stack' ),
+						'name'          => 'footer_show_cta',
+						'type'          => 'true_false',
+						'instructions'  => __( 'Shows the Footer Copy call-to-action heading and buttons.', 'mrn-base-stack' ),
+						'default_value' => 0,
+						'ui'            => 1,
+					),
+					array(
+						'key'           => 'field_mrn_theme_footer_show_signup',
+						'label'         => __( 'Show Signup Form', 'mrn-base-stack' ),
+						'name'          => 'footer_show_signup',
+						'type'          => 'true_false',
+						'instructions'  => __( 'Shows the Footer Copy signup form shortcode.', 'mrn-base-stack' ),
+						'default_value' => 0,
+						'ui'            => 1,
+					),
 				)
 			),
 			'location'              => array(
@@ -3031,6 +3160,64 @@ function mrn_base_stack_register_theme_options_field_groups() {
 					'instructions'  => __( 'Optional legal/supporting text below the footer menus.', 'mrn-base-stack' ),
 					'rows'          => 3,
 					'new_lines'     => 'br',
+					'default_value' => '',
+				),
+				array(
+					'key'           => 'field_mrn_theme_footer_cta_heading',
+					'label'         => __( 'Call to Action Heading', 'mrn-base-stack' ),
+					'name'          => 'footer_cta_heading',
+					'type'          => 'text',
+					'instructions'  => __( 'Shown when the footer Call to Action is turned on in Theme Header/Footer.', 'mrn-base-stack' ),
+					'default_value' => '',
+				),
+				array(
+					'key'           => 'field_mrn_theme_footer_cta_primary_link',
+					'label'         => __( 'Call to Action Primary Button', 'mrn-base-stack' ),
+					'name'          => 'footer_cta_primary_link',
+					'type'          => 'link',
+					'return_format' => 'array',
+					'wrapper'       => array( 'width' => '50' ),
+				),
+				array(
+					'key'           => 'field_mrn_theme_footer_cta_secondary_link',
+					'label'         => __( 'Call to Action Secondary Button', 'mrn-base-stack' ),
+					'name'          => 'footer_cta_secondary_link',
+					'type'          => 'link',
+					'return_format' => 'array',
+					'wrapper'       => array( 'width' => '50' ),
+				),
+				array(
+					'key'           => 'field_mrn_theme_footer_primary_menu_heading',
+					'label'         => __( 'Footer Primary Menu Heading', 'mrn-base-stack' ),
+					'name'          => 'footer_primary_menu_heading',
+					'type'          => 'text',
+					'instructions'  => __( 'Optional heading above the Footer Primary menu.', 'mrn-base-stack' ),
+					'default_value' => '',
+					'wrapper'       => array( 'width' => '50' ),
+				),
+				array(
+					'key'           => 'field_mrn_theme_footer_secondary_menu_heading',
+					'label'         => __( 'Footer Secondary Menu Heading', 'mrn-base-stack' ),
+					'name'          => 'footer_secondary_menu_heading',
+					'type'          => 'text',
+					'instructions'  => __( 'Optional heading above the Footer Secondary menu.', 'mrn-base-stack' ),
+					'default_value' => '',
+					'wrapper'       => array( 'width' => '50' ),
+				),
+				array(
+					'key'           => 'field_mrn_theme_footer_social_heading',
+					'label'         => __( 'Social Links Heading', 'mrn-base-stack' ),
+					'name'          => 'footer_social_heading',
+					'type'          => 'text',
+					'instructions'  => __( 'Optional heading above the footer social links.', 'mrn-base-stack' ),
+					'default_value' => '',
+				),
+				array(
+					'key'           => 'field_mrn_theme_footer_signup_shortcode',
+					'label'         => __( 'Signup Form Shortcode', 'mrn-base-stack' ),
+					'name'          => 'footer_signup_shortcode',
+					'type'          => 'text',
+					'instructions'  => __( 'One form shortcode from an active plugin, for example a newsletter form. Shown when the footer Signup Form is turned on in Theme Header/Footer.', 'mrn-base-stack' ),
 					'default_value' => '',
 				),
 			),
@@ -3996,6 +4183,8 @@ function mrn_base_stack_get_theme_header_footer_options() {
 			'header_search_media_icon'                   => null,
 			'header_show_business_phone'                 => false,
 			'header_show_business_profile'               => false,
+			'header_show_cta'                            => false,
+			'header_cta_link'                            => array(),
 			'header_content_width'                       => 'wide',
 			'header_use_layout_grid'                     => true,
 			'header_layout_grid'                         => mrn_base_stack_get_default_theme_header_footer_layout_grid( 'header' ),
@@ -4023,6 +4212,17 @@ function mrn_base_stack_get_theme_header_footer_options() {
 			'footer_show_social_links'                   => false,
 			'footer_copyright_text'                      => '',
 			'footer_legal_text'                          => '',
+			'footer_hide_brand'                          => false,
+			'footer_show_business_email'                 => false,
+			'footer_show_cta'                            => false,
+			'footer_show_signup'                         => false,
+			'footer_cta_heading'                         => '',
+			'footer_cta_primary_link'                    => array(),
+			'footer_cta_secondary_link'                  => array(),
+			'footer_primary_menu_heading'                => '',
+			'footer_secondary_menu_heading'              => '',
+			'footer_social_heading'                      => '',
+			'footer_signup_shortcode'                    => '',
 			'footer_content_width'                       => 'wide',
 			'footer_layout_grid'                         => mrn_base_stack_get_default_theme_header_footer_layout_grid( 'footer' ),
 		),
@@ -4117,6 +4317,8 @@ function mrn_base_stack_get_theme_header_footer_options() {
 		'header_search_media_icon'                   => $header_search_media_icon,
 		'header_show_business_phone'                 => (bool) get_field( 'header_show_business_phone', 'option' ),
 		'header_show_business_profile'               => (bool) get_field( 'header_show_business_profile', 'option' ),
+		'header_show_cta'                            => (bool) get_field( 'header_show_cta', 'option' ),
+		'header_cta_link'                            => mrn_base_stack_normalize_theme_header_footer_link( get_field( 'header_cta_link', 'option' ) ),
 		'header_content_width'                       => $header_content_width,
 		'header_use_layout_grid'                     => $header_use_layout_grid,
 		'header_layout_grid'                         => mrn_base_stack_get_theme_header_footer_layout_grid( 'header' ),
@@ -4143,6 +4345,17 @@ function mrn_base_stack_get_theme_header_footer_options() {
 		'footer_show_social_links'                   => (bool) get_field( 'footer_show_social_links', 'option' ),
 		'footer_copyright_text'                      => (string) get_field( 'footer_copyright_text', 'option' ),
 		'footer_legal_text'                          => (string) get_field( 'footer_legal_text', 'option' ),
+		'footer_hide_brand'                          => (bool) get_field( 'footer_hide_brand', 'option' ),
+		'footer_show_business_email'                 => (bool) get_field( 'footer_show_business_email', 'option' ),
+		'footer_show_cta'                            => (bool) get_field( 'footer_show_cta', 'option' ),
+		'footer_show_signup'                         => (bool) get_field( 'footer_show_signup', 'option' ),
+		'footer_cta_heading'                         => sanitize_text_field( (string) get_field( 'footer_cta_heading', 'option' ) ),
+		'footer_cta_primary_link'                    => mrn_base_stack_normalize_theme_header_footer_link( get_field( 'footer_cta_primary_link', 'option' ) ),
+		'footer_cta_secondary_link'                  => mrn_base_stack_normalize_theme_header_footer_link( get_field( 'footer_cta_secondary_link', 'option' ) ),
+		'footer_primary_menu_heading'                => sanitize_text_field( (string) get_field( 'footer_primary_menu_heading', 'option' ) ),
+		'footer_secondary_menu_heading'              => sanitize_text_field( (string) get_field( 'footer_secondary_menu_heading', 'option' ) ),
+		'footer_social_heading'                      => sanitize_text_field( (string) get_field( 'footer_social_heading', 'option' ) ),
+		'footer_signup_shortcode'                    => trim( (string) get_field( 'footer_signup_shortcode', 'option' ) ),
 		'footer_content_width'                       => $footer_content_width,
 		'footer_layout_grid'                         => mrn_base_stack_get_theme_header_footer_layout_grid( 'footer' ),
 	);
@@ -4154,6 +4367,80 @@ function mrn_base_stack_get_theme_header_footer_options() {
 	);
 
 	return wp_parse_args( $options, $defaults );
+}
+
+/**
+ * Normalize an ACF link value for a Header/Footer button.
+ *
+ * @param mixed $value Raw ACF link value.
+ * @return array<string, string> Empty when the link has no URL or no title.
+ */
+function mrn_base_stack_normalize_theme_header_footer_link( $value ) {
+	if ( ! is_array( $value ) ) {
+		return array();
+	}
+
+	$url    = isset( $value['url'] ) ? trim( (string) $value['url'] ) : '';
+	$title  = isset( $value['title'] ) ? trim( wp_strip_all_tags( (string) $value['title'] ) ) : '';
+	$target = isset( $value['target'] ) && '_blank' === $value['target'] ? '_blank' : '';
+
+	if ( '' === $url || '' === $title ) {
+		return array();
+	}
+
+	return array(
+		'url'    => $url,
+		'title'  => $title,
+		'target' => $target,
+	);
+}
+
+/**
+ * Return the escaped markup for a Header/Footer button link.
+ *
+ * @param array<string, string> $link  Normalized link.
+ * @param string                $class Link classes.
+ * @return string
+ */
+function mrn_base_stack_get_theme_header_footer_link_markup( array $link, $class ) {
+	if ( empty( $link['url'] ) || empty( $link['title'] ) ) {
+		return '';
+	}
+
+	$target = ! empty( $link['target'] ) ? ' target="_blank" rel="noopener"' : '';
+
+	return '<a class="' . esc_attr( (string) $class ) . '" href="' . esc_url( $link['url'] ) . '"' . $target . '>' . esc_html( $link['title'] ) . '</a>';
+}
+
+/**
+ * Return the public business email from Business Information.
+ *
+ * @return string Sanitized email, or an empty string.
+ */
+function mrn_base_stack_get_business_public_email() {
+	if ( ! function_exists( 'get_field' ) ) {
+		return '';
+	}
+
+	$email = sanitize_email( (string) get_field( 'schema_email', 'option' ) );
+
+	return is_email( $email ) ? $email : '';
+}
+
+/**
+ * Render the footer signup form from a single shortcode of an active plugin.
+ *
+ * @param string $shortcode Shortcode text from Footer Copy.
+ * @return string Rendered form markup, or an empty string.
+ */
+function mrn_base_stack_get_footer_signup_markup( $shortcode ) {
+	$shortcode = trim( (string) $shortcode );
+
+	if ( ! preg_match( '/^\[([a-zA-Z0-9_-]+)(?:\s[^\[\]]*)?\]$/', $shortcode, $matches ) || ! shortcode_exists( $matches[1] ) ) {
+		return '';
+	}
+
+	return (string) do_shortcode( $shortcode );
 }
 
 /**
