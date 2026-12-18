@@ -50,7 +50,7 @@ The Stack profile selects **38 standard plugins**. The plain profile selects **3
 ## Environment and ownership
 
 - Stack bootstrap activates MainWP Child Reports to collect site activity. Install MainWP Child during site enrollment and connect it to a MainWP Dashboard with Pro Reports to retrieve the activity.
-- Activate the MRN Base Stack Child 1.1.0 over parent 1.8.0. Child content remains site-owned.
+- Activate the MRN Base Stack Child 1.1.0 over parent 1.8.1. Child content remains site-owned.
 - Keep SEOPress Free/PRO 10.3 active for native editing. Development disables indexing, tracking and external jobs.
 - FluentSMTP 2.4.1 is installed and remains inactive throughout development bootstrap. Provider configuration and verified delivery belong to launch. Post SMTP is excluded from new defaults; existing mail settings and logs are retained for a separately approved cutover.
 - Converter for Media uses its native WebP/new-upload defaults and preserves originals. Host rewrite/codec support and real HTTP image delivery require verification before bulk conversion. AVIF is a separately licensed option.
