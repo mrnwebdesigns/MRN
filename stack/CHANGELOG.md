@@ -1,5 +1,10 @@
 # Stack Changelog
 
+## 2026.12.18-fleet-auto-1660852f3707
+
+- Automatic cumulative release from accepted source vector `d60336a380d714991023cdc62562b42e4b89f250d8daf95c93047c71df7a564e`.
+- Matching platform, Fleet and bootstrap distributions; site rollout remains separate.
+
 ## 2026.12.17-fleet-auto-2fc9f6a1ab62
 
 - Automatic cumulative release from accepted source vector `abf0de1accdfac8c9ff3f12d546ce38e27838c74981dfeee20f86f93cade6adf`.
