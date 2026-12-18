@@ -19,6 +19,7 @@ $mrn_detail_labels = array(
 	'employment_type'      => __( 'Employment Type', 'mrn-base-stack' ),
 	'workplace_type'       => __( 'Workplace Type', 'mrn-base-stack' ),
 	'location'             => __( 'Location', 'mrn-base-stack' ),
+	'experience'           => __( 'Experience', 'mrn-base-stack' ),
 	'compensation_note'    => __( 'Compensation', 'mrn-base-stack' ),
 	'application_deadline' => __( 'Application Deadline', 'mrn-base-stack' ),
 );

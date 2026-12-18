@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+readonly MRN_BOOTSTRAP_MAINWP_B2_CONTRACT=2
 
 STACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLUGINS_FILE="${STACK_ROOT}/manifests/plugins.txt"
@@ -1408,6 +1409,10 @@ echo "Applied AME license payload for {$siteUrl}\n";
       continue
     fi
 
+    if [[ "${MRN_BOOTSTRAP_BACKUP_PROVIDER:-}" == "mainwp-native-b2"           && ( "${plugin_basename}" == updraftplus || "${plugin_basename}" == updraftplus/* || "${option_name,,}" == updraft* ) ]]; then
+      continue
+    fi
+
     local plugin_active_check_slug
     plugin_active_check_slug="${plugin_basename}"
     if ! run_wp plugin is-active "${plugin_active_check_slug}" >/dev/null 2>&1; then
@@ -2228,7 +2233,9 @@ main() {
   provision_seopress_schema_defaults
   provision_external_services
   reconcile_development_environment_policy
-  ensure_updraft_local_retention_schedule
+  if [[ "${MRN_BOOTSTRAP_BACKUP_PROVIDER:-}" != "mainwp-native-b2" ]]; then
+    ensure_updraft_local_retention_schedule
+  fi
   sudo -u "${SITE_USER}" touch "${SITE_PATH}/${MARKER_NAME}"
   echo "Bootstrap complete: ${SITE_PATH}"
   domain="$(basename "${SITE_PATH}")"
@@ -2295,7 +2302,8 @@ EOF
   fi
   # WordPress is complete. Enrollment has independent state and retries; a
   # GitHub failure must never rerun destructive plugin/theme bootstrap steps.
-  if ! bash "${STACK_ROOT}/scripts/bootstrap-dev-enrollment.sh" --enqueue --site-path "${WP_PATH}"; then
+  if [[ "${MRN_BOOTSTRAP_BACKUP_PROVIDER:-}" != "mainwp-native-b2" ]] &&
+    ! bash "${STACK_ROOT}/scripts/bootstrap-dev-enrollment.sh" --enqueue --site-path "${WP_PATH}"; then
     add_warning "Dev deployment enrollment is pending; inspect the separate enrollment state."
   fi
 

@@ -36,3 +36,10 @@ The MRN Web Designs site task qualifies the real source separately in
 standard MRN QA. Full-site/editor acceptance, installed adoption and promotion
 remain separate. This is unpublished task source; component versions, release
 locks and deployment state are unchanged.
+
+## Job Postings
+
+The Stack's own Job Postings need no tag or link fields. When a Job Posting has no value in the
+configured Tags field, the list shows its location and its employment types, and the title links
+to the job's page. Employment Type accepts several choices; a job saved with one choice by an
+earlier release still reads the same. JobPosting schema names every chosen type.

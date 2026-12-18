@@ -19,7 +19,41 @@
 - Historical S3 backups remain available for the approved one-month hold.
   Decommissioning the legacy schedule does not delete those recovery points.
 
+## New CloudPanel development handoff
+
+An approved first-level `mrndev.io` P&P request may create and bootstrap a
+previously unused WordPress installation under development-only access.
+Verify the hostname claim, site owner, physical document root, clean
+WordPress identity and scanner exclusion. The first installation starts with
+stock content and no prior site state to restore. Its first recovery point
+belongs to the ready-for-development handoff.
+
+1. Bootstrap and verify the exact MRN Stack before handing the site to
+   developers. A failed or ambiguous bootstrap retains the host claim for
+   reconciliation.
+2. Initialize and publish only the site-owned source through the canonical
+   MRN GitHub enrollment tooling. Verify the reviewed private repository,
+   installed child-theme baseline and initial `main` commit independently.
+3. Pair MainWP Child, apply the native B2 7 daily / 4 weekly / 12 monthly policy
+   and verify its first full encrypted backup. Confirm offsite delivery,
+   manifest readability and Dashboard-local archive cleanup. Bind the
+   snapshot receipt to the same request, site and published source commit.
+4. Mark the site ready for development only after the Git source and MainWP
+   backup both verify. A failure at either stage leaves access restricted to
+   the setup workflow and keeps the protected job available for reconciliation.
+
+Use the [development handoff contract](../docs/MRN-MAINWP-INITIAL-RECOVERY.md)
+for integration details. Existing sites continue to use their enrolled
+pre-write recovery gates. Hummingbird, Kinsta, non-P&P and Quality DB-only
+exclusions remain in force.
+
 ## Legacy Updraft Scheduled Backups
+
+Maintain existing settings only for explicitly approved legacy routes. The
+Stack settings importer no longer provisions Updraft configuration. Keep the
+separate pre-write recovery gate until the exact deployment or maintenance
+workflow qualifies for its replacement.
+
 
 - This scheduled remote-backup policy applies only to sites marked **Yes** for
   P&P in the MRN Website Information source. MainWP targets must be reconciled
@@ -187,9 +221,10 @@
 - Remove Always Keep protection when that milestone is no longer useful.
 - Never scan a shared bucket root; remotely scanned imports are exempt from
   Updraft's normal retention.
-- Provision every development site with a unique S3 prefix ending in
-  `sites/<sanitized-hostname>`. Development sites do not have to be enrolled in MainWP; use the
-  dedicated site-owner SSH path when they are managed directly.
+- Scope existing legacy Updraft routes to their unique S3 prefix ending in
+  `sites/<sanitized-hostname>`. Development sites outside the MainWP
+  enrollment workflow use their existing dedicated site-owner SSH route.
+  New P&P sites move to their approved MainWP B2 destination at development handoff.
 
 ## Restores and Cleanup
 
