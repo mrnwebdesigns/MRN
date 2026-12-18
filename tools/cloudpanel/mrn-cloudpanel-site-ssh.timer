@@ -1,0 +1,9 @@
+[Unit]
+Description=Discover newly created CloudPanel sites for SSH enrollment
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target
