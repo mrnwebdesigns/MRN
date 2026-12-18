@@ -228,7 +228,11 @@ echo function_exists( 'mrn_base_stack_get_builder_anchor_markup' ) ? mrn_base_st
 				<?php if ( $has_image ) : ?>
 					<div class="mrn-layout-content mrn-layout-content--media mrn-layout-content--media-stack-media mrn-image-content-row__media mrn-ui__media">
 						<figure class="<?php echo esc_attr( implode( ' ', $figure_classes ) ); ?>" <?php echo $image_stage_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped attribute helper. ?>>
-							<?php echo function_exists( 'mrn_base_stack_get_attachment_image' ) ? mrn_base_stack_wrap_image_action( mrn_base_stack_get_attachment_image( $image, $image_source_size, $image_attributes ), $row, $image ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+							<?php if ( ! empty( $context['comparison'] ) ) : ?>
+								<?php get_template_part( 'template-parts/builder/before-after', null, $row ); ?>
+							<?php else : ?>
+								<?php echo function_exists( 'mrn_base_stack_get_attachment_image' ) ? mrn_base_stack_wrap_image_action( mrn_base_stack_get_attachment_image( $image, $image_source_size, $image_attributes ), $row, $image ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+							<?php endif; ?>
 							<?php echo $image_markers_markup; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Marker media and attributes are escaped by the shared helper. ?>
 							<?php echo $column_gallery_markup; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Gallery images escaped by the Stack image helper. ?>
 							<?php if ( ! empty( $row['image_overlay'] ) && '' !== $image_stage_attributes && in_array( $row['image_presentation'] ?? '', array( 'scroll-zoom', 'tilted-gallery' ), true ) ) : ?><span class="mrn-image-stage__overlay<?php echo $overlay_media_url ? ' mrn-image-stage__overlay--media' : ''; ?>" aria-hidden="true"><?php if ( $overlay_media_url ) : ?><img src="<?php echo esc_url( $overlay_media_url ); ?>" alt="" loading="eager" decoding="async"><?php endif; ?></span><?php endif; ?>

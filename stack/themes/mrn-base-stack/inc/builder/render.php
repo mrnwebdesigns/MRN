@@ -414,7 +414,13 @@ function mrn_base_stack_render_builder_row( array $row, $post_id, $index ) {
 		return true;
 	}
 
-	if ( 'image_content' === $layout ) {
+	if ( 'before_after' === $layout ) {
+		$context['comparison'] = true;
+		$context['row']['image'] = $row['before_image'] ?? 0;
+		$context['row']['image_caption_source'] = 'custom';
+	}
+
+	if ( in_array( $layout, array( 'image_content', 'before_after' ), true ) ) {
 		get_template_part( 'template-parts/builder/image-content', null, $context );
 		return true;
 	}

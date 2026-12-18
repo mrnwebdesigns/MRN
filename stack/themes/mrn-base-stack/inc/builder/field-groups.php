@@ -1137,6 +1137,7 @@ function mrn_base_stack_register_acf_field_groups() {
 									mrn_base_stack_get_motion_group_field( 'field_mrn_tabbed_layout_motion_settings' ),
 								),
 							),
+							'layout_mrn_before_after' => mrn_base_stack_comparison_layout( '' ),
 							'layout_mrn_image_content' => array(
 								'key'        => 'layout_mrn_image_content',
 								'name'       => 'image_content',
