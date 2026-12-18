@@ -5,6 +5,9 @@ import { nativeEditorialRequester, nativeEditorialPublication, nativeEditorialRe
 import { Store } from '../src/store.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { FleetAdapter } from '../src/fleet.mjs';
+import { setup, actor as legacyActor } from './helpers.mjs';
 import assert from 'node:assert/strict';
 import { checkNativeEditorial, nativeEditorialSshAuditPhp, editorialManagementProfile, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure, editorialParityFailure } from './runtime/native-editorial.mjs';
 import { nativeProfileCapturePhp, nativeProfileStatPhp, nativeProfileMetadataPhp } from './runtime/native-content.mjs';
@@ -507,4 +510,38 @@ test('independent audit failure diagnostics retain only fixed scope classificati
     assert.equal(result.reason, reason);
     assert.ok(!JSON.stringify(result).includes('must-never-appear'));
   }
+});
+
+
+test('native inspection uses the real production catalog dependency and retains read-only history', async t => {
+  // This is an offline constructor regression; signed native acceptance remains separate.
+  const f = setup({ approvedTeam: true }); t.after(f.close);
+  const actor = { ...legacyActor, subject: 'google-oauth2|123', googleSubject: '123',
+    identityProvider: 'google-oauth2', hostedDomain: 'mrnwebdesigns.com',
+    googleConnection: 'con_Fixture', verifiedEmail: 'fixture@mrnwebdesigns.com' };
+  f.policy.members[0].subject = actor.subject;
+  Object.assign(f.service, { editorialSurface: true, readOnlyCodeInspection: false,
+    writesEnabled: false, verifyStaff: async () => {} });
+  f.service.contentWorkflow = new ContentWorkflow(f.service, { qa: null });
+  f.service.fleet = undefined;
+  await assert.rejects(f.service.inspect(actor, { website: 'example' }),
+    error => error instanceof TypeError && error.message === "Cannot read properties of undefined (reading 'catalog')");
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const fleet = new FleetAdapter({ root });
+  const catalog = JSON.parse(readFileSync(new URL('../../../stack/manifests/component-catalog.json', import.meta.url)));
+  assert.ok(catalog.components.length > 0);
+  assert.deepEqual(fleet.catalog(), catalog, 'Use the checked-in catalog, never an empty substitute');
+  f.service.fleet = fleet;
+  const inspection = await f.service.inspect(actor, { website: 'example' });
+  assert.equal(inspection.type, 'inspection');
+  assert.ok(inspection.evidence.some(row => row.source === 'mainwp:dashboard-inventory'));
+  assert.ok(inspection.coverage.some(row => row.check === 'updates' && row.status === 'queried'));
+  assert.equal(f.service.get(actor, inspection.id).id, inspection.id);
+  assert.ok((await f.service.history(actor, 'example')).some(row => row.id === inspection.id));
+  assert.ok(!f.state.calls.includes(toolNames.sync), 'Inspection must not synchronize Dashboard or Child');
+  assert.equal(f.state.backups, 0); assert.equal(f.state.mutations, 0);
+  const source = readFileSync(new URL('./runtime/check-provider.mjs', import.meta.url), 'utf8');
+  assert.match(source, /import \{ FleetAdapter \} from '\.\.\/\.\.\/src\/fleet\.mjs'/);
+  assert.ok(source.includes("const fleet = new FleetAdapter({ root: fileURLToPath(new URL('../../../../', import.meta.url)) });"));
+  assert.ok(source.includes('new Operations({ registry, store, connect, fleet, verifyStaff'));
 });

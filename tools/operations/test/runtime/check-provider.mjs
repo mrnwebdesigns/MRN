@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash, createPrivateKey } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
@@ -15,6 +16,7 @@ import { Discovery } from '../../src/discovery.mjs';
 import { createHttpServer } from '../../src/http.mjs';
 import { connectMainwp, payload } from '../../src/mainwp.mjs';
 import { Operations } from '../../src/service.mjs';
+import { FleetAdapter } from '../../src/fleet.mjs';
 import { Store } from '../../src/store.mjs';
 import { nativeFixture, checkNativeContent, nativeWriteFixture, checkNativeWriteWorkflows } from './native-content.mjs';
 import { nativeEditorialFixture, checkNativeEditorial, nativeEditorialProviderFailure, editorialTransportRevision } from './native-editorial.mjs';
@@ -90,7 +92,9 @@ const verifyStaff = async actor => {
   registry.member(actor); const client = await connect(actor);
   try { return await client.verifyStaff(); } finally { await client.close(); }
 };
-const service = new Operations({ registry, store, connect, verifyStaff, writesEnabled: native, publicProbe: fixture?.publicProbe,
+// Match production's real read-only inspection catalog dependency; no Fleet execution is exposed.
+const fleet = new FleetAdapter({ root: fileURLToPath(new URL('../../../../', import.meta.url)) });
+const service = new Operations({ registry, store, connect, fleet, verifyStaff, writesEnabled: native, publicProbe: fixture?.publicProbe,
   discovery: new Discovery({ registry, store, connect }) });
 fixture?.configure(service);
 const issuer = 'https://oauth.example.invalid/'; const audience = 'https://operations.mrnwebdesigns.com/mcp';
