@@ -1059,6 +1059,7 @@ body {
 }
 
 .mrn-theme-hf-layout-grid__item--primary-menu > .main-navigation.mrn-site-primary-navigation {
+	margin-bottom: 0;
 	max-width: none;
 	padding-inline: 0;
 	width: 100%;
