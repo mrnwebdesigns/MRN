@@ -817,8 +817,17 @@ jobs:
           const b = JSON.parse(readFileSync('tools/operations/test/runtime/sources.json'));
           assert.equal(a.transport.baselineCommit,b.transport.commit);
           assert.match(a.transport.packageLockSha256,/^[a-f0-9]{64}$/);
+          // Preserve selected source provenance; execute only the qualified lock-only runtime.
+          const transport = JSON.parse(readFileSync('tools/operations/test/runtime/protected-editorial-sources.json')).transport;
+          assert.deepEqual(Object.keys(transport).sort(), ['baselineCommit','commit','packageLockSha256','repository']);
+          assert.equal(transport.repository, b.transport.repository);
+          assert.equal(transport.baselineCommit, b.transport.commit);
+          assert.match(transport.commit,/^[a-f0-9]{40}$/);
+          assert.notEqual(transport.commit, transport.baselineCommit);
+          assert.match(transport.packageLockSha256,/^[a-f0-9]{64}$/);
+          appendFileSync(process.env.GITHUB_OUTPUT, `transportSource=${a.transport.commit}\n`);
           assert.equal(a.schema, 1);
-          for (const [name, entry, repository] of [['provider', a.provider, 'mrnwebdesigns/mrn-mainwp-operations-api'], ['runner', a.runner, 'mrnwebdesigns/mrn-code-qa-runner'], ['transport', a.transport, 'mrnwebdesigns/mainwp-mcp']]) {
+          for (const [name, entry, repository] of [['provider', a.provider, 'mrnwebdesigns/mrn-mainwp-operations-api'], ['runner', a.runner, 'mrnwebdesigns/mrn-code-qa-runner'], ['transport', transport, 'mrnwebdesigns/mainwp-mcp']]) {
             assert.equal(entry.repository, repository); assert.match(entry.commit, /^[a-f0-9]{40}$/);
             appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${entry.commit}\n`);
           }

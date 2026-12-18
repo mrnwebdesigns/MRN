@@ -16,18 +16,22 @@ const workflow = readFileSync(new URL('../../../.github/workflows/operations-ci.
 const step = workflow.split('- name: Read immutable integration inputs')[1]?.split('- name: Request existing read-only access')[0];
 const script = step?.match(/node --input-type=module <<'JS'\n([\s\S]*?)\n          JS/)?.[1];
 assert.ok(script, 'Exercise the actual native fixture checkout entry point');
-function checkout(t, candidate = accepted) {
+const editorialStep = workflow.split('- name: Read immutable editorial inputs without changing existing source pins')[1]?.split('- name: Read existing private fixture sources')[0];
+const editorialScript = editorialStep?.match(/node --input-type=module <<'JS'\n([\s\S]*?)\n          JS/)?.[1];
+assert.ok(editorialScript, 'Exercise the actual editorial checkout entry point');
+function checkout(t, candidate = accepted, { editorial = false, protectedMode = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'mrn-native-transport-pins-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const directory = join(root, 'tools/operations/test/runtime');
   mkdirSync(directory, { recursive: true });
   writeFileSync(join(directory, 'sources.json'), file('test/runtime/sources.json'));
+  writeFileSync(join(directory, 'editorial-sources.json'), file('test/runtime/editorial-sources.json'));
   const protectedSources = read('protected-editorial-sources.json');
   protectedSources.transport = candidate;
   writeFileSync(join(directory, 'protected-editorial-sources.json'), JSON.stringify(protectedSources));
   const output = join(root, 'outputs'); writeFileSync(output, '', { mode: 0o600 });
-  execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-    cwd: root, env: { PATH: process.env.PATH, GITHUB_OUTPUT: output },
+  execFileSync(process.execPath, ['--input-type=module', '-e', editorial ? editorialScript : script], {
+    cwd: root, env: { PATH: process.env.PATH, GITHUB_OUTPUT: output, EDITORIAL_PROTECTED_QA: String(protectedMode) },
     timeout: 10000, stdio: 'pipe',
   });
   return Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(row => row.split('=')));
@@ -59,4 +63,19 @@ test('native compatible checkout retains its original parent for strict lock-onl
   assert.ok(checkoutStep);
   assert.match(checkoutStep, /\n\s+fetch-depth:\s*2\s*\n/);
   assert.match(checkoutStep, /\n\s+persist-credentials:\s*false\s*\n/);
+});
+
+test('editorial source pins stay frozen while both modes select the qualified runtime explicitly', t => {
+  const keyless = read('editorial-sources.json');
+  assert.equal(keyless.transport.commit, '6c6248615453d72b9de97221c3778df58dda9ad8');
+  assert.equal(keyless.transport.packageLockSha256, '733a59c763cc9f87c05f354d3e89db9be5d0cbacb760ec1131a70fdf6e63b99a');
+  for (const protectedMode of [false, true]) {
+    const selected = protectedMode ? read('protected-editorial-sources.json') : keyless;
+    const result = checkout(t, accepted, { editorial: true, protectedMode });
+    assert.equal(result.transport, accepted.commit);
+    assert.equal(result.transportSource, selected.transport.commit);
+    for (const key of ['provider', 'runner']) assert.equal(result[key], selected[key].commit);
+    for (const mutation of [{ baselineCommit: 'a'.repeat(40) }, { repository: 'other/transport' }, { extra: true }])
+      assert.throws(() => checkout(t, { ...accepted, ...mutation }, { editorial: true, protectedMode }));
+  }
 });

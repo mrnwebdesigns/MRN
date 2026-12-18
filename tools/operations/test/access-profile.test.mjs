@@ -56,7 +56,7 @@ test('bounded profile parser, redaction and cleanup failure tests', () => {
 
 test('ordinary integration workflow matches its reviewed checksum and profile stop precedes capture', () => {
   const candidate = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
-  assert.equal(createHash('sha256').update(candidate).digest('hex'), '96b74fc9ef6f7c2f5f4863b2d8aef7487d81bc4a67d0d32c9271b5b1a64a968a');
+  assert.equal(createHash('sha256').update(candidate).digest('hex'), 'bb2aec37c1c9afa316338f6a8a4f16db59c1053303a5df4f86a02b83c8c0cc46');
   // Reverse only the exact protected-editorial/ACF fixture delta in a disposable directory.
   // Both original provenance checks below remain byte-for-byte enforced.
   const directory=mkdtempSync(join(tmpdir(),'mrn-workflow-baseline-'));
@@ -64,6 +64,13 @@ test('ordinary integration workflow matches its reviewed checksum and profile st
   try {
     mkdirSync(join(directory,'.github/workflows'),{recursive:true});
     writeFileSync(join(directory,'.github/workflows/operations-ci.yml'),candidate);
+    // Remove only the reviewed compatible-runtime delta before proving every
+    // original workflow byte through the unchanged composition chain below.
+    const transportPatch=fileURLToPath(new URL('./fixtures/native-compatible-transport-workflow.patch',import.meta.url));
+    assert.equal(createHash('sha256').update(readFileSync(transportPatch)).digest('hex'), 'a611cbc453dc96307a46acb9f37461e3ea635261707dd80b039e99c4f98f36f5');
+    execFileSync('git',['apply','--reverse','--check',transportPatch],{cwd:directory,stdio:'pipe'});
+    execFileSync('git',['apply','--reverse',transportPatch],{cwd:directory,stdio:'pipe'});
+    assert.equal(createHash('sha256').update(readFileSync(join(directory,'.github/workflows/operations-ci.yml'))).digest('hex'), '96b74fc9ef6f7c2f5f4863b2d8aef7487d81bc4a67d0d32c9271b5b1a64a968a');
     // Reverse only the additional current-provider composition, preserving
     // the original protected/ordinary workflow checksums below.
     const currentPatch=fileURLToPath(new URL('./fixtures/native-current-provider-workflow.patch',import.meta.url));
