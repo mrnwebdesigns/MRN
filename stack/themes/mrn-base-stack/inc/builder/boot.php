@@ -61,4 +61,6 @@ require_once __DIR__ . '/render.php';
 
 require_once __DIR__ . '/seopress-analysis.php';
 
+require_once __DIR__ . '/social-share-image.php';
+
 require_once __DIR__ . '/field-groups.php';
