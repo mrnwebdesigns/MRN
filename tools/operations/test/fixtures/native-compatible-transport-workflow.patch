@@ -1,8 +1,8 @@
 diff --git a/.github/workflows/operations-ci.yml b/.github/workflows/operations-ci.yml
-index 00746055..3a95daf9 100644
+index 00746055..a31880b5 100644
 --- a/.github/workflows/operations-ci.yml
 +++ b/.github/workflows/operations-ci.yml
-@@ -256,10 +256,19 @@ jobs:
+@@ -256,11 +256,21 @@ jobs:
            import assert from 'node:assert/strict';
            const lock = JSON.parse(readFileSync('tools/operations/test/runtime/sources.json', 'utf8'));
            assert.equal(lock.schema, 1);
@@ -18,22 +18,27 @@ index 00746055..3a95daf9 100644
 -            assert.equal(lock[name].repository, repository);
 -            assert.match(lock[name].commit, /^[a-f0-9]{40}$/);
 -            appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${lock[name].commit}\n`);
-+            const source = name === 'transport' ? transport : lock[name];
++            const source = lock[name];
 +            assert.equal(source.repository, repository);
 +            assert.match(source.commit, /^[a-f0-9]{40}$/);
 +            appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${source.commit}\n`);
            }
++          appendFileSync(process.env.GITHUB_OUTPUT, `runtimeTransport=${transport.commit}\n`);
            JS
        - name: Request existing read-only access to pinned provider and runner sources
-@@ -287,6 +296,7 @@ jobs:
+         id: provider-token
+@@ -285,8 +295,9 @@ jobs:
+         uses: actions/checkout@v4
+         with:
            repository: mrnwebdesigns/mainwp-mcp
-           ref: ${{ steps.sources.outputs.transport }}
+-          ref: ${{ steps.sources.outputs.transport }}
++          ref: ${{ steps.sources.outputs.runtimeTransport }}
            path: .runtime/transport
 +          fetch-depth: 2
            persist-credentials: false
        - name: Check out the qualified acquisition runner
          uses: actions/checkout@v4
-@@ -807,8 +817,17 @@ jobs:
+@@ -807,6 +818,15 @@ jobs:
            const b = JSON.parse(readFileSync('tools/operations/test/runtime/sources.json'));
            assert.equal(a.transport.baselineCommit,b.transport.commit);
            assert.match(a.transport.packageLockSha256,/^[a-f0-9]{64}$/);
@@ -45,10 +50,16 @@ index 00746055..3a95daf9 100644
 +          assert.match(transport.commit,/^[a-f0-9]{40}$/);
 +          assert.notEqual(transport.commit, transport.baselineCommit);
 +          assert.match(transport.packageLockSha256,/^[a-f0-9]{64}$/);
-+          appendFileSync(process.env.GITHUB_OUTPUT, `transportSource=${a.transport.commit}\n`);
++          appendFileSync(process.env.GITHUB_OUTPUT, `runtimeTransport=${transport.commit}\n`);
            assert.equal(a.schema, 1);
--          for (const [name, entry, repository] of [['provider', a.provider, 'mrnwebdesigns/mrn-mainwp-operations-api'], ['runner', a.runner, 'mrnwebdesigns/mrn-code-qa-runner'], ['transport', a.transport, 'mrnwebdesigns/mainwp-mcp']]) {
-+          for (const [name, entry, repository] of [['provider', a.provider, 'mrnwebdesigns/mrn-mainwp-operations-api'], ['runner', a.runner, 'mrnwebdesigns/mrn-code-qa-runner'], ['transport', transport, 'mrnwebdesigns/mainwp-mcp']]) {
+           for (const [name, entry, repository] of [['provider', a.provider, 'mrnwebdesigns/mrn-mainwp-operations-api'], ['runner', a.runner, 'mrnwebdesigns/mrn-code-qa-runner'], ['transport', a.transport, 'mrnwebdesigns/mainwp-mcp']]) {
              assert.equal(entry.repository, repository); assert.match(entry.commit, /^[a-f0-9]{40}$/);
-             appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${entry.commit}\n`);
-           }
+@@ -856,7 +876,7 @@ jobs:
+       - uses: actions/checkout@v4
+         with:
+           repository: mrnwebdesigns/mainwp-mcp
+-          ref: ${{ steps.sources.outputs.transport }}
++          ref: ${{ steps.sources.outputs.runtimeTransport }}
+           path: .runtime/transport
+           fetch-depth: 2
+           persist-credentials: false

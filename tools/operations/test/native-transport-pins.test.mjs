@@ -40,7 +40,9 @@ test('native default reuses accepted lock-only transport while preserving origin
   const result = checkout(t);
   assert.equal(original.transport.commit, 'bc3ede0e0765141653f4303c5237e5041d01141e');
   assert.equal(accepted.commit, '05e39165e07680c4802c186f2fcf0697a4b0de61');
-  assert.equal(result.transport, accepted.commit);
+  assert.equal(result.transport, original.transport.commit);
+  assert.equal(result.runtimeTransport, accepted.commit);
+  assert.deepEqual(Object.keys(result).sort(), ['managementWorker','provider','runner','runtimeTransport','transport']);
   for (const key of ['provider', 'runner', 'managementWorker']) assert.equal(result[key], original[key].commit);
   assert.equal(createHash('sha256').update(file('test/runtime/sources.json')).digest('hex'), immutableSourceSha256);
 });
@@ -63,6 +65,11 @@ test('native compatible checkout retains its original parent for strict lock-onl
   assert.ok(checkoutStep);
   assert.match(checkoutStep, /\n\s+fetch-depth:\s*2\s*\n/);
   assert.match(checkoutStep, /\n\s+persist-credentials:\s*false\s*\n/);
+  assert.ok(checkoutStep.includes('ref: ${{ steps.sources.outputs.runtimeTransport }}'));
+  const editorialWorkflow = workflow.split('\n  native-editorial:\n')[1];
+  const editorialCheckout = editorialWorkflow?.match(/repository: mrnwebdesigns\/mainwp-mcp[\s\S]*?persist-credentials: false/)?.[0];
+  assert.ok(editorialCheckout?.includes('ref: ${{ steps.sources.outputs.runtimeTransport }}'));
+  assert.match(editorialCheckout, /\n\s+fetch-depth:\s*2\s*\n/);
 });
 
 test('editorial source pins stay frozen while both modes select the qualified runtime explicitly', t => {
@@ -72,8 +79,10 @@ test('editorial source pins stay frozen while both modes select the qualified ru
   for (const protectedMode of [false, true]) {
     const selected = protectedMode ? read('protected-editorial-sources.json') : keyless;
     const result = checkout(t, accepted, { editorial: true, protectedMode });
-    assert.equal(result.transport, accepted.commit);
-    assert.equal(result.transportSource, selected.transport.commit);
+    assert.equal(result.transport, selected.transport.commit);
+    assert.equal(result.runtimeTransport, accepted.commit);
+    assert.deepEqual(Object.keys(result).sort(), ['provider','runner','runtimeTransport','transport',
+      ...(selected.providerFixture ? ['providerFixture'] : [])].sort());
     for (const key of ['provider', 'runner']) assert.equal(result[key], selected[key].commit);
     for (const mutation of [{ baselineCommit: 'a'.repeat(40) }, { repository: 'other/transport' }, { extra: true }])
       assert.throws(() => checkout(t, { ...accepted, ...mutation }, { editorial: true, protectedMode }));
