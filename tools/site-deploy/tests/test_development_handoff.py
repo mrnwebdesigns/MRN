@@ -1,0 +1,129 @@
+"""Exercise development handoff without a live site or provider account."""
+
+from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import sys
+from unittest import TestCase, main, mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import development_handoff as handoff
+import enroll_dev
+
+
+class DevelopmentHandoffTest(TestCase):
+    def setUp(self):
+        host = "qualification.mrndev.io"
+        self.target = {"hostname": host, "request_id": "a" * 64, "plan_sha256": "b" * 64,
+                       "root": "/home/fixture/htdocs/" + host, "user": "fixture",
+                       "scope": deepcopy(handoff.HANDOFF_SCOPE)}
+        self.enrollment = {"site_id": 22, "url": "https://" + host, "destination_id": "3",
+                           "destination_path": "scheduled/qualification"}
+        self.source = {"repository": "mrnwebdesigns/qualification-site", "repository_id": 12,
+                       "commit": "c" * 40, "baseline": "d" * 64}
+        self.receipt = {
+            **{key: self.target[key] for key in ("request_id", "plan_sha256", "hostname")},
+            **self.enrollment,
+            "version": 1, "provider": "mainwp-native-b2", "source_commit": self.source["commit"],
+            "task_ids": {"daily": 30, "weekly": 31, "monthly": 32}, "backup_type": "full",
+            "retention": deepcopy(handoff.RETENTION), "snapshot_id": 35, "encrypted": True,
+            "manifest_readable": True, "offsite_verified": True, "local_archive_removed": True,
+            "verified_at": 1000,
+        }
+        self.flow = mock.Mock()
+        self.flow.publish_source.return_value = deepcopy(self.source)
+        self.flow.read_source.return_value = deepcopy(self.source)
+        self.flow.provider.complete_baseline.return_value = deepcopy(self.receipt)
+        self.flow.provider.read_baseline.return_value = deepcopy(self.receipt)
+
+    def perform(self):
+        return handoff.development_handoff(
+            self.target, self.enrollment, self.flow.provider, self.flow.publish_source, self.flow.read_source,
+            self.flow.journal, self.flow.recheck, self.flow.install, lambda: 1000,
+        )
+
+    def test_git_publication_precedes_child_install_and_full_backup(self):
+        proof = self.perform()
+        self.assertEqual(proof["commit"], self.source["commit"])
+        self.assertEqual(proof["mainwp_snapshot_id"], 35)
+        names = [call[0] for call in self.flow.mock_calls]
+        self.assertLess(names.index("publish_source"), names.index("install"))
+        self.assertLess(names.index("install"), names.index("provider.complete_baseline"))
+        self.assertEqual(["initial-source", "mainwp-baseline"], [c.args[0] for c in self.flow.journal.call_args_list])
+
+    def test_unverified_git_stops_before_pairing_or_backup(self):
+        self.flow.read_source.return_value["commit"] = "e" * 40
+        with self.assertRaises(handoff.RecoveryBlocked):
+            self.perform()
+        self.flow.install.assert_not_called()
+        self.flow.provider.complete_baseline.assert_not_called()
+
+    def test_wrong_baseline_never_produces_ready_evidence(self):
+        for key, value in (
+            ("source_commit", "e" * 40), ("backup_type", "db"), ("snapshot_id", 0),
+            ("hostname", "other.mrndev.io"), ("site_id", 27), ("destination_path", "wrong/site"),
+            ("local_archive_removed", False), ("offsite_verified", False), ("encrypted", False),
+        ):
+            with self.subTest(key=key), self.assertRaises(handoff.RecoveryBlocked):
+                result = {**self.receipt, key: value}
+                self.flow.provider.complete_baseline.return_value = result
+                self.flow.provider.read_baseline.return_value = result
+                self.flow.journal.reset_mock()
+                try:
+                    self.perform()
+                finally:
+                    self.assertEqual(["initial-source"], [c.args[0] for c in self.flow.journal.call_args_list])
+
+    def test_source_change_during_backup_blocks_ready(self):
+        self.flow.read_source.side_effect = [self.source, {**self.source, "baseline": "e" * 64}]
+        with self.assertRaises(handoff.RecoveryBlocked):
+            self.perform()
+        self.assertEqual(["initial-source"], [c.args[0] for c in self.flow.journal.call_args_list])
+
+    def test_other_policies_are_protected(self):
+        for key, value in (("hosting_provider", "kinsta"), ("pnp", False), ("exclusions", ["hummingbird"]),
+                           ("backup_scope", "quality-db-only")):
+            with self.subTest(value=value), self.assertRaises(handoff.RecoveryBlocked):
+                self.target["scope"] = {**handoff.HANDOFF_SCOPE, key: value}
+                self.perform()
+        self.flow.publish_source.assert_not_called()
+
+
+class InitialSourceTest(TestCase):
+    def test_publishes_once_and_stops_before_runtime_enrollment(self):
+        with TemporaryDirectory() as directory:
+            root = "/home/fixture/htdocs/qualification.mrndev.io"
+            repo = "mrnwebdesigns/qualification-site"
+            config = {"state_root": directory, "tooling_ref": "a" * 40, "github_owner_type": "Organization"}
+            site = {"root": root, "repository": repo}
+            github = mock.Mock()
+            github.head.side_effect = ["b" * 40, "c" * 40, "c" * 40]
+            github.make_commit.return_value = "c" * 40
+            github.request.side_effect = lambda *args: {
+                "full_name": repo, "private": True, "default_branch": "main", "id": 5,
+                "description": "MRN Dev enrollment " + github.ensure_repository.call_args.args[0],
+            }
+            with mock.patch.multiple(
+                enroll_dev, load_config=mock.DEFAULT, identify=mock.DEFAULT, credentials=mock.DEFAULT,
+                snapshot=mock.DEFAULT, source_files=mock.DEFAULT, source_qa=mock.DEFAULT,
+                GitHub=mock.DEFAULT, runtime_prepare=mock.DEFAULT,
+            ) as fixtures:
+                fixtures["load_config"].return_value = config
+                fixtures["identify"].return_value = site
+                fixtures["credentials"].return_value = {"github_token": mock.sentinel.repository_access}
+                fixtures["snapshot"].return_value = ({"style.css": b"fixture"}, "d" * 64)
+                fixtures["source_files"].return_value = {"style.css": b"fixture"}
+                fixtures["GitHub"].return_value = github
+                published = enroll_dev.initial_source("fixture-config", root, publish=True)
+                observed = enroll_dev.initial_source("fixture-config", root, publish=False)
+                self.assertEqual(published, observed)
+                self.assertEqual("c" * 40, observed["commit"])
+                self.assertEqual(5, observed["repository_id"])
+                fixtures["source_qa"].assert_called_once()
+                fixtures["runtime_prepare"].assert_not_called()
+            github.publish.assert_called_once_with("b" * 40, "c" * 40)
+            github.dispatch.assert_not_called()
+
+
+if __name__ == "__main__":
+    main()
