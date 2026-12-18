@@ -1,7 +1,7 @@
 // Offline composition boundaries only; this is never native acceptance evidence.
 import test from 'node:test';
 import { generateKeyPair, jwtVerify, SignJWT } from 'jose';
-import { nativeEditorialRequester, nativeEditorialPublication, nativeEditorialReadReceipt } from './runtime/native-editorial.mjs';
+import { nativeEditorialRequester, nativeEditorialPublication, nativeEditorialReadReceipt, nativeEditorialPortfolioAuditPhp } from './runtime/native-editorial.mjs';
 import { Store } from '../src/store.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -404,22 +404,27 @@ test('keyless core previews reuse the restricted editorial publication and canno
   assert.throws(() => nativeEditorialPublication(service(), '1'));
 });
 
-function readReceiptFixture(t, { history = false } = {}) {
+function readReceiptFixture(t, { history = false, portfolio = false } = {}) {
   // Offline verifier vectors use real disposable SQLite, not acceptance evidence.
   const store = new Store(':memory:'); t.after(() => store.close());
   const actor = { subject: 'google-oauth2|111111', googleSubject: '111111',
     identityProvider: 'google-oauth2', verifiedEmail: 'alice@mrnwebdesigns.com' };
-  const name = history ? 'website_history' : 'read_website_content';
+  const name = history ? 'website_history' : portfolio ? 'list_websites' : 'read_website_content';
   const id = '00000000-0000-4000-8000-000000000001', ids = history ? [] : [id];
   const seq = store.audit(actor, { url: 'https://child.fixture.example.invalid' }, '', 'readonly:' + name, 'returned', ids);
   const receipt = 'mrn-read:' + seq, text = JSON.stringify(history ? [] : { fixture: 'Complete data é雪', auditReceipt: receipt });
   const response = { status: 200, body: { result: { _meta: { 'mrn/auditReceipt': receipt }, content: [{ type: 'text', text }] } } };
   const requests = history ? [] : [{ requestId: id, status: 200, subject: actor.subject,
+    ability: portfolio ? 'mainwp/get-sites-basic-v1' : 'mrn-mainwp/read-content-record-v1',
     path: '/wp-json/wp-abilities/v1/abilities/mrn-mainwp/read-delegated-operation-v1/run' }];
-  let observed = 0;
+  let observed = 0, portfolioObserved = 0;
   return { input: { name, response, store, requests, auditRequests(rows) {
+    assert.equal(portfolio, false, 'A portfolio read must not waive the targeted observer');
     assert.deepEqual(rows, requests); observed++; return rows.length;
-  } }, seq, text, observed: () => observed };
+  }, auditPortfolioRequests(rows) {
+    assert.equal(portfolio, true, 'A targeted read cannot use the empty-target portfolio observer');
+    assert.deepEqual(rows, requests); portfolioObserved++; return rows.length;
+  } }, seq, text, observed: () => observed, portfolioObserved: () => portfolioObserved };
 }
 test('native read verifier requires the actual SQLite actor and matching independent provider observations', t => {
   const f = readReceiptFixture(t), result = nativeEditorialReadReceipt(f.input);
@@ -445,5 +450,61 @@ test('native read verifier rejects missing receipts, substituted actors, replaye
   ]) {
     const f = readReceiptFixture(t); mutate(f);
     assert.throws(() => nativeEditorialReadReceipt(f.input));
+  }
+});
+
+
+test('native read receipts distinguish exact portfolio scope without relaxing targeted audits', t => {
+  const portfolio = readReceiptFixture(t, { portfolio: true });
+  const result = nativeEditorialReadReceipt(portfolio.input);
+  assert.equal(result.independentProviderAudits, 1);
+  assert.equal(portfolio.observed(), 0);
+  assert.equal(portfolio.portfolioObserved(), 1);
+  for (const mutate of [
+    f => { delete f.input.auditPortfolioRequests; },
+    f => { f.input.auditPortfolioRequests = () => 0; },
+    f => { f.input.requests[0].ability = 'mainwp/get-site-v1'; },
+  ]) {
+    const f = readReceiptFixture(t, { portfolio: true }); mutate(f);
+    assert.throws(() => nativeEditorialReadReceipt(f.input));
+  }
+  const targeted = readReceiptFixture(t);
+  targeted.input.auditRequests = () => { throw new Error('Exact child target mismatch'); };
+  assert.throws(() => nativeEditorialReadReceipt(targeted.input), /Exact child target mismatch/);
+  assert.equal(targeted.portfolioObserved(), 0);
+});
+
+test('native portfolio observer requires the exact stored actor, ability, state and empty target set', () => {
+  const request = { requestId: '00000000-0000-4000-8000-000000000001',
+    subject: 'google-oauth2|111111', ability: 'mainwp/get-sites-basic-v1' };
+  const audit = { actor: { oauth_subject: request.subject }, ability: request.ability,
+    state: 'returned', targets: [] };
+  const run = value => {
+    const encoded = Buffer.from(JSON.stringify(value)).toString('base64');
+    const php = `function wp_json_encode($x){return json_encode($x);}function get_option($key){if($key!=='mrn_delegation_audit_${request.requestId}')throw new RuntimeException('Wrong request UUID');return json_decode(base64_decode('${encoded}'),true);}` + nativeEditorialPortfolioAuditPhp([request]);
+    return execFileSync('php', ['-d', 'display_errors=stderr', '-r', php],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  };
+  assert.deepEqual(JSON.parse(run(audit)), { matched: 1 });
+  for (const change of [
+    { actor: { oauth_subject: 'google-oauth2|222222' } },
+    { ability: 'mainwp/get-site-v1' }, { state: 'pending' },
+    { targets: { 1: 'https://child.fixture.example.invalid' } },
+    { targets: { 2: 'https://foreign.fixture.example.invalid' } },
+    { targets: null },
+  ]) assert.throws(() => run({ ...audit, ...change }), /Command failed/);
+  const absent = { ...audit }; delete absent.targets;
+  assert.throws(() => run(absent), /Command failed/);
+  for (const change of [
+    { requestId: 'not-a-uuid' }, { ability: 'mainwp/get-site-v1' },
+    { subject: 'google-oauth2|222222' },
+  ]) assert.throws(() => nativeEditorialPortfolioAuditPhp([{ ...request, ...change }]));
+});
+
+test('independent audit failure diagnostics retain only fixed scope classifications', () => {
+  for (const reason of ['Independent delegation audit mismatch', 'Independent portfolio delegation audit mismatch']) {
+    const result = editorialFailure({ status: 1, stderr: `RuntimeException: ${reason}; credential=must-never-appear` }, 'dashboard-cli');
+    assert.equal(result.reason, reason);
+    assert.ok(!JSON.stringify(result).includes('must-never-appear'));
   }
 });
