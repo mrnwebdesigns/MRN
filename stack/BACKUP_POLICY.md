@@ -19,51 +19,33 @@
 - Historical S3 backups remain available for the approved one-month hold.
   Decommissioning the legacy schedule does not delete those recovery points.
 
-## Initial Setup Recovery Exception
+## New CloudPanel development handoff
 
-This exception applies to an exact, unpaired private CloudPanel WordPress
-stage for an approved first-level `mrndev.io` request eligible for P&P.
-Hummingbird, Kinsta, non-P&P and separately enrolled Quality DB-only targets
-remain on their own policy routes. Production, existing WordPress sites and
-maintenance jobs cannot use this exception.
+An approved first-level `mrndev.io` P&P request may create and bootstrap a
+previously unused WordPress installation under development-only access.
+Verify the hostname claim, site owner, physical document root, clean
+WordPress identity and scanner exclusion. The first installation starts with
+stock content and no prior site state to restore. Its first recovery point
+belongs to the ready-for-development handoff.
 
-1. The host worker holds the hostname claim and scanner exclusion, creates
-   stock WordPress, verifies its database and site-owner SSH baseline, and
-   keeps the WordPress directory private. The public document root continues
-   to serve its placeholder.
-2. The protected initial provider creates one encrypted remote full recovery
-   point in the approved B2 initial-enrollment namespace. It must verify
-   the remote manifest and archive hashes and sizes. Recovery must include
-   WordPress files, `wp-config.php`, the database, and the site's SSH and
-   hosting configuration baseline. Supply provider credentials by stdin or
-   in a root-owned mode `0600` file. Exclude credentials and encoded exports
-   from environment variables, process arguments, receipts, logs and Git.
-   Initial setup does not configure Updraft schedules, retention or S3.
-3. Record the checkpoint in the private job journal and independently read
-   it back from the provider. Verify the exact request, plan digest, host,
-   private WordPress root and identity, database identity, approved bucket
-   and namespace, archive objects, encryption, freshness and recovery
-   reference. Recheck private staging and scanner exclusion before pairing.
-   A missing, stale, mismatched, or unreadable checkpoint blocks Child
-   installation, pairing, bootstrap and publication.
-4. Pair MainWP Child through the protected route while keeping public access
-   closed. MainWP applies the 7 daily / 4 weekly / 12 monthly native B2
-   policy to the exact paired site. Record a separate enrollment receipt
-   with its site ID and URL, task IDs, snapshot, destination ID/path,
-   encryption, manifest readability, offsite verification and Dashboard
-   archive cleanup. Wait for independently readable evidence before
-   decommissioning the initial provider or publishing the site.
-5. Decommission the initial provider through its protected route after
-   verified MainWP enrollment. Disable or remove any initial credentials
-   from the runtime configuration and keep the historical recovery point.
-   On terminal abort, close the exception and disable initial credentials
-   while retaining the point. Failed or ambiguous MainWP enrollment retains
-   the recovery point, keeps publication blocked, and requires reconciliation
-   before retrying. The normal MainWP policy is active before publication
-   and remains active after Stack bootstrap.
+1. Bootstrap and verify the exact MRN Stack before handing the site to
+   developers. A failed or ambiguous bootstrap retains the host claim for
+   reconciliation.
+2. Initialize and publish only the site-owned source through the canonical
+   MRN GitHub enrollment tooling. Verify the reviewed private repository,
+   installed child-theme baseline and initial `main` commit independently.
+3. Pair MainWP Child, apply the native B2 7 daily / 4 weekly / 12 monthly policy
+   and verify its first full encrypted backup. Confirm offsite delivery,
+   manifest readability and Dashboard-local archive cleanup. Bind the
+   snapshot receipt to the same request, site and published source commit.
+4. Mark the site ready for development only after the Git source and MainWP
+   backup both verify. A failure at either stage leaves access restricted to
+   the setup workflow and keeps the protected job available for reconciliation.
 
-Use the [initial enrollment contract](../docs/MRN-MAINWP-INITIAL-RECOVERY.md)
-for protected integration and qualification.
+Use the [development handoff contract](../docs/MRN-MAINWP-INITIAL-RECOVERY.md)
+for integration details. Existing sites continue to use their enrolled
+pre-write recovery gates. Hummingbird, Kinsta, non-P&P and Quality DB-only
+exclusions remain in force.
 
 ## Legacy Updraft Scheduled Backups
 
@@ -242,7 +224,7 @@ workflow qualifies for its replacement.
 - Scope existing legacy Updraft routes to their unique S3 prefix ending in
   `sites/<sanitized-hostname>`. Development sites outside the MainWP
   enrollment workflow use their existing dedicated site-owner SSH route.
-  New MainWP initial enrollment uses the approved private B2 namespace.
+  New P&P sites move to their approved MainWP B2 destination at development handoff.
 
 ## Restores and Cleanup
 

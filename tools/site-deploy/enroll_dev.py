@@ -837,6 +837,55 @@ print(json.dumps(result))'''
             raise ValueError('Unknown enrollment stage')
 
 
+
+def initial_source(config_path, root, *, publish):
+    """Publish the verified child theme using the source-only enrollment stages."""
+    config = load_config(config_path)
+    site = identify(root, config)
+    binding = hashlib.sha256(root.encode()).hexdigest()[:24]
+    parent = Path(config['state_root']) / 'initial-source'
+    if publish:
+        parent.mkdir(mode=0o700, exist_ok=True)
+    private_path(parent, directory=True)
+    if parent.stat().st_mode & 0o077:
+        raise ValueError('Initial source state must be private')
+    directory = parent / binding
+    if publish:
+        directory.mkdir(mode=0o700, exist_ok=True)
+    private_path(directory, directory=True)
+    if directory.stat().st_mode & 0o077:
+        raise ValueError('Initial source enrollment must be private')
+    path = directory / 'state.json'
+    with os.fdopen(os.open(directory / 'lock', os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600), 'r+') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if path.exists() or path.is_symlink():
+            state = json.loads(private_path(path).read_text())
+        elif publish:
+            state = {'schema': 1, 'site': site, 'binding': binding, 'tooling_ref': config['tooling_ref'],
+                     'stage': 'queued'}
+            save(path, state)
+        else:
+            raise ValueError('Initial source enrollment is missing')
+        if state.get('site') != site or state.get('tooling_ref') != config['tooling_ref']:
+            raise ValueError('Initial source enrollment differs from the inspected site')
+        secrets = credentials(config, site, repository_only=True)
+        gh = GitHub(secrets['github_token'], site['repository'], config['github_owner_type'])
+        flow = Enrollment(config, directory, state, gh, secrets)
+        if publish:
+            for expected in ('queued', 'source-accepted', 'publish-source'):
+                if state['stage'] == expected:
+                    flow.tick()
+        if state['stage'] != 'prepare-target' or snapshot(site)[1] != state['baseline'] or gh.head() != state['source_sha']:
+            raise ValueError('Initial source and the installed child theme could not be verified')
+        repo = gh.request('GET', gh.prefix)
+        if (repo.get('full_name') != site['repository'] or repo.get('private') is not True
+                or repo.get('default_branch') != 'main' or repo.get('description') != 'MRN Dev enrollment ' + binding
+                or type(repo.get('id')) is not int or repo['id'] < 1):
+            raise ValueError('Initial source repository does not match the approved private repository')
+        return {'repository': site['repository'], 'repository_id': repo['id'],
+                'commit': state['source_sha'], 'baseline': state['baseline']}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', required=True)
