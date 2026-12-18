@@ -321,6 +321,7 @@
 
 		$select.empty().append( fragment );
 		$select.data( 'mrnChoicesSignature', signature );
+		$select.data( 'mrnChoicesFirstBuild', '' === previousSignature );
 
 		if ( isMultiple ) {
 			nextValue = $.isArray( nextValue ) ? nextValue : ( nextValue ? [ nextValue ] : [] );
@@ -328,6 +329,14 @@
 
 		$select.val( nextValue );
 		return true;
+	}
+
+	/**
+	 * Announce rebuilt choices. The first build only prepares a section that was
+	 * just opened, so it refreshes Select2 without marking the page as changed.
+	 */
+	function announceRebuiltSelect( $select ) {
+		$select.trigger( $select.data( 'mrnChoicesFirstBuild' ) ? 'change.select2' : 'change' );
 	}
 
 	function setContentListSyncState( $row, isSyncing ) {
@@ -435,7 +444,7 @@
 			} );
 		}
 
-		$select.trigger( 'change' );
+		announceRebuiltSelect( $select );
 	}
 
 	function syncContentListFilters( context ) {
@@ -488,7 +497,7 @@
 				} );
 
 				if ( displayModeUiChanged ) {
-					$displayModeSelect.trigger( 'change' );
+					announceRebuiltSelect( $displayModeSelect );
 				}
 			}
 
@@ -505,7 +514,7 @@
 				} );
 
 				if ( displayStyleUiChanged ) {
-					$displayStyleSelect.trigger( 'change' );
+					announceRebuiltSelect( $displayStyleSelect );
 				}
 			}
 
