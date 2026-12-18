@@ -80,7 +80,7 @@ After Lima is installed:
 SSH import flow:
 
 1. Use Provider Discovery first when the site is on WP Engine or SiteGround.
-2. Choose MRN Dev, RunCloud, SiteGround, WP Engine, or Generic SSH.
+2. Choose MRN Dev, SiteGround, WP Engine, or Generic SSH.
 3. Add the site URL or short slug, plus an SSH alias from `~/.ssh/config` when possible.
 4. Use `Preview SSH Config` to confirm the alias resolves locally without opening a remote connection.
 5. Add a live URL and remote WordPress root if known.

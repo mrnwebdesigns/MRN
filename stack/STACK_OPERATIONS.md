@@ -226,7 +226,7 @@ Current manifest pattern in `manifests/themes.txt`:
 
 The parent installs without the `active` flag and the child is the activated theme, so a newly bootstrapped site is in child-theme mode from the start.
 
-Marking `mrn-base-stack.zip|active` instead would re-enable the dormant clone-and-rename path in `site-bootstrap.sh`, which triggers only when the activated slug is `mrn-base-stack` or `underscores` (`STACK_SITE_THEME_CLONE_SOURCE_SLUG`). That code is still present but unreachable under the manifest above, so changing this line silently changes the theme model for every new CloudPanel site. The RunCloud bundle installer has no clone path at all and always activates the declared slug directly.
+Marking `mrn-base-stack.zip|active` instead would re-enable the dormant clone-and-rename path in `site-bootstrap.sh`, which triggers only when the activated slug is `mrn-base-stack` or `underscores` (`STACK_SITE_THEME_CLONE_SOURCE_SLUG`). That code is still present but unreachable under the manifest above, so changing this line silently changes the theme model for every new CloudPanel site.
 
 The stack does not pull fresh `_s` from upstream on each rollout.
 - Package the theme zip with a single top-level directory matching the theme slug, so `style.css` sits at `mrn-base-stack/style.css`. `build-release-zips.sh` produces this by design, and WordPress requires it to install a theme from a zip. Rollout QA reads the version from the live installed theme directory, not from the archive root.
