@@ -378,11 +378,11 @@ function mrn_updraft_backup_policy_get_remote_status(): array {
  * @return array<string,mixed>
  */
 function mrn_updraft_backup_policy_get_retention_status(): array {
-	if (MRN_Updraft_Manual_Only::active()) {
+	if (MRN_Updraft_Manual_Only::suspends_policy()) {
 		return array(
 			'policy_version'  => '2026.12',
 			'plugin_version'  => MRN_UPDRAFT_LOCAL_RETENTION_VERSION,
-			'management_mode' => 'manual_only',
+			'management_mode' => MRN_Updraft_Manual_Only::active() ? 'manual_only' : 'manual_only_transition',
 			'excluded'        => false,
 			'compliant'       => false,
 			'checks'          => array(),

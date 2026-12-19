@@ -16,6 +16,7 @@ final class MRN_Updraft_Manual_Only {
 
 	/** Suppress the option guards only inside the authenticated rollback write. */
 	private static $restoring = false;
+	private static $write_deadline = null;
 
 	public static function init() {
 		if ( self::active() && ! defined( 'UPDRAFTPLUS_NOAUTOBACKUPS' ) ) {
@@ -40,12 +41,20 @@ final class MRN_Updraft_Manual_Only {
 	}
 
 	public static function active() {
-		return null !== self::state();
+		return 'active' === ( self::state()['phase'] ?? null );
 	}
 
-	/** The legacy scheduler may run only during the verified rollback. */
+	/** Incomplete transitions retain rollback state and block the old policy writer. */
 	public static function suspends_policy() {
-		return self::active() && ! self::$restoring;
+		return ! self::$restoring && null !== self::state();
+	}
+
+	private static function now() {
+		return current_time( 'timestamp', true );
+	}
+
+	private static function has_lease( $deadline ) {
+		return self::now() < $deadline;
 	}
 
 	private static function hooks() {
@@ -54,7 +63,8 @@ final class MRN_Updraft_Manual_Only {
 
 	/** Manual jobs and their resumptions use different hooks. */
 	public static function schedule( $pre, $event ) {
-		if ( self::active() && ! self::$restoring && in_array( $event->hook ?? null, self::hooks(), true ) ) {
+		if ( in_array( $event->hook ?? null, self::hooks(), true ) &&
+			( self::active() || ( self::$restoring && ! self::has_lease( self::$write_deadline ) ) ) ) {
 			return false;
 		}
 		return $pre;
@@ -191,28 +201,44 @@ final class MRN_Updraft_Manual_Only {
 		return hash( 'sha256', wp_json_encode( $value ) );
 	}
 
-	private static function plan( $target, $as_of, $rollback ) {
-		$active = self::state();
-		if ( self::cron_busy() || ( $rollback ? null === $active : null !== $active ) ||
-			( ! $rollback && mrn_updraft_backup_policy_is_excluded() ) ||
-			( $rollback && ( $active['site_id'] ?? null ) !== $target['site_id'] ) ) {
+	private static function plan( $target, $as_of, $rollback, &$observed ) {
+		$state = self::state();
+		$phase = $state['phase'] ?? ( null === $state ? 'legacy' : 'activating' );
+		if ( self::cron_busy() ||
+			! in_array( $phase, array( 'legacy', 'activating', 'active', 'rolling_back' ), true ) ||
+			( $rollback ? null === $state : 'active' === $phase ) ||
+			( null === $state && mrn_updraft_backup_policy_is_excluded() ) ||
+			( null !== $state && ( $state['site_id'] ?? null ) !== $target['site_id'] ) ) {
 			return self::fail( 'policy_state_unavailable' );
 		}
 		$options = self::current_settings();
-		$storage = self::s3_flags( mrn_updraft_backup_policy_get_option( 'updraft_s3', array() ) );
+		$raw_s3  = mrn_updraft_backup_policy_get_option( 'updraft_s3', array() );
+		$storage = self::s3_flags( $raw_s3 );
 		if ( null === $options || null === $storage || ( ! empty( $options['updraft_service'] ) && empty( $storage['flags'] ) ) ) {
 			return self::fail( 'policy_state_unavailable' );
 		}
+		$saved_options = $state['settings'] ?? $options;
+		$restored_s3   = null === $state ? $raw_s3 : self::restore_s3( $raw_s3, $state['s3'] ?? null );
+		if ( ! self::keys( $saved_options, array_keys( self::manual_settings() ) ) || null === $restored_s3 ) {
+			return self::fail( 'rollback_state_unavailable' );
+		}
+		$observed = array(
+			'saved'       => $state ?? array( 'origin' => $target['origin'], 'site_id' => $target['site_id'], 'settings' => $options, 's3' => $storage ),
+			'raw_s3'      => $raw_s3,
+			'restored_s3' => $restored_s3,
+			'new_state'   => null === $state,
+		);
 		$plan = array(
 			'ready'                       => true,
 			'action'                      => $rollback ? 'rollback_manual_only' : 'enable_manual_only',
 			'site_id'                     => $target['site_id'],
 			'origin'                      => $target['origin'],
-			'state_sha256'                => self::digest( array( $options, $storage, $active ) ),
+			'state_sha256'                => self::digest( array( $options, $storage, $state ) ),
+			'phase_before'               => $phase,
 			'files_schedule_before'       => $options['updraft_interval'],
 			'database_schedule_before'    => $options['updraft_interval_database'],
 			'remote_enabled_before'       => ! empty( $options['updraft_service'] ),
-			'remote_enabled_after'        => $rollback && ! empty( $active['settings']['updraft_service'] ),
+			'remote_enabled_after'        => $rollback && ! empty( $saved_options['updraft_service'] ),
 			'as_of'                       => $as_of,
 			'expires_at'                  => $as_of + self::TTL,
 			'historical_objects_deleted'  => false,
@@ -222,19 +248,34 @@ final class MRN_Updraft_Manual_Only {
 	}
 
 	private static function checkpoint( $proof, $plan, $request_ref, $rollback ) {
+		$now = self::now();
 		return self::keys( $proof, array( 'site_id', 'origin', 'deployment_id', 'challenge', 'purpose', 'plan_sha256', 'status', 'snapshot_id', 'issued_at', 'expires_at' ) ) &&
 			$proof['site_id'] === $plan['site_id'] && $proof['origin'] === $plan['origin'] &&
 			$proof['deployment_id'] === $request_ref && $proof['purpose'] === ( $rollback ? 'rollback' : 'deploy' ) &&
 			$proof['plan_sha256'] === $plan['plan_sha256'] && 'complete' === $proof['status'] &&
 			is_string( $proof['challenge'] ) && 1 === preg_match( '/^[a-f0-9]{32}$/D', $proof['challenge'] ) &&
 			is_int( $proof['snapshot_id'] ) && $proof['snapshot_id'] > 0 && is_int( $proof['issued_at'] ) &&
-			$proof['issued_at'] >= $plan['as_of'] && $proof['issued_at'] <= time() && is_int( $proof['expires_at'] ) &&
-			$proof['expires_at'] > time() && $proof['expires_at'] <= $proof['issued_at'] + self::TTL;
+			$proof['issued_at'] >= $plan['as_of'] && $proof['issued_at'] <= $now && is_int( $proof['expires_at'] ) &&
+			$proof['expires_at'] > $now && $proof['expires_at'] <= $proof['issued_at'] + self::TTL;
 	}
 
-	private static function apply_settings( $options ) {
+	/** Check the lease again before every option write and after its readback. */
+	private static function apply_settings( $options, $deadline ) {
 		foreach ( $options as $key => $value ) {
+			if ( ! self::has_lease( $deadline ) ) {
+				return self::fail( 'lease_expired_before_write' );
+			}
 			mrn_updraft_backup_policy_update_option( $key, $value );
+			if ( mrn_updraft_backup_policy_get_option( $key, null ) !== $value ) {
+				return self::fail( 'settings_readback_failed' );
+			}
+		}
+		return true;
+	}
+
+	/** A later option hook may have changed a previously verified value. */
+	private static function settings_match( $options ) {
+		foreach ( $options as $key => $value ) {
 			if ( mrn_updraft_backup_policy_get_option( $key, null ) !== $value ) {
 				return false;
 			}
@@ -242,51 +283,109 @@ final class MRN_Updraft_Manual_Only {
 		return true;
 	}
 
-	private static function enable( $target ) {
-		$options = self::current_settings();
-		$raw_s3  = mrn_updraft_backup_policy_get_option( 'updraft_s3', array() );
-		$flags   = self::s3_flags( $raw_s3 );
-		if ( null === $options || null === $flags || ! add_option( self::STATE, array( 'origin' => $target['origin'], 'site_id' => $target['site_id'], 'settings' => $options, 's3' => $flags ), '', false ) ) {
-			return self::fail( 'rollback_state_unavailable' );
+	private static function save_phase( $saved, $phase, $new, $deadline ) {
+		if ( ! self::has_lease( $deadline ) ) {
+			return self::fail( 'lease_expired_before_write' );
+		}
+		$saved['phase'] = $phase;
+		if ( $new ) {
+			if ( ! add_option( self::STATE, $saved, '', false ) ) {
+				return self::fail( 'rollback_state_unavailable' );
+			}
+		} else {
+			update_option( self::STATE, $saved, false );
+		}
+		return self::state() === $saved ? true : self::fail( 'rollback_state_unavailable' );
+	}
+
+	private static function success( $plan, $status ) {
+		return array(
+			'status'                     => $status,
+			'historical_objects_deleted' => false,
+			'site_id'                    => $plan['site_id'],
+			'origin'                     => $plan['origin'],
+			'plan_sha256'                => $plan['plan_sha256'],
+			'action'                     => $plan['action'],
+		);
+	}
+
+	private static function enable( $observed, $plan, $deadline ) {
+		$result = self::save_phase( $observed['saved'], 'activating', $observed['new_state'], $deadline );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		// A failed remote-service write must leave the legacy cron untouched.
+		$desired = array( 'updraft_service' => array(), 'updraft_s3' => self::disabled_s3( $observed['raw_s3'] ) ) + self::manual_settings();
+		$result  = self::apply_settings( $desired, $deadline );
+		if ( is_wp_error( $result ) ) {
+			return $result;
 		}
 		foreach ( self::hooks() as $hook ) {
+			if ( ! self::has_lease( $deadline ) ) {
+				return self::fail( 'lease_expired_before_write' );
+			}
 			wp_unschedule_hook( $hook );
 		}
-		if ( ! self::apply_settings( self::manual_settings() + array( 'updraft_s3' => self::disabled_s3( $raw_s3 ) ) ) ) {
-			return self::fail( 'manual_settings_verification_failed' );
+		if ( ! self::settings_match( $desired ) ) {
+			return self::fail( 'settings_readback_failed' );
 		}
 		foreach ( _get_cron_array() as $events ) {
 			if ( array_intersect( self::hooks(), array_keys( $events ) ) ) {
 				return self::fail( 'routine_cron_verification_failed' );
 			}
 		}
-		return array( 'status' => 'manual_only', 'historical_objects_deleted' => false );
+		$result = self::save_phase( $observed['saved'], 'active', false, $deadline );
+		return is_wp_error( $result ) ? $result : self::success( $plan, 'manual_only' );
 	}
 
-	private static function rollback() {
-		$saved = self::state();
-		$options = $saved['settings'] ?? null;
-		$raw_s3 = self::restore_s3( mrn_updraft_backup_policy_get_option( 'updraft_s3', array() ), $saved['s3'] ?? null );
-		if ( null === $raw_s3 || ! self::keys( $options, array_keys( self::manual_settings() ) ) ) {
-			return self::fail( 'rollback_state_unavailable' );
+	private static function rollback( $observed, $plan, $deadline ) {
+		$result = self::save_phase( $observed['saved'], 'rolling_back', false, $deadline );
+		if ( is_wp_error( $result ) ) {
+			return $result;
 		}
+		$options = $observed['saved']['settings'];
 		self::$restoring = true;
+		self::$write_deadline = $deadline;
 		try {
-			if ( self::apply_settings( $options + array( 'updraft_s3' => $raw_s3 ) ) ) {
-				mrn_updraft_local_retention_schedule_cleanup();
-				mrn_updraft_local_retention_repair_backup_schedules();
-				if ( self::legacy_schedules_restored( $options ) && delete_option( self::STATE ) ) {
-					return array( 'status' => 'legacy_policy_restored', 'historical_objects_deleted' => false );
-				}
+			// First restore schedules, then restore the provider and enable its service.
+			$local = $options;
+			unset( $local['updraft_service'] );
+			$result = self::apply_settings( $local, $deadline );
+			if ( is_wp_error( $result ) ) {
+				return $result;
 			}
+			if ( ! self::has_lease( $deadline ) ) {
+				return self::fail( 'lease_expired_before_write' );
+			}
+			mrn_updraft_local_retention_schedule_cleanup();
+			if ( ! self::has_lease( $deadline ) ) {
+				return self::fail( 'lease_expired_before_write' );
+			}
+			mrn_updraft_local_retention_repair_backup_schedules();
+			if ( ! self::legacy_schedules_restored( $options ) ) {
+				return self::fail( 'rollback_verification_failed' );
+			}
+			$result = self::apply_settings(
+				array( 'updraft_s3' => $observed['restored_s3'], 'updraft_service' => $options['updraft_service'] ),
+				$deadline
+			);
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+			if ( ! self::settings_match( $options + array( 'updraft_s3' => $observed['restored_s3'] ) ) ||
+				! self::legacy_schedules_restored( $options ) ) {
+				return self::fail( 'rollback_verification_failed' );
+			}
+			if ( ! self::has_lease( $deadline ) ) {
+				return self::fail( 'lease_expired_before_write' );
+			}
+			return delete_option( self::STATE ) && null === self::state()
+				? self::success( $plan, 'legacy_policy_restored' )
+				: self::fail( 'rollback_verification_failed' );
 		} finally {
 			self::$restoring = false;
+			self::$write_deadline = null;
 		}
-		foreach ( self::hooks() as $hook ) {
-			wp_unschedule_hook( $hook );
-		}
-		self::apply_settings( self::manual_settings() + array( 'updraft_s3' => self::disabled_s3( $raw_s3 ) ) );
-		return self::fail( 'rollback_verification_failed' );
 	}
 
 	private static function legacy_schedules_restored( $options ) {
@@ -314,11 +413,13 @@ final class MRN_Updraft_Manual_Only {
 		if ( ! self::keys( $payload, $keys ) || ! self::enrolled( $payload ) ) {
 			return self::fail( 'target_not_enrolled' );
 		}
-		$as_of = $write ? $payload['as_of'] : time();
-		if ( ! is_int( $as_of ) || $as_of > time() || $as_of <= time() - self::TTL ) {
+		$now   = self::now();
+		$as_of = $write ? $payload['as_of'] : $now;
+		if ( ! is_int( $as_of ) || $as_of > $now || $as_of <= $now - self::TTL ) {
 			return self::fail( 'plan_expired' );
 		}
-		$plan = self::plan( $payload, $as_of, $rollback );
+		$observed = null;
+		$plan = self::plan( $payload, $as_of, $rollback, $observed );
 		if ( ! $write || is_wp_error( $plan ) ) {
 			return $plan;
 		}
@@ -326,6 +427,7 @@ final class MRN_Updraft_Manual_Only {
 			! self::checkpoint( $payload['backup_checkpoint'], $plan, $request_ref, $rollback ) ) {
 			return self::fail( 'checkpoint_or_plan_mismatch' );
 		}
-		return $rollback ? self::rollback() : self::enable( $payload );
+		$deadline = min( $plan['expires_at'], $payload['backup_checkpoint']['expires_at'] );
+		return $rollback ? self::rollback( $observed, $plan, $deadline ) : self::enable( $observed, $plan, $deadline );
 	}
 }

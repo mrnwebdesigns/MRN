@@ -111,7 +111,7 @@ final class MRN_Updraft_MainWP_Policy {
 		if ( in_array( $operation, MRN_Updraft_Manual_Only::OPS, true ) ) {
 			return MRN_Updraft_Manual_Only::run( $operation, $payload, $request_ref );
 		}
-		if ( 'inspect' !== $operation && MRN_Updraft_Manual_Only::active() ) {
+		if ( 'inspect' !== $operation && MRN_Updraft_Manual_Only::suspends_policy() ) {
 			return self::failure( 'manual_only_mode_active' );
 		}
 		if ( 'inspect' === $operation ) {

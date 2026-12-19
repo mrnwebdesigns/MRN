@@ -46,8 +46,13 @@ before reviewing a new transition plan. An empty destination record is valid
 when no remote service is selected.
 
 Keep the rollback record with the site options. It stores schedule values,
-remote service selections and destination enable flags. Credentials stay in
-the existing destination settings. Routine legacy policy operations refuse
+remote service selections, destination enable flags and the transition phase.
+Credentials stay in the existing destination settings. If a write fails or
+the checkpoint expires during a transition, reconcile from the recorded
+phase with a fresh preview, checkpoint and request. A failed activation
+leaves a recoverable transition without confirming manual-only mode. The
+service is disabled before routine cron is removed. A failed rollback keeps
+its saved settings available for another protected attempt. Routine legacy policy operations refuse
 manual-only sites. Emergency backup jobs and their resume events remain
 available for local backup, download and restore. See the
 [Stack backup policy](../../stack/BACKUP_POLICY.md#updraft-manual-only-transition)
