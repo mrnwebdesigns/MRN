@@ -224,3 +224,75 @@ print(json.dumps({'result':'PASS','roles':values,'before_first_boot':True,'sched
   assert.equal(result.status,0,result.stderr);
   assert.deepEqual(JSON.parse(result.stdout),{result:'PASS',roles:['fixture','child'],before_first_boot:true,scheduled_rows_untouched:true});
 });
+
+
+test('registration diagnostics retain the original refusal and emit only closed classifications and hashes',()=>{
+  const composer=fileURLToPath(new URL('./runtime/prepare-seopress-editorial.py',import.meta.url));
+  const result=spawnSync('python3',['-B','-c',String.raw`
+import importlib.util,json,subprocess,sys,hashlib
+spec=importlib.util.spec_from_file_location('seopress_fixture',sys.argv[1])
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+canary='PRIVATE_AUTH_PASSWORD_KEY_RAW_SITE_ID_URL_https://secret.invalid/'
+prefix="<?php function wp_json_encode($x){return json_encode($x);}$i=json_decode(stream_get_contents(STDIN),true);$result=$i['result'];$output=$i['output'];try{if(!is_array($result)||!empty($result['error'])||empty($result['siteid'])){\n"
+suffix="}echo json_encode(['registered'=>true]).\"\\n\";}catch(RuntimeException $e){if($e->getMessage()!=='Native registration failed; body and error details withheld')throw $e;echo json_encode(['refusal_unchanged'=>true]).\"\\n\";}"
+script=prefix+m.REGISTRATION_DIAGNOSTIC+m.REGISTRATION_REFUSAL+suffix
+with __import__('tempfile').TemporaryDirectory() as private:
+ path=__import__('pathlib').Path(private)/'diagnostic.php';path.write_text(script)
+ lint=subprocess.run(['php','-l',str(path)],capture_output=True,text=True);assert lint.returncode==0
+ def run(value):
+  observed=subprocess.run(['php',str(path)],input=json.dumps(value),capture_output=True,text=True)
+  assert observed.returncode==0
+  assert canary not in observed.stdout and canary not in observed.stderr
+  assert 'PRIVATE_AUTH_PASSWORD_KEY_RAW_SITE_ID_URL_' not in observed.stdout and 'PRIVATE_AUTH_PASSWORD_KEY_RAW_SITE_ID_URL_' not in observed.stderr
+  return [json.loads(x) for x in observed.stdout.splitlines()]
+ body='Warning: '+canary+' <html><mainwp>'+canary
+ observed=run({'result':{'error':canary,'unreviewed_credential':canary},'output':{'http_status':200,'child_error_code':'REG_ERROR3','response_body':body,'response_readable':'a:1:{s:3:"key";s:7:"private";}','fetch_data':json.dumps({'private':canary}),'unknown':canary}})
+ metadata=observed[0]
+ assert observed[1]=={'refusal_unchanged':True}
+ assert metadata['native_response_http']==200 and metadata['native_child_error_code']=='REG_ERROR3'
+ assert metadata['native_result_type']=='array' and metadata['native_result_has_error'] is True
+ assert metadata['native_result_has_response'] is False and metadata['native_result_has_siteid'] is False
+ assert metadata['native_failure']=='withheld'
+ assert metadata['native_error_sha256']==hashlib.sha256(canary.encode()).hexdigest()
+ assert metadata['native_response_shapes']['response_body']['php_warning'] is True
+ assert metadata['native_response_shapes']['response_body']['html'] is True
+ assert metadata['native_response_shapes']['response_body']['mainwp'] is True
+ assert metadata['native_response_shapes']['response_readable']['serialized_prefix'] is True
+ assert metadata['native_response_shapes']['fetch_data']['valid_json'] is True
+ assert set(metadata)=={'native_response_http','native_child_error_code','native_result_type','native_result_has_error','native_result_has_response','native_result_has_siteid','native_result_error_type','native_failure','native_error_bounded','native_error_bytes','native_error_sha256','native_output_type','native_response_shapes'}
+ assert set(metadata['native_response_shapes'])=={'response_body','response_readable','fetch_data'}
+ for row in metadata['native_response_shapes'].values():
+  assert set(row)=={'present','type','bounded','bytes','sha256','php_warning','html','mainwp','serialized_prefix','valid_json'}
+ known={
+  'The site could not be saved to the Dashboard. Please try again.':'save_failed',
+  'Undefined error occurred. Please try again. For additional help, contact the MainWP Support.':'undefined_error',
+  'The site is already connected to your MainWP Dashboard':'already_connected',
+ }
+ for error,code in known.items():
+  assert run({'result':{'error':error},'output':{}})[0]['native_failure']==code
+  assert run({'result':{'error':error+canary},'output':{}})[0]['native_failure']=='withheld'
+ for invalid in [None,False,0,canary,{'error':[canary]},{'response':canary}]:
+  item=run({'result':invalid,'output':canary})
+  assert item[-1]=={'refusal_unchanged':True}
+  assert item[0]['native_response_http']==0 and item[0]['native_child_error_code']=='none'
+ item=run({'result':{'error':'X'*8193},'output':{'http_status':canary,'child_error_code':'REG_ERROR777','response_body':'X'*1048577}})
+ assert item[0]['native_error_bounded'] is False and item[0]['native_error_sha256'] is None
+ assert item[0]['native_response_http']==0 and item[0]['native_child_error_code']=='withheld'
+ assert item[0]['native_response_shapes']['response_body']['bounded'] is False
+ assert item[0]['native_response_shapes']['response_body']['sha256'] is None
+ assert run({'result':{'response':canary,'siteid':7},'output':{}})==[{'registered':True}]
+ # Exact source identity and seams must fail before an altered register script is accepted.
+ source=prefix+m.REGISTRATION_FAILURE_ECHO+m.REGISTRATION_REFUSAL+suffix
+ for rejected in ['',source,source.replace(m.REGISTRATION_FAILURE_ECHO,''),source+m.REGISTRATION_FAILURE_ECHO,
+                  source.replace(m.REGISTRATION_FAILURE_ECHO,m.REGISTRATION_FAILURE_ECHO.replace('native_response_http','changed')),
+                  source.replace(m.REGISTRATION_REFUSAL,'')]:
+  try:m.registration_diagnostics(rejected)
+  except ValueError:pass
+  else:raise AssertionError('Unreviewed registration source was accepted')
+ assert 'rest_api_add_site' not in m.REGISTRATION_DIAGNOSTIC
+ assert 'unserialize(' not in m.REGISTRATION_DIAGNOSTIC
+print(json.dumps({'result':'PASS','closed_metadata':True,'canaries_withheld':True,'original_refusal':True,'no_registration_replay':True}))
+`,composer],{encoding:'utf8',timeout:10000,maxBuffer:1048576});
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout),{result:'PASS',closed_metadata:true,canaries_withheld:true,original_refusal:true,no_registration_replay:true});
+});

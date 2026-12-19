@@ -73,6 +73,21 @@ def disable_fixture_cron(source):
     return result
 
 
+NATIVE_REGISTER_SHA256 = '8dfb75b268b47432bfaf6a75afd53250dacace6f327fa85fd3b64dce1a778b15'
+REGISTRATION_FAILURE_ECHO = '    echo wp_json_encode(array(\'native_response_http\'=>$output[\'http_status\']??0,\'native_child_error_code\'=>preg_match(\'/^REG_ERROR[0-9]+$/D\',$output[\'child_error_code\']??\'\')?$output[\'child_error_code\']:\'none\'))."\\n";\n'
+REGISTRATION_REFUSAL = "    throw new RuntimeException('Native registration failed; body and error details withheld');\n"
+REGISTRATION_DIAGNOSTIC = '    echo wp_json_encode((static function($result,$output){\n        $type=static function($value){$name=gettype($value);return in_array($name,array(\'NULL\',\'array\',\'boolean\',\'double\',\'integer\',\'string\',\'object\',\'resource\',\'resource (closed)\'),true)?$name:\'withheld\';};\n        $shape=static function($value,$present)use($type){\n            $bounded=is_string($value)&&strlen($value)<=1048576;\n            $prefix=$bounded?ltrim(substr($value,0,4096)):\'\';\n            if($bounded){json_decode($value,true,32);$json=JSON_ERROR_NONE===json_last_error();}else{$json=false;}\n            return array(\'present\'=>$present,\'type\'=>$type($value),\'bounded\'=>$bounded,\'bytes\'=>$bounded?strlen($value):null,\'sha256\'=>$bounded?hash(\'sha256\',$value):null,\n                \'php_warning\'=>stripos($prefix,\'Warning:\')!==false||stripos($prefix,\'Fatal error:\')!==false||stripos($prefix,\'Parse error:\')!==false,\n                \'html\'=>stripos($prefix,\'<html\')!==false||stripos($prefix,\'<!doctype html\')!==false,\n                \'mainwp\'=>strpos($prefix,\'<mainwp>\')!==false,\n                \'serialized_prefix\'=>(bool)preg_match(\'/^(?:N;|[aObisdCRr]:)/D\',$prefix),\'valid_json\'=>$json);\n        };\n        $r=is_array($result)?$result:array();$out=is_array($output)?$output:array();\n        $error=$r[\'error\']??null;$bounded=is_string($error)&&strlen($error)<=8192;\n        $known=array(\'The site could not be saved to the Dashboard. Please try again.\'=>\'save_failed\',\n            \'Undefined error occurred. Please try again. For additional help, contact the MainWP Support.\'=>\'undefined_error\',\n            \'The site is already connected to your MainWP Dashboard\'=>\'already_connected\');\n        $codes=array(\'REG_ERROR1\',\'REG_ERROR2\',\'REG_ERROR3\',\'REG_ERROR4\',\'REG_ERROR5\',\'REG_ERROR6\',\'REG_ERROR7\',\'REG_ERROR8\',\'REG_ERROR9\',\'REG_ERROR10\');\n        $http=$out[\'http_status\']??0;$code=$out[\'child_error_code\']??null;$shapes=array();\n        foreach(array(\'response_body\',\'response_readable\',\'fetch_data\')as$key)$shapes[$key]=$shape($out[$key]??null,array_key_exists($key,$out));\n        return array(\'native_response_http\'=>is_int($http)&&$http>=0&&$http<=599?$http:0,\n            \'native_child_error_code\'=>is_string($code)&&in_array($code,$codes,true)?$code:(array_key_exists(\'child_error_code\',$out)?\'withheld\':\'none\'),\n            \'native_result_type\'=>$type($result),\'native_result_has_error\'=>array_key_exists(\'error\',$r),\n            \'native_result_has_response\'=>array_key_exists(\'response\',$r),\'native_result_has_siteid\'=>array_key_exists(\'siteid\',$r),\n            \'native_result_error_type\'=>$type($error),\'native_failure\'=>$bounded?($known[$error]??\'withheld\'):\'withheld\',\n            \'native_error_bounded\'=>$bounded,\'native_error_bytes\'=>$bounded?strlen($error):null,\'native_error_sha256\'=>$bounded?hash(\'sha256\',$error):null,\n            \'native_output_type\'=>$type($output),\'native_response_shapes\'=>$shapes);\n    })($result,$output))."\\n";\n'
+
+def registration_diagnostics(source):
+    """Replace only the pinned failure echo; registration and refusal stay exact."""
+    need(isinstance(source, str)
+         and hashlib.sha256(source.encode()).hexdigest() == NATIVE_REGISTER_SHA256
+         and source.count(REGISTRATION_FAILURE_ECHO) == 1
+         and source.count(REGISTRATION_REFUSAL) == 1
+         and source.index(REGISTRATION_FAILURE_ECHO) < source.index(REGISTRATION_REFUSAL))
+    return source.replace(REGISTRATION_FAILURE_ECHO, REGISTRATION_DIAGNOSTIC)
+
+
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == '--verify-package':
         verify_package(Path(sys.argv[2]).resolve(strict=True), Path(sys.argv[3]).resolve(strict=True))
@@ -103,6 +118,10 @@ def main():
         destination.mkdir(mode=0o700)
         receipt = module.compose(args.fixture_root.resolve(strict=True), candidate, destination,
                                  args.runner_root.resolve(strict=True) / 'test/fixtures/native-wordpress-image.patch')
+        registration = destination / 'tests/runtime/native-register.php'
+        registration.write_text(registration_diagnostics(registration.read_text()))
+        lint = subprocess.run(['php', '-l', str(registration)], capture_output=True, timeout=15)
+        need(lint.returncode == 0)
         harness = destination / 'tests/runtime/run-dashboard-api.sh'
         text = harness.read_text()
         text = disable_fixture_cron(text)
@@ -118,6 +137,9 @@ def main():
                                         'composition_sha256': hashlib.sha256(harness.read_bytes()).hexdigest(),
                                         'provider_runtime_commit': PROVIDER,
                                         'fixture_cron_disabled_before_boot': True,
+                                        'native_register_original_sha256': NATIVE_REGISTER_SHA256,
+                                        'native_register_consumed_sha256': hashlib.sha256(registration.read_bytes()).hexdigest(),
+                                        'registration_failure_metadata_only': True,
                                         'source_pins_unchanged': True, 'production_modified': False}
         print(json.dumps(receipt), flush=True)
         env = dict(os.environ, MRN_DISPOSABLE_NATIVE_DB_HOOK=str(destination / 'tests/runtime/native-db-hook.sh'))
