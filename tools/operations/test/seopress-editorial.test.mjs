@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync, chmodSync, symlinkSync, linkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import seopressSupervisor from './runtime/native-seopress-supervisor.cjs';
 import { contentQaInput } from '../src/content-qa.mjs';
+import { checkNativeEditorial } from './runtime/native-editorial.mjs';
 import { makePlan, original as coreOriginal } from './fixtures/content.mjs';
 import { seopressProviderCommit, seopressPublicToggleKeys, seopressPublicToggle, seopressRuntimeSources,
-  nativeSeopressPreflightPhp, qualifySeopressPreflight, seopressPreflightFailure, seopressDashboardCli, createSeopressRecoveryObserver, seopressRecoveryBinding, seopressRestoreReceipt, captureSeopressEnrollment, recordSeopressForward } from './runtime/native-seopress.mjs';
+  nativeSeopressPreflightPhp, qualifySeopressPreflight, seopressPreflightFailure, seopressOptionSnapshot, seopressOptionDifference, seopressOptionsObservation, seopressDashboardCli, createSeopressRecoveryObserver, seopressRecoveryBinding, seopressRestoreReceipt, captureSeopressEnrollment, recordSeopressForward } from './runtime/native-seopress.mjs';
 
 const hash = 'a'.repeat(64);
 const toggle = () => Object.fromEntries(seopressPublicToggleKeys.map(key => [key, key === 'toggle-instant-indexing' ? '0' : '1']));
@@ -22,6 +25,7 @@ function sample() {
     compatible: true, realInspection: true, realParity: true, closuresInvoked: false, protectedEditingQualified: false,
     allTablesUnchanged: true, fingerprintsBefore: fingerprints, fingerprintsAfter: structuredClone(fingerprints),
     prepared: { record_id: 4, target_count: 20, row_count: 40 },
+    optionSnapshot:{fixture_public:[1,0,hash,hash,'auto']},
     context: { requestPath: '/wp-admin/admin-ajax.php', is_admin: true, doing_ajax: true, wp_cli: null,
       rest_request: null, plugins_loaded: 1, init: 1, admin_init: 0, callbacks: structuredClone(callbackProof.callbacks) } };
   const baseline = { schema: 1, scenario: 'seopress-10.3-no-external-indexing', target_id: 4,
@@ -252,4 +256,62 @@ test('supervisor observer rejects the frozen old runner instead of falling back 
   assert.throws(()=>seopressSupervisor.install(authority),/SEOPRESS_SUPERVISOR_OBSERVER_REFUSED/);
   const oldLine=seopressSupervisor.observeSpawn(()=>({status:70,stdout:'',stderr:''}),()=>219);oldLine.spawnSync('docker',[]);
   assert.equal(oldLine.diagnostic(),null);
+});
+
+
+test('diagnostic-only observations retain all nineteen maps and can never authorize full acceptance', () => {
+  const x=sample();const base=qualifySeopressPreflight(x.value,x.baseline,x.source);
+  const after=structuredClone(base);after.optionSnapshot.new_public=[2,4,hash,hash,'no'];after.tableFingerprints.wp_options.rows=2;
+  const proof=seopressOptionsObservation(base,base,after,180001);
+  assert.equal(proof.scope,'NOT_FULL_ACCEPTANCE');assert.equal(proof.executionAuthority,false);assert.equal(proof.qaInvocations,0);
+  assert.equal(Object.keys(proof.baseline.tableFingerprints).length,19);assert.deepEqual(proof.differences.afterSevenReads.changedTables,[]);
+  assert.deepEqual(proof.differences.afterObservation.changedTables,['wp_options']);assert.equal(proof.differences.afterObservation.options.added[0].name,'new_public');
+  assert.equal(seopressOptionsObservation(base,base,base,180000).scope,'NOT_FULL_ACCEPTANCE');
+  for(const elapsed of [0,179999,300001])assert.throws(()=>seopressOptionsObservation(base,base,base,elapsed));
+});
+
+test('option metadata diffs are complete and reject opaque names, duplicates and malformed hashes', () => {
+  const a={fixture_public:[1,4,hash,hash,'auto'],removed_public:[2,0,hash,hash,'no']};
+  const b={fixture_public:[1,5,'b'.repeat(64),hash,'auto'],added_public:[3,0,hash,hash,'no']};
+  const before=structuredClone(a);const diff=seopressOptionDifference(a,b);
+  assert.deepEqual(diff.added.map(x=>x.name),['added_public']);assert.deepEqual(diff.removed.map(x=>x.name),['removed_public']);
+  assert.deepEqual(diff.changed.map(x=>x.name),['fixture_public']);assert.deepEqual(a,before);
+  for(const value of [{private_token:[1,0,hash,hash,'no']},{['cache_'+ 'a'.repeat(32)]:[1,0,hash,hash,'no']},
+    {bad:[1,0,'raw-value',hash,'no']},{a:[1,0,hash,hash,'no'],b:[1,0,hash,hash,'no']}])assert.throws(()=>seopressOptionSnapshot(value));
+});
+
+test('actual PHP option mapper is pure, complete, bounded and redacts credential or token-bearing names', () => {
+  const script=new URL('./runtime/seopress-native-preflight.php',import.meta.url);
+  const php=String.raw`require $argv[1];$rows=json_decode(file_get_contents('php://stdin'),true);$original=serialize($rows);$map=mrn_seopress_diagnostic_option_rows($rows);if(serialize($rows)!==$original)throw new RuntimeException('Rows mutated');echo json_encode($map);`;
+  const names=['seopress_toggle','mrn_private_key_sensitive','cache_'+ 'a'.repeat(32),'account_123456789012345','cache_qZ73abCd_Ef91FgHi_Jk22LmNo','lowercaseabcdefghijklmnopqrstuvwxyz'];
+  const rows=names.map((option_name,index)=>({option_id:String(index+1),option_name,option_value:'private-value-not-for-output',autoload:'auto'}));
+  const result=spawnSync('php',['-r',php,fileURLToPath(script)],{encoding:'utf8',input:JSON.stringify(rows)});
+  assert.equal(result.status,0,result.stderr);const map=JSON.parse(result.stdout);assert.equal(Object.keys(map).length,6);
+  assert.ok(Object.hasOwn(map,'seopress_toggle'));assert.equal(Object.keys(map).filter(x=>x.startsWith('redacted:')).length,5);
+  assert.ok(!/private-value-not-for-output|mrn_private_key_sensitive|123456789012345/.test(result.stdout));
+  seopressOptionSnapshot(map);
+  const bulk=Array.from({length:223},(_,i)=>({...rows[0],option_id:String(i+1),option_name:'public_option_'+i}));
+  const complete=spawnSync('php',['-r',php,fileURLToPath(script)],{encoding:'utf8',input:JSON.stringify(bulk)});assert.equal(complete.status,0,complete.stderr);
+  assert.equal(Object.keys(JSON.parse(complete.stdout)).length,223);assert.ok(Buffer.byteLength(complete.stdout)<=49152);
+  for(const bad of [[...rows,rows[0]],rows.map((x,i)=>i?x:{...x,autoload:'private-value'}),Array.from({length:513},(_,i)=>({...rows[0],option_id:String(i+1),option_name:'public_'+i}))]){
+    const refused=spawnSync('php',['-r',php,fileURLToPath(script)],{encoding:'utf8',input:JSON.stringify(bad)});assert.notEqual(refused.status,0);assert.equal(refused.stdout,'');
+  }
+});
+
+
+test('temporary diagnostic path never calls QA or a producer even when every fingerprint is unchanged', async context => {
+  context.mock.timers.enable({apis:['setTimeout','Date'],now:0});
+  const x=sample();const baseline=qualifySeopressPreflight(x.value,x.baseline,x.source);
+  let snapshots=0,calls=0;const report={};const previous=process.env.MRN_EDITORIAL_PREVIEW_ONLY;
+  process.env.MRN_EDITORIAL_PREVIEW_ONLY='1';
+  try{
+    const work=checkNativeEditorial({fixture:{seopress:baseline,observeSeopressOptions(){snapshots++;return baseline;},stats:{qa:0,backups:0,claims:0,evidence:[]}},
+      token:async()=>{calls++;throw new Error('Token not required by standalone diagnostic test');},call:async()=>{calls++;throw new Error('Execution not permitted');},
+      toolResult:x=>x,pass(){},service:{},store:{},report,network:()=>[]});
+    const rejected=assert.rejects(work,/SEOPRESS_DIAGNOSTIC_NOT_FULL_ACCEPTANCE/);
+    for(let part=0;part<3;part++){context.mock.timers.tick(60000);await Promise.resolve();await Promise.resolve();}
+    await rejected;assert.equal(calls,0);assert.equal(snapshots,2);assert.equal(report.scope,'NOT_FULL_ACCEPTANCE');
+    assert.equal(report.actualQaRuns,0);assert.equal(report.seopressOptionsObservation.executionAuthority,false);
+    assert.deepEqual(report.seopressOptionsObservation.differences.afterObservation.changedTables,[]);
+  }finally{if(previous===undefined)delete process.env.MRN_EDITORIAL_PREVIEW_ONLY;else process.env.MRN_EDITORIAL_PREVIEW_ONLY=previous;}
 });

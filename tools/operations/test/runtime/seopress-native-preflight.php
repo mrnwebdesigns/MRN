@@ -5,6 +5,39 @@
  * @package MRN_MainWP_Fixture
  */
 
+/**
+ * Project complete option rows into bounded, redacted diagnostic metadata.
+ *
+ * @param array $rows Exact rows already used by the full table fingerprint.
+ * @return array Safe identity, IDs, lengths and hashes only.
+ * @throws RuntimeException When rows violate the closed diagnostic shape or budget.
+ */
+function mrn_seopress_diagnostic_option_rows( $rows ) {
+	if ( ! is_array( $rows ) || count( $rows ) > 512 ) {
+		throw new RuntimeException( 'Option diagnostic row budget' ); }
+	$result = array();
+	$ids    = array();
+	foreach ( $rows as $row ) {
+		if ( ! is_array( $row ) || count( $row ) !== 4 || array_diff( array_keys( $row ), array( 'option_id', 'option_name', 'option_value', 'autoload' ) ) || ! is_string( $row['option_name'] ?? null ) || ! is_string( $row['option_value'] ?? null ) || ! is_string( $row['autoload'] ?? null ) || ! preg_match( '/^[1-9][0-9]{0,15}$/D', (string) ( $row['option_id'] ?? '' ) ) || (int) $row['option_id'] > 9007199254740991 || strlen( $row['option_name'] ) > 191 || strlen( $row['option_value'] ) > 8388608 || ! in_array( $row['autoload'], array( 'yes', 'no', 'auto', 'auto-on', 'auto-off', 'on', 'off' ), true ) ) {
+			throw new RuntimeException( 'Option diagnostic row shape' ); }
+		$name   = $row['option_name'];
+		$opaque = ! preg_match( '/^[A-Za-z_][A-Za-z0-9_.-]{0,190}$/D', $name ) || preg_match( '/secret|password|credential|token|nonce|auth|license|api[_-]?key|access[_-]?key|private|salt|cookie|session|(?:^|[_.-])keys?(?:$|[_.-])|[a-f0-9]{24,}|[0-9]{12,}/i', $name ) || preg_match( '/(?:^|[_.-])[A-Za-z0-9]{24,}(?:$|[_.-])|^(?=.{24,}$)(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])/', $name );
+		$name   = $opaque ? 'redacted:' . hash( 'sha256', $name ) : $name;
+		$id     = (int) $row['option_id'];
+		if ( isset( $result[ $name ] ) || isset( $ids[ $id ] ) ) {
+			throw new RuntimeException( 'Duplicate option diagnostic identity' ); }
+		$ids[ $id ] = true;
+		ksort( $row, SORT_STRING );
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Hash exact local diagnostic bytes; never deserialize or return them.
+		$result[ $name ] = array( $id, strlen( $row['option_value'] ), hash( 'sha256', $row['option_value'] ), hash( 'sha256', serialize( $row ) ), $row['autoload'] );
+	}
+	ksort( $result, SORT_STRING );
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- Pure standalone mapper serializes only validated ASCII identifiers, counts and hashes.
+	if ( strlen( json_encode( $result ) ) > 49152 ) {
+		throw new RuntimeException( 'Option diagnostic response budget' ); }
+	return $result;
+}
+
 return static function ( $site_id, $post_id, $render_options ) {
 	if ( getenv( 'MRN_DISPOSABLE_API_FIXTURE' ) !== '1' || wp_get_environment_type() !== 'local' || untrailingslashit( home_url() ) !== 'https://child.fixture.example.invalid' || DB_NAME !== 'wordpress_child' || ! is_int( $site_id ) || $site_id < 1 || ! is_int( $post_id ) || $post_id < 1 || ! is_array( $render_options ) ) {
 		throw new RuntimeException( 'Owned native recovery fixture required.' ); }
@@ -23,7 +56,8 @@ return static function ( $site_id, $post_id, $render_options ) {
 			throw new RuntimeException( 'Pinned source required' );
 		}
 	}
-	$fingerprint = static function () use ( $wpdb ) {
+	$option_snapshot = array();
+	$fingerprint     = static function () use ( $wpdb, &$option_snapshot ) {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Independent complete table inventory must not use cached data.
 		$tables = $wpdb->get_col( 'SHOW TABLES' );
 		if ( ! is_array( $tables ) || count( $tables ) > 120 ) {
@@ -42,6 +76,9 @@ return static function ( $site_id, $post_id, $render_options ) {
 			if ( ! is_array( $rows ) || count( $rows ) > 50000 || $wpdb->last_error ) {
 				throw new RuntimeException( 'Table fingerprint' );
 			}
+			if ( $t === $wpdb->options ) {
+				$option_snapshot = mrn_seopress_diagnostic_option_rows( $rows );
+			}
 			$hashes = array_map(
 				static function ( $r ) {
 					return hash( 'sha256', wp_json_encode( $r, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) );
@@ -57,8 +94,8 @@ return static function ( $site_id, $post_id, $render_options ) {
 		}
 		return $out;
 	};
-	$before      = $fingerprint();
-	$started     = microtime( true );
+	$before          = $fingerprint();
+	$started         = microtime( true );
 	try {
 		$stage               = 'real-inspection';
 		$mrn_content_measure = require '/tmp/mrn-content-parity.php';
@@ -115,6 +152,7 @@ return static function ( $site_id, $post_id, $render_options ) {
 	$after                        = $fingerprint();
 	$result['fingerprintsBefore'] = $before;
 	$result['fingerprintsAfter']  = $after;
+	$result['optionSnapshot']     = $option_snapshot;
 	$result['allTablesUnchanged'] = $before === $after;
 	if ( ! $result['allTablesUnchanged'] ) {
 		$result['result'] = 'FAIL';

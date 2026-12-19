@@ -63,6 +63,43 @@ export function seopressPreflightFailure(value) {
       ?tables.filter(name=>JSON.stringify(before[name])!==JSON.stringify(after[name])).sort():[] };
 }
 
+export function seopressOptionSnapshot(value) {
+  assert.ok(value&&typeof value==='object'&&!Array.isArray(value));
+  const names=Object.keys(value);assert.ok(names.length>0&&names.length<=512);
+  assert.ok(Buffer.byteLength(JSON.stringify(value))<=49152);
+  const ids=new Set();
+  for(const name of names){
+    const redacted=/^redacted:[a-f0-9]{64}$/.test(name);
+    assert.ok(redacted||/^[A-Za-z_][A-Za-z0-9_.-]{0,190}$/.test(name)
+      && !/secret|password|credential|token|nonce|auth|license|api[_-]?key|access[_-]?key|private|salt|cookie|session|(?:^|[_.-])keys?(?:$|[_.-])|[a-f0-9]{24,}|[0-9]{12,}/i.test(name)
+      && !/(?:^|[_.-])[A-Za-z0-9]{24,}(?:$|[_.-])|^(?=.{24,}$)(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])/.test(name));
+    const row=value[name];assert.ok(Array.isArray(row)&&row.length===5);
+    assert.ok(Number.isSafeInteger(row[0])&&row[0]>0&&!ids.has(row[0]));ids.add(row[0]);
+    assert.ok(Number.isSafeInteger(row[1])&&row[1]>=0&&row[1]<=8388608);
+    assert.match(row[2],/^[a-f0-9]{64}$/);assert.match(row[3],/^[a-f0-9]{64}$/);
+    assert.ok(['yes','no','auto','auto-on','auto-off','on','off'].includes(row[4]));
+  }
+  return value;
+}
+export function seopressOptionDifference(before,after) {
+  seopressOptionSnapshot(before);seopressOptionSnapshot(after);
+  const added=Object.keys(after).filter(name=>!Object.hasOwn(before,name)).sort();
+  const removed=Object.keys(before).filter(name=>!Object.hasOwn(after,name)).sort();
+  const changed=Object.keys(before).filter(name=>Object.hasOwn(after,name)&&JSON.stringify(before[name])!==JSON.stringify(after[name])).sort();
+  return {added:added.map(name=>({name,after:after[name]})),removed:removed.map(name=>({name,before:before[name]})),
+    changed:changed.map(name=>({name,before:before[name],after:after[name]}))};
+}
+export function seopressOptionsObservation(baseline,afterReads,afterInterval,elapsedMs) {
+  assert.ok(Number.isSafeInteger(elapsedMs)&&elapsedMs>=180000&&elapsedMs<=300000);
+  const frames=[baseline,afterReads,afterInterval];
+  for(const frame of frames){assert.equal(frame.result,'PASS');seopressOptionSnapshot(frame.optionSnapshot);}
+  const difference=frame=>({changedTables:Object.keys(baseline.tableFingerprints).filter(name=>JSON.stringify(baseline.tableFingerprints[name])!==JSON.stringify(frame.tableFingerprints[name])).sort(),
+    options:seopressOptionDifference(baseline.optionSnapshot,frame.optionSnapshot)});
+  return {scope:'NOT_FULL_ACCEPTANCE',diagnosticOnly:true,executionAuthority:false,qaInvocations:0,backupStarts:0,
+    observationIntervalMs:180000,elapsedMs,baseline,afterSevenReads:afterReads,afterObservation:afterInterval,
+    differences:{afterSevenReads:difference(afterReads),afterObservation:difference(afterInterval)}};
+}
+
 export function qualifySeopressPreflight(value, baseline, source) {
   if(value?.result!=='PASS')process.stderr.write(JSON.stringify({seopressFactoryDiagnostic:seopressPreflightFailure(value)})+'\n');
   assert.equal(value.result, 'PASS', 'SEOPRESS_FACTORY_REFUSED');
@@ -99,9 +136,12 @@ export function qualifySeopressPreflight(value, baseline, source) {
   assert.equal(baseline.public_indexing_toggle, '0'); assert.equal(baseline.mainwp_logging, '0');
   assert.equal(baseline.production_modified, false); assert.equal(baseline.default_on_scenario_changed, false);
   assert.equal(source['child/content-seopress-compat.php'], 'f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872');
+  seopressOptionSnapshot(value.optionSnapshot);
+  const optionsTable=tables.filter(name=>name.endsWith('_options'));assert.equal(optionsTable.length,1);
+  assert.equal(Object.keys(value.optionSnapshot).length,value.fingerprintsAfter[optionsTable[0]].rows);
   return { result: 'PASS', providerCommit: seopressProviderCommit, protectedEditingQualified: false,
     exactNativeRecoveryPins: true, actualContext: value.context, tableNames: tables,
-    tableFingerprints: value.fingerprintsAfter, baselineSha256: digest(baseline),
+    tableFingerprints: value.fingerprintsAfter, optionSnapshot:value.optionSnapshot, baselineSha256: digest(baseline),
     targetKeywordRows: value.prepared.target_count, unrelatedKeywordRows: value.prepared.row_count - value.prepared.target_count,
     readOnlyFactoryPreflight: true, allTablesUnchanged: true, providerSourceMapSha256: digest(source) };
 }
