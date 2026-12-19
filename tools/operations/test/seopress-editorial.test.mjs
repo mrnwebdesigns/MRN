@@ -579,3 +579,15 @@ test('actual PHP helpers enforce the pinned closed Stack params and upstream rea
       assert.equal(invoke('snippet_read_error',{...value,...change}),false);
   }
 });
+
+test('actual PHP completion rejects cross-ID same-URL responses before every accepted union',()=>{
+ const directory=mkdtempSync(join(tmpdir(),'mrn-observer-site-binding-'));chmodSync(directory,0o700);
+ const source=readFileSync(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url),'utf8'),copy=join(directory,'observer.php');
+ writeFileSync(copy,source.replace("'/fixture-control/seopress-operations'",JSON.stringify(directory)),{mode:0o600});
+ for(const role of ['child','dashboard'])writeFileSync(join(directory,role+'.jsonl'),'',{mode:0o600});
+ const php="function wp_get_environment_type(){return 'local';}require $argv[1];putenv('MRN_DISPOSABLE_API_FIXTURE=1');$site=(object)['id'=>42,'url'=>'https://child.fixture.example.invalid'];$bad=(object)['id'=>43,'url'=>$site->url];$ref='11111111-2222-4333-8444-555555555555';$params=['request'=>json_encode(['request_ref'=>$ref])];$n=0;foreach([['success'=>true,'status'=>'succeeded','request_ref'=>$ref],['success'=>false,'error_code'=>'invalid_request','request_ref'=>$ref,'warning_codes'=>[]]]as$info){$data=['nonce'=>str_repeat(dechex(++$n),32)];MRN_Seopress_Operational_Observer::sender($data,$site,'code_snippet',$params,false);try{MRN_Seopress_Operational_Observer::returned($bad,$info,'code_snippet',$params,[]);throw new RuntimeException('Cross-site accepted');}catch(RuntimeException $e){if($e->getMessage()!=='SEOPRESS_OBSERVER_NATIVE_RETURN')throw $e;}$data=['nonce'=>str_repeat(dechex(++$n),32)];MRN_Seopress_Operational_Observer::sender($data,$site,'code_snippet',$params,false);MRN_Seopress_Operational_Observer::returned($site,$info,'code_snippet',$params,[]);}echo json_encode(MRN_Seopress_Operational_Observer::snapshot());";
+ try{const result=spawnSync('php',['-r',php,copy],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);
+  const rows=JSON.parse(result.stdout).dashboard;assert.deepEqual(rows.map(x=>x.kind),['observer-refused','native-return','observer-refused','native-return']);
+  assert.ok(rows.filter(x=>x.kind==='native-return').every(x=>x.siteId===42));assert.equal(rows[3].responseShape,'snippet-v2-read-error');
+ }finally{rmSync(directory,{recursive:true,force:true});}
+});

@@ -439,7 +439,9 @@ final class MRN_Seopress_Operational_Observer {
 		$key     = $is_stack ? 'stack-runtime-report' : ( is_string( $params['request'] ?? null ) ? hash( 'sha256', $params['request'] ) : '' );
 		$pending = self::$pending[ $key ] ?? null;
 		unset( self::$pending[ $key ] );
-		if ( $is_stack && is_array( $pending ) && self::empty_stack_response( $information ) ) {
+		$current_id = $website->id ?? null;
+		$same_site  = is_array( $pending ) && ( is_int( $current_id ) || ( is_string( $current_id ) && preg_match( '/^[1-9][0-9]{0,15}$/D', $current_id ) ) ) && (int) $current_id > 0 && $pending['siteId'] === (int) $current_id;
+		if ( $same_site && $is_stack && self::empty_stack_response( $information ) ) {
 			self::journal(
 				'dashboard',
 				array(
@@ -450,7 +452,7 @@ final class MRN_Seopress_Operational_Observer {
 			);
 			return;
 		}
-		$same_ref = is_array( $pending ) && is_array( $information ) && is_string( $information['request_ref'] ?? null ) && hash( 'sha256', $information['request_ref'] ) === ( $pending['requestRefSha256'] ?? null );
+		$same_ref = $same_site && is_array( $information ) && is_string( $information['request_ref'] ?? null ) && hash( 'sha256', $information['request_ref'] ) === ( $pending['requestRefSha256'] ?? null );
 		if ( ! $is_stack && $same_ref && self::snippet_read_error( $information ) ) {
 			self::journal(
 				'dashboard',
