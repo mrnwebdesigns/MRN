@@ -150,12 +150,20 @@ export function seopressRestoreReceipt(value, binding, nonce, snapshotSha256, ta
     exactKeywordIdsAndValuesRestored: true, targetAndSentinelPostMetadataRestored: true };
 }
 
+export function seopressDashboardCli(wrapper) {
+  assert.equal(typeof wrapper,'string','SEOPRESS_OWNED_DASHBOARD_CLI_REQUIRED');
+  const match=/^#!\/usr\/bin\/env bash\nset -euo pipefail\ndocker exec "(mrn-api-[0-9]+-[0-9]+-cli)" wp --allow-root --path=\/var\/www\/html "\$@"\n(?![\s\S])/.exec(wrapper);
+  assert.ok(match,'SEOPRESS_OWNED_DASHBOARD_CLI_REQUIRED');
+  return match[1];
+}
+
 export function createSeopressRecoveryObserver({ site, baseline, privateDirectory, runtimeCli, cli, privateExec, tableCount }) {
   const parent = lstatSync(privateDirectory);
   assert.ok(parent.isDirectory() && !parent.isSymbolicLink() && (parent.mode & 0o077) === 0 && parent.uid === process.getuid());
-  const wrapper = readFileSync(runtimeCli, 'utf8');
-  const dashboard = /exec docker exec "(mrn-api-[0-9]+-[0-9]+-cli)" wp /.exec(wrapper)?.[1];
-  assert.ok(dashboard, 'SEOPRESS_OWNED_DASHBOARD_CLI_REQUIRED');
+  assert.equal(runtimeCli,join(privateDirectory,'wp-fixture-cli'),'SEOPRESS_OWNED_DASHBOARD_CLI_REQUIRED');
+  const wrapperStat=lstatSync(runtimeCli);
+  assert.ok(wrapperStat.isFile()&&!wrapperStat.isSymbolicLink()&&wrapperStat.nlink===1&&(wrapperStat.mode&0o777)===0o700&&wrapperStat.uid===process.getuid(),'SEOPRESS_OWNED_DASHBOARD_CLI_REQUIRED');
+  const dashboard=seopressDashboardCli(readFileSync(runtimeCli,'utf8'));
   const sha = digest(readFileSync(new URL('./seopress-recovery-observer.php', import.meta.url)));
   const pending = new Map();
   const invoke = (input, signed) => {

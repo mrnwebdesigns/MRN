@@ -344,7 +344,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     return { status: 'qualified', ...qa.verifyReceipt(envelope, request, ticket.runId, digest(run.report)), ...(acf ? { reportSha256: digest(run.report) } : {}) };
   };
   }
-  const seopressRecovery = seopress ? createSeopressRecoveryObserver({ site,
+  const seopressRecovery = seopress && process.env.MRN_EDITORIAL_PREVIEW_ONLY !== '1' ? createSeopressRecoveryObserver({ site,
     baseline: JSON.parse(readFileSync(join(privateDirectory, 'seopress-baseline.json'))), privateDirectory, runtimeCli, cli, privateExec,
     tableCount: seopressQualification.tableNames.length }) : null;
   const observeRecovery = nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress: seopressRecovery });

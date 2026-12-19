@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync, chmodSync, symlinkSync, linkSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { contentQaInput } from '../src/content-qa.mjs';
 import { makePlan, original as coreOriginal } from './fixtures/content.mjs';
 import { seopressProviderCommit, seopressPublicToggleKeys, seopressPublicToggle, seopressRuntimeSources,
-  nativeSeopressPreflightPhp, qualifySeopressPreflight, seopressPreflightFailure, seopressRecoveryBinding, seopressRestoreReceipt, captureSeopressEnrollment, recordSeopressForward } from './runtime/native-seopress.mjs';
+  nativeSeopressPreflightPhp, qualifySeopressPreflight, seopressPreflightFailure, seopressDashboardCli, createSeopressRecoveryObserver, seopressRecoveryBinding, seopressRestoreReceipt, captureSeopressEnrollment, recordSeopressForward } from './runtime/native-seopress.mjs';
 
 const hash = 'a'.repeat(64);
 const toggle = () => Object.fromEntries(seopressPublicToggleKeys.map(key => [key, key === 'toggle-instant-indexing' ? '0' : '1']));
@@ -170,4 +172,29 @@ test('factory refusal retains only closed stages, hashes and changed table names
     sourceLine:marker,errorMessageSha256:marker,extra:marker,fingerprintsBefore:{[marker]:{value:marker}}});
   assert.equal(redacted.stage,'withheld');assert.equal(redacted.errorClass,null);assert.equal(redacted.tableCount,null);
   assert.ok(!JSON.stringify(redacted).includes(marker));assert.equal(seopressPreflightFailure({result:'PASS'}),null);
+});
+
+
+test('recovery observer accepts only the complete immutable composer CLI wrapper and secure custody', () => {
+  const container='mrn-api-1234-5678-cli';
+  const wrapper='#!/usr/bin/env bash\nset -euo pipefail\ndocker exec "'+container+'" wp --allow-root --path=/var/www/html "$@"\n';
+  assert.equal(seopressDashboardCli(wrapper),container);
+  for(const changed of [wrapper.replace('docker exec','exec docker exec'),wrapper.replace('set -euo pipefail\n',''),
+    wrapper.replace(container,'production-cli'),wrapper.replace(container,'mrn-api-1234-5678-child-cli'),
+    wrapper.replace('docker exec','docker exec --privileged'),wrapper.replace('/var/www/html','/other'),
+    wrapper+'echo injected\n',wrapper+'\n',wrapper+wrapper,wrapper.replace('"$@"','"$(echo injected)"'),null])
+    assert.throws(()=>seopressDashboardCli(changed),/SEOPRESS_OWNED_DASHBOARD_CLI_REQUIRED/);
+  const directory=mkdtempSync(join(tmpdir(),'mrn-observer-wrapper-'));chmodSync(directory,0o700);
+  const runtimeCli=join(directory,'wp-fixture-cli');let commands=0;
+  const input={site:{},baseline:{},privateDirectory:directory,runtimeCli,tableCount:19,
+    cli(){commands++;throw new Error('Unexpected CLI');},privateExec(){commands++;throw new Error('Unexpected command');}};
+  try{
+    writeFileSync(runtimeCli,wrapper,{mode:0o700});
+    const observer=createSeopressRecoveryObserver(input);assert.equal(typeof observer.capture,'function');assert.equal(commands,0);observer.close();
+    writeFileSync(runtimeCli,wrapper+'echo injected\n');assert.throws(()=>createSeopressRecoveryObserver(input));assert.equal(commands,0);
+    writeFileSync(runtimeCli,wrapper);chmodSync(runtimeCli,0o755);assert.throws(()=>createSeopressRecoveryObserver(input));
+    chmodSync(runtimeCli,0o700);const alias=runtimeCli+'.link';linkSync(runtimeCli,alias);assert.throws(()=>createSeopressRecoveryObserver(input));unlinkSync(alias);
+    unlinkSync(runtimeCli);const source=join(directory,'source');writeFileSync(source,wrapper,{mode:0o700});symlinkSync(source,runtimeCli);assert.throws(()=>createSeopressRecoveryObserver(input));
+    assert.equal(commands,0);
+  }finally{rmSync(directory,{recursive:true,force:true});}
 });
