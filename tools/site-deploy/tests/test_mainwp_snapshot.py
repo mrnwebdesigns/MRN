@@ -186,3 +186,29 @@ class DashboardSnapshots(unittest.TestCase):
         self.assertEqual(self.call('inspect', 101)['expires_at'], start['issued_at'] - 1)
         self.assertTrue(self.archive.exists())
         self.assertEqual(self.call('delete', 101)['status'], 'deleted')
+
+    def test_maintenance_uses_separate_enrollment_and_read_only_inspector(self):
+        self.request.update(deployment_id='10000000-0000-4000-8000-000000000001', purpose='maintenance')
+        self.assertIn('outside the authorized route', self.call('start', succeeds=False))
+        self.assertFalse(self.archive.exists())
+        self.environment.update({
+            'MRN_MAINWP_MAINTENANCE_ACCESS': 'manage',
+            'MRN_MAINWP_MAINTENANCE_SITE_ID': '42',
+            'MRN_MAINWP_MAINTENANCE_ORIGIN': self.request['origin'],
+            'MRN_MAINWP_MAINTENANCE_ENCRYPTED_ROOT': str(self.root) + '/',
+            'MRN_MAINWP_MAINTENANCE_HUMMINGBIRD': '0',
+        })
+        self.assertIn('outside the authorized route', self.call('start', deployment_id='release-id', succeeds=False))
+        self.assertFalse(self.archive.exists())
+        started = self.call('start')
+        self.assertEqual(started['purpose'], 'maintenance')
+        self.environment['MRN_MAINWP_MAINTENANCE_ACCESS'] = 'inspect'
+        self.assertIn('outside the authorized route', self.call('start', succeeds=False))
+        self.assertIn('outside the authorized route', self.call('delete', 101, succeeds=False))
+        self.assertIn('restricted', self.call('inspect', 101, site_id=43, succeeds=False))
+        self.assertIn('plan or expiry', self.call('inspect', 101, plan_sha256='f' * 64, succeeds=False))
+        self.assertEqual(self.call('inspect', 101), started)
+        self.assertEqual(self.call('inspect', purpose='deploy')['status'], 'missing')
+        self.environment['MRN_MAINWP_MAINTENANCE_HUMMINGBIRD'] = '1'
+        self.assertIn('restricted', self.call('inspect', 101, succeeds=False))
+        self.assertTrue(self.archive.exists())

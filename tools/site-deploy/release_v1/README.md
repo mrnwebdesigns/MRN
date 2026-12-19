@@ -113,6 +113,23 @@ and that successful final proof or verified rollback removes only the
 deployment snapshots. On a MainWP upgrade, repeat staging qualification
 before adopting its backup internals.
 
+### Guarded maintenance envelope
+
+A guarded maintenance operation may use the same helper only through its own
+exact enrollment. The protected command sets `MRN_MAINWP_MAINTENANCE_SITE_ID`,
+`MRN_MAINWP_MAINTENANCE_ORIGIN`, `MRN_MAINWP_MAINTENANCE_ENCRYPTED_ROOT`,
+and `MRN_MAINWP_MAINTENANCE_HUMMINGBIRD=0`. Set
+`MRN_MAINWP_MAINTENANCE_ACCESS=inspect` for the read-only observer and
+`MRN_MAINWP_MAINTENANCE_ACCESS=manage` for the authorized Dashboard writer.
+The writer sends `purpose: maintenance`, with its approved operation UUID
+as `deployment_id`, and binds the mechanical maintenance plan digest before
+creating the checkpoint. Dashboard and Child both verify the helper's exact
+readback before writes. Use the independently qualified observer in the
+Child's protected site enrollment. The 15-minute lease and Dashboard-local
+recovery proof apply throughout guarded maintenance. Keep ambiguous or failed
+archives for operator reconciliation. Release-v1 enrollment does not
+authorize guarded maintenance.
+
 ## Kinsta backup rotation
 
 Protected Kinsta adapters can compose `KinstaBackups` and `KinstaBackupAdapter`

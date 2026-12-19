@@ -328,3 +328,24 @@ Repeat with PHP 8.4 and a different evidence directory. The wrapper copies the
 provider's existing fixture into evidence, inserts this test at its one explicit
 anchor and refuses an incompatible harness. No existing worktree, database or
 site is modified. The provider fixture creates and removes its own database.
+
+### Guarded maintenance checkpoint verification
+
+The protected Dashboard connector creates and independently reads an exact
+temporary native database checkpoint with `purpose: maintenance`. Guarded
+maintenance is eligible only when the Dashboard and Child are separately
+enrolled and their recovery route is qualified. In protected Child
+configuration, set `MRN_MAINWP_GUARDED_MAINTENANCE_CHILD` with the exact
+`site_id` and `origin`, `hummingbird: false`, `recovery_qualified: true`,
+and `verifier` set to the name of the site operator's read-only verification
+function. That function accepts the exact helper request and returns its
+decoded response from the protected observer. Keep credentials and command
+selection in operator configuration. An unavailable or mismatching readback
+blocks inspection, per-item update and native pre-install.
+
+The signed MainWP request carries the checkpoint identity and its original
+expiry. The Child independently binds the approved request UUID, challenge,
+mechanical plan and immutable 15-minute lease, and repeats the same protected
+readback at each gate. Dashboard-local proof preserves `remote_verified:
+false`. Existing verified remote Updraft and native Kinsta gates continue to
+use their established paths. See the [protected helper contract](../../tools/site-deploy/release_v1/README.md#guarded-maintenance-envelope).

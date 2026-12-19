@@ -40,7 +40,11 @@ function esc_html( $value ) { return htmlspecialchars( $value, ENT_QUOTES, 'UTF-
 function wp_clean_plugins_cache( $clean ) {}
 function wp_clean_themes_cache( $clean ) {}
 function wp_get_themes() { return array(); }
-function get_plugins() { ++$GLOBALS['counters']['inventory_reads']; return array( 'fixture/fixture.php' => array( 'Version' => '1.0' ) ); }
+function get_plugins() {
+	++$GLOBALS['counters']['inventory_reads'];
+	$version = str_contains( file_get_contents( WP_PLUGIN_DIR . '/fixture/fixture.php' ), 'Version: 1.1' ) ? '1.1' : '1.0';
+	return array( 'fixture/fixture.php' => array( 'Version' => $version ) );
+}
 function is_plugin_active( $slug ) { return true; }
 function wp_update_plugins() {}
 function get_site_transient( $key ) { return (object) array( 'response' => array( 'fixture/fixture.php' => array( 'new_version' => '1.1', 'package' => 'https://maintenance-fixture.test/package' ) ) ); }
@@ -109,6 +113,7 @@ class Plugin_Upgrader {
 		$reply = ( $GLOBALS['filters']['upgrader_pre_install'] )( true );
 		if ( ! is_wp_error( $reply ) ) {
 			++$GLOBALS['counters']['replacements'];
+			file_put_contents( WP_PLUGIN_DIR . '/fixture/fixture.php', "<?php\n/* Plugin Name: Fixture\nVersion: 1.1\n*/\n" );
 		}
 		return array( $slugs[0] => $reply );
 	}
@@ -127,6 +132,32 @@ function fixture_dispatch( $input ) {
 		'function' => 'extra_execution',
 		MRN_Updraft_MainWP_Maintenance::REQUEST_KEY => json_encode( $input ),
 	) );
+}
+
+function fixture_native_checkpoint( $query ) {
+	check_gate( 'inspect' === $query['action'], 'Child attempted a checkpoint write.' );
+	unset( $query['action'] );
+	$receipt = $query + array( 'status' => 'complete', 'issued_at' => $GLOBALS['native_issued'], 'expires_at' => $GLOBALS['native_issued'] + 900 );
+	if ( ++$GLOBALS['counters']['proofs'] === $GLOBALS['reject_at'] ) {
+		$receipt['snapshot_id'] += 1;
+	}
+	return $receipt;
+}
+
+function native_fixture_input( $input, $index ) {
+	$uuid = '10000000-0000-4000-8000-00000000000' . $index;
+	$digest = MRN_Updraft_MainWP_Maintenance::digest( array(
+		'site_id' => $input['site_id'], 'origin' => $input['site_url'], 'request_id' => $uuid,
+		'kind' => $input['kind'], 'items' => $input['items'], 'major_overrides' => $input['major_overrides'],
+	) );
+	$input['native_checkpoint'] = array(
+		'site_id' => $input['site_id'], 'origin' => $input['site_url'], 'request_id' => $uuid,
+		'challenge' => str_repeat( (string) $index, 32 ), 'purpose' => 'maintenance', 'plan_sha256' => $digest,
+		'snapshot_id' => 42, 'issued_at' => $GLOBALS['native_issued'], 'expires_at' => $GLOBALS['native_issued'] + 900,
+		'database_only' => true, 'dashboard_local_verified' => true, 'remote_verified' => false,
+	);
+	$input['backup_nonce'] = '6d726e6d' . $input['native_checkpoint']['challenge'];
+	return $input;
 }
 
 try {
@@ -164,7 +195,71 @@ try {
 		check_gate( $phase === $counters['proofs'] && $phase - 2 === $counters['native_updates'] && 0 === $counters['replacements'], 'A later gate allowed replacement or was skipped.' );
 		check_gate( file_get_contents( WP_PLUGIN_DIR . '/fixture/fixture.php' ) === $installed, 'The fixture install was changed.' );
 	}
-	echo "Maintenance guard proof passed at inspection, per-item update and native pre-install.\n";
+	$native_issued = time() - 2;
+	$reject_at = 0;
+	$native = native_fixture_input( $input, 4 );
+	$counters['proofs'] = 0;
+	$missing = fixture_dispatch( $native );
+	check_gate( false === $missing['success'] && 0 === $counters['proofs'], 'Native backup reached a verifier without protected enrollment.' );
+	define( 'MRN_MAINWP_GUARDED_MAINTENANCE_CHILD', array(
+		'site_id' => 17, 'origin' => 'https://maintenance-fixture.test',
+		'hummingbird' => in_array( '--hummingbird', $argv, true ), 'recovery_qualified' => true,
+		'verifier' => 'fixture_native_checkpoint',
+	) );
+	if ( MRN_MAINWP_GUARDED_MAINTENANCE_CHILD['hummingbird'] ) {
+		$blocked = fixture_dispatch( $native );
+		check_gate( false === $blocked['success'] && 0 === $counters['proofs'], 'Hummingbird reached native verification.' );
+		echo "Hummingbird native checkpoint exclusion passed.\n";
+		return;
+	}
+	foreach ( array(
+		'site_id' => 18, 'origin' => 'https://wrong-fixture.test', 'purpose' => 'deploy',
+		'plan_sha256' => str_repeat( 'e', 64 ), 'challenge' => str_repeat( 'e', 32 ),
+		'expires_at' => $native_issued, 'remote_verified' => true,
+	) as $field => $bad_value ) {
+		$wrong = $native;
+		$wrong['native_checkpoint'][ $field ] = $bad_value;
+		$blocked = fixture_dispatch( $wrong );
+		check_gate( false === $blocked['success'] && 0 === $counters['proofs'], 'Native proof passed with wrong ' . $field );
+	}
+	foreach ( array( 1, 2, 3 ) as $phase ) {
+		$native = native_fixture_input( $input, $phase + 4 );
+		$reject_at = 0;
+		$preview = fixture_dispatch( $native );
+		check_gate( true === $preview['success'] && 'mainwp-private-db' === $preview['data']['backup']['provider'] &&
+			false === $preview['data']['backup']['remote_verified'], 'Valid native checkpoint preflight failed: ' . json_encode( $preview ) );
+		$execute = array_merge( $native, array(
+			'operation' => 'execute', 'before' => $preview['data']['before'], 'packages' => $preview['data']['packages'],
+			'plan_sha256' => str_repeat( 'a', 64 ), 'request_id' => $native['native_checkpoint']['request_id'],
+		) );
+		$counters['proofs'] = 0;
+		$counters['native_updates'] = 0;
+		$reject_at = $phase;
+		$result = fixture_dispatch( $execute );
+		$first = $result['data']['results'][0] ?? array();
+		check_gate( ( 1 === $phase && false === $result['success'] && 'child_backup' === $result['failure']['stage'] ) ||
+			( 1 < $phase && true === $result['success'] && 'partial' === $result['data']['status'] &&
+				false === ( $first['replacement_started'] ?? null ) ), 'Native readback loss passed a write gate: ' . json_encode( $result ) );
+		check_gate( $phase === $counters['proofs'] && max( 0, $phase - 2 ) === $counters['native_updates'] &&
+			0 === $counters['replacements'], 'Native proof failed to stop at the expected gate.' );
+	}
+	$reject_at = 0;
+	$native = native_fixture_input( $input, 8 );
+	$preview = fixture_dispatch( $native );
+	$execute = array_merge( $native, array(
+		'operation' => 'execute', 'before' => $preview['data']['before'], 'packages' => $preview['data']['packages'],
+		'plan_sha256' => str_repeat( 'a', 64 ), 'request_id' => $native['native_checkpoint']['request_id'],
+	) );
+	$foreign_request = $execute;
+	$foreign_request['request_id'] = '10000000-0000-4000-8000-000000000099';
+	$counters['proofs'] = 0;
+	check_gate( false === fixture_dispatch( $foreign_request )['success'] && 0 === $counters['proofs'], 'Foreign operation reused a checkpoint.' );
+	$ok = fixture_dispatch( $execute );
+	check_gate( 'complete' === ( $ok['data']['status'] ?? null ) && 3 === $counters['proofs'] &&
+		1 === $counters['replacements'], 'Native proof did not qualify all three gates: ' . json_encode( $ok ) );
+	check_gate( $ok === fixture_dispatch( $execute ) && 3 === $counters['proofs'] &&
+		1 === $counters['replacements'], 'Successful native maintenance replay performed another write.' );
+	echo "Verified remote and native maintenance proofs passed all three gates.\n";
 } finally {
 	$cache = ( new ReflectionMethod( MRN_Maintenance_Package_Cache::class, 'root' ) )->invoke( null, false );
 	if ( is_string( $cache ) ) {

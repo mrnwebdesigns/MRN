@@ -193,7 +193,7 @@ try {
 	$input = json_decode( $raw, true, 8, JSON_THROW_ON_ERROR );
 	mrn_deploy_snapshot_assert( is_array( $input ) && count( $input ) === 8
 		&& in_array( $input['action'] ?? null, array( 'start', 'inspect', 'delete' ), true )
-		&& in_array( $input['purpose'] ?? null, array( 'deploy', 'rollback' ), true )
+		&& in_array( $input['purpose'] ?? null, array( 'deploy', 'rollback', 'maintenance' ), true )
 		&& is_int( $input['site_id'] ?? null ) && $input['site_id'] > 0
 		&& is_string( $input['origin'] ?? null ) && preg_match( '~\Ahttps://[a-z0-9.-]+(?::[0-9]{1,5})?\z~D', $input['origin'] )
 		&& is_string( $input['plan_sha256'] ?? null ) && preg_match( '/\A[a-f0-9]{64}\z/', $input['plan_sha256'] )
@@ -203,16 +203,26 @@ try {
 		&& ( $input['snapshot_id'] === null || ( is_int( $input['snapshot_id'] ) && $input['snapshot_id'] > 0 ) )
 		&& ( $input['action'] !== 'delete' || $input['snapshot_id'] !== null )
 		&& ( $input['action'] !== 'start' || $input['snapshot_id'] === null ), 'Invalid deployment backup request.' );
+	$maintenance = 'maintenance' === $input['purpose'];
+	$enrollment  = $maintenance ? 'MRN_MAINWP_MAINTENANCE_' : 'MRN_MAINWP_DEPLOY_';
+	if ( $maintenance ) {
+		$access = getenv( $enrollment . 'ACCESS' );
+		mrn_deploy_snapshot_assert(
+			( 'manage' === $access || ( 'inspect' === $access && 'inspect' === $input['action'] ) )
+			&& 1 === preg_match( '/\A[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\z/', $input['deployment_id'] ),
+			'Maintenance checkpoint operation is outside the authorized route.'
+		);
+	}
 	mrn_deploy_snapshot_assert( get_current_user_id() > 0 && untrailingslashit( home_url() ) === 'https://wpcontrol.mrndev.io'
-		&& (string) $input['site_id'] === getenv( 'MRN_MAINWP_DEPLOY_SITE_ID' )
-		&& $input['origin'] === getenv( 'MRN_MAINWP_DEPLOY_ORIGIN' )
-		&& getenv( 'MRN_MAINWP_DEPLOY_HUMMINGBIRD' ) === '0', 'Dashboard command is restricted to its enrolled target.' );
+		&& (string) $input['site_id'] === getenv( $enrollment . 'SITE_ID' )
+		&& $input['origin'] === getenv( $enrollment . 'ORIGIN' )
+		&& getenv( $enrollment . 'HUMMINGBIRD' ) === '0', 'Dashboard command is restricted to its enrolled target.' );
 	$site = Backups::authorize_site( $input['site_id'], 'execute_backups', 'cli' );
 	mrn_deploy_snapshot_assert( ! is_wp_error( $site ) && untrailingslashit( $site->url ) === $input['origin']
 		&& BackupSettings::is_native_backups_enabled(), 'Exact MainWP site or native backups unavailable.' );
 	$root = PrivateRoot::resolve();
 	$directory = PrivateRoot::site_path( $input['site_id'] );
-	mrn_deploy_snapshot_assert( is_string( $root ) && $root === getenv( 'MRN_MAINWP_DEPLOY_ENCRYPTED_ROOT' )
+	mrn_deploy_snapshot_assert( is_string( $root ) && $root === getenv( $enrollment . 'ENCRYPTED_ROOT' )
 		&& realpath( $root ) === rtrim( $root, '/' ) && is_string( $directory )
 		&& str_starts_with( $directory, rtrim( $root, '/' ) . '/' ),
 		'Dashboard storage has no matching encrypted-volume enrollment.' );
