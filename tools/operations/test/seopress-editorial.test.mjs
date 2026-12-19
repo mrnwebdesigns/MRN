@@ -4,7 +4,7 @@ import test from 'node:test';
 import { contentQaInput } from '../src/content-qa.mjs';
 import { makePlan, original as coreOriginal } from './fixtures/content.mjs';
 import { seopressProviderCommit, seopressPublicToggleKeys, seopressPublicToggle, seopressRuntimeSources,
-  nativeSeopressPreflightPhp, qualifySeopressPreflight, seopressRecoveryBinding, seopressRestoreReceipt, captureSeopressEnrollment, recordSeopressForward } from './runtime/native-seopress.mjs';
+  nativeSeopressPreflightPhp, qualifySeopressPreflight, seopressPreflightFailure, seopressRecoveryBinding, seopressRestoreReceipt, captureSeopressEnrollment, recordSeopressForward } from './runtime/native-seopress.mjs';
 
 const hash = 'a'.repeat(64);
 const toggle = () => Object.fromEntries(seopressPublicToggleKeys.map(key => [key, key === 'toggle-instant-indexing' ? '0' : '1']));
@@ -142,4 +142,32 @@ test('fresh enrollment capture excludes vendor bytes and creates data-only inver
   assert.equal(report.inverseExpectations[0].expected_before_snapshot.post_title,'Reviewed');
   assert.ok(!JSON.stringify(report).includes('content_base64'));assert.equal(report.actualQaReferences.length,1);
   assert.throws(()=>recordSeopressForward(report,request,{parentRunId:123,reportSha256:hash,qualificationSha256:hash,lifecycleSha256:hash}));
+});
+
+
+test('signed preflight requires only the same three checksum-verified staged source aliases', () => {
+  const preflight=readFileSync(new URL('./runtime/seopress-native-preflight.php',import.meta.url),'utf8');
+  const setup=readFileSync(new URL('./runtime/setup-seopress-editorial.py',import.meta.url),'utf8');
+  const aliases=['mrn-content-parity.php','mrn-seopress-helper.php','mrn-seopress-posts.php'];
+  const requires=[...preflight.matchAll(/require '\/tmp\/([^']+)'/g)].map(match=>match[1]).sort();
+  assert.deepEqual(requires,aliases);
+  for(const name of aliases){assert.ok(preflight.includes("'"+name+"'"));assert.ok(setup.includes("'"+name+"'"));}
+  assert.ok(!/raw-content-(?:parity|posts)-68|signed-compat-32cd/.test(preflight));
+  assert.ok(preflight.includes("hash_file( 'sha256', $p ) !== $sha"));
+});
+
+test('factory refusal retains only closed stages, hashes and changed table names', () => {
+  const x=sample().value;x.result='FAIL';x.stage='real-inspection';x.errorClass='Error';x.errorMessageSha256=hash;
+  x.sourceBasename='seopress-native-preflight.php';x.sourceLine=64;x.realInspection=false;
+  x.fingerprintsAfter.wp_posts.data_sha256='b'.repeat(64);x.allTablesUnchanged=false;
+  const result=seopressPreflightFailure(x);
+  assert.equal(result.code,'SEOPRESS_NATIVE_FACTORY_REFUSED');assert.equal(result.stage,'real-inspection');assert.equal(result.errorClass,'Error');
+  assert.equal(result.sourceLine,64);assert.equal(result.errorMessageSha256,hash);
+  assert.deepEqual(result.changedTables,['wp_posts']);assert.equal(result.tableCount,19);
+  assert.throws(()=>qualifySeopressPreflight(x,sample().baseline,sample().source),/SEOPRESS_FACTORY_REFUSED/);
+  const marker='private-error-message-never-export';
+  const redacted=seopressPreflightFailure({result:'FAIL',stage:marker,errorClass:marker,sourceBasename:marker,
+    sourceLine:marker,errorMessageSha256:marker,extra:marker,fingerprintsBefore:{[marker]:{value:marker}}});
+  assert.equal(redacted.stage,'withheld');assert.equal(redacted.errorClass,null);assert.equal(redacted.tableCount,null);
+  assert.ok(!JSON.stringify(redacted).includes(marker));assert.equal(seopressPreflightFailure({result:'PASS'}),null);
 });

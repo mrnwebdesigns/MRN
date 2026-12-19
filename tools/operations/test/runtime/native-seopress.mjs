@@ -41,7 +41,30 @@ export function nativeSeopressPreflightPhp({ siteId, postId, preflightSha256, re
   return `$s=MRN_MainWP_Operations_API::get_website(${siteId});if(is_wp_error($s)||untrailingslashit($s->url)!=='https://child.fixture.example.invalid')throw new RuntimeException('Exact registered Child required');$ref=wp_generate_uuid4();$r=MRN_MainWP_Code_Transport::fetch_content($s,array('action'=>'run_snippet_v2','request'=>wp_json_encode(array('protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_seopress_preflight','type'=>'R','code'=>base64_decode('${Buffer.from(child).toString('base64')}',true)))));if(is_wp_error($r)||($r['success']??false)!==true||($r['request_ref']??null)!==$ref||($r['status']??null)!=='succeeded'||!empty($r['output_truncated'])||!is_string($r['output']??null))throw new RuntimeException('Signed factory preflight refused');echo $r['output'];`;
 }
 
+export function seopressPreflightFailure(value) {
+  if (value?.result === 'PASS') return null;
+  const stages=['source-integrity','real-inspection','real-parity','read-only-helper-factory'];
+  const classes=['Error','TypeError','RuntimeException','Exception','ParseError','ValueError'];
+  const sources=['seopress-native-preflight.php','mrn-seopress-helper.php','mrn-seopress-posts.php','mrn-content-parity.php'];
+  const before=value?.fingerprintsBefore,after=value?.fingerprintsAfter;
+  const tables=before&&typeof before==='object'&&!Array.isArray(before)?Object.keys(before):[];
+  const tableNamesValid=tables.length>0&&tables.length<=120&&tables.every(name=>/^[A-Za-z0-9_]{1,191}$/.test(name));
+  return { result:'FAIL',code:'SEOPRESS_NATIVE_FACTORY_REFUSED',stage:stages.includes(value?.stage)?value.stage:'withheld',
+    errorClass:classes.includes(value?.errorClass)?value.errorClass:null,
+    errorMessageSha256:/^[a-f0-9]{64}$/.test(value?.errorMessageSha256??'')?value.errorMessageSha256:null,
+    sourceBasename:sources.includes(value?.sourceBasename)?value.sourceBasename:null,
+    sourceLine:Number.isSafeInteger(value?.sourceLine)&&value.sourceLine>0&&value.sourceLine<=10000?value.sourceLine:null,
+    realInspection:typeof value?.realInspection==='boolean'?value.realInspection:null,
+    realParity:typeof value?.realParity==='boolean'?value.realParity:null,
+    compatible:typeof value?.compatible==='boolean'?value.compatible:null,
+    allTablesUnchanged:typeof value?.allTablesUnchanged==='boolean'?value.allTablesUnchanged:null,
+    tableCount:tableNamesValid?tables.length:null,
+    changedTables:tableNamesValid&&after&&typeof after==='object'&&!Array.isArray(after)
+      ?tables.filter(name=>JSON.stringify(before[name])!==JSON.stringify(after[name])).sort():[] };
+}
+
 export function qualifySeopressPreflight(value, baseline, source) {
+  if(value?.result!=='PASS')process.stderr.write(JSON.stringify({seopressFactoryDiagnostic:seopressPreflightFailure(value)})+'\n');
   assert.equal(value.result, 'PASS', 'SEOPRESS_FACTORY_REFUSED');
   assert.equal(value.sourceCommit, seopressProviderCommit);
   assert.equal(value.scope, 'signed-native-seopress-factory-preflight-only');

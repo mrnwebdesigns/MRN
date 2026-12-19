@@ -61,9 +61,9 @@ return static function ( $site_id, $post_id, $render_options ) {
 	$started     = microtime( true );
 	try {
 		$stage               = 'real-inspection';
-		$mrn_content_measure = require '/tmp/raw-content-parity-68.php';
+		$mrn_content_measure = require '/tmp/mrn-content-parity.php';
 		$runner              = ( static function () use ( $mrn_content_measure ) {
-			return require '/tmp/raw-content-posts-68.php';
+			return require '/tmp/mrn-seopress-posts.php';
 		} )();
 		$request             = array(
 			'mode'     => 'inspect',
@@ -90,7 +90,7 @@ return static function ( $site_id, $post_id, $render_options ) {
 		$request['parity_sha256']  = $measured['sha256'];
 		$request['parity_options'] = $render_options;
 		$stage                     = 'read-only-helper-factory';
-		$factory                   = require '/tmp/signed-compat-32cd.php';
+		$factory                   = require '/tmp/mrn-seopress-helper.php';
 		$compat                    = $factory( $request, $inspection );
 		$result                    = array(
 			'result'          => is_array( $compat ) ? 'PASS' : 'FAIL',
