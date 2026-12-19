@@ -30,6 +30,47 @@ def operational_router(router):
     need(router.count(anchor) == 1)
     return router.replace(anchor, b"require '/tmp/mrn-seopress-operational.php';\n" + anchor)
 
+
+def task_progress_bootstrap(helper_sha256):
+    """Load one pinned fixture driver after WP APIs, before any requested backup."""
+    need(re.fullmatch(r'[a-f0-9]{64}', helper_sha256))
+    return ("<?php\nadd_action('plugins_loaded',static function(){"
+            "$p='/tmp/mrn-seopress-native-task-progress.php';$s=lstat($p);"
+            "if(!is_array($s)||!is_file($p)||is_link($p)||$s['uid']!==0||$s['nlink']!==1"
+            "||($s['mode']&0777)!==0644||hash_file('sha256',$p)!=='" + helper_sha256 + "')"
+            "throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_SOURCE_REFUSED');"
+            "require_once $p;"
+            "if(!class_exists('MRN_Seopress_Native_Task_Progress',false)"
+            "||MRN_Seopress_Native_Task_Progress::install()!==true)"
+            "throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_BOOTSTRAP_REFUSED');"
+            "},PHP_INT_MAX);\n")
+
+
+def stage_task_progress(base, private, dashboard_http, dashboard_cli):
+    """Stage only fixture infrastructure; never Child/profile/product sources."""
+    source = base / 'seopress-native-task-progress.php'
+    helper_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
+    name = '/tmp/mrn-seopress-native-task-progress.php'
+    for container in [dashboard_http, dashboard_cli]:
+        command(['docker', 'cp', str(source), container + ':' + name])
+        command(['docker', 'exec', container, 'chmod', '644', name])
+        need(command(['docker', 'exec', container, 'sha256sum', name]).decode().split()[0] == helper_sha256)
+    driver_bootstrap = private / 'task-progress-bootstrap.php'
+    driver_bootstrap.write_text(task_progress_bootstrap(helper_sha256))
+    name = '/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php'
+    bootstrap_sha256 = hashlib.sha256(driver_bootstrap.read_bytes()).hexdigest()
+    command(['docker', 'cp', str(driver_bootstrap), dashboard_http + ':' + name])
+    for container in [dashboard_http, dashboard_cli]:
+        command(['docker', 'exec', container, 'chmod', '644', name])
+        need(command(['docker', 'exec', container, 'sha256sum', name]).decode().split()[0] == bootstrap_sha256)
+    # Each container has its own /tmp; prove both independent fixed copies and
+    # the shared public bootstrap from the actual web/CLI execution identities.
+    probe = "$paths=array('/tmp/mrn-seopress-native-task-progress.php','/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php');foreach($paths as$i=>$p){$s=lstat($p);if(!is_array($s)||!is_file($p)||is_link($p)||$s['uid']!==0||$s['nlink']!==1||($s['mode']&0777)!==0644||!is_readable($p)||hash_file('sha256',$p)!==$argv[$i+1])throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED');}echo 'PASS';"
+    need(command(['docker', 'exec', '--user', 'www-data', dashboard_http, 'php', '-r', probe, helper_sha256, bootstrap_sha256]) == b'PASS')
+    private_probe = "if(function_exists('posix_geteuid')&&posix_geteuid()!==0)throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED');$s=lstat('/fixture-private');if(!is_array($s)||!is_dir('/fixture-private')||is_link('/fixture-private')||$s['uid']!==0||($s['mode']&0777)!==0700)throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED');"
+    need(command(['docker', 'exec', '--user', '0:0', dashboard_cli, 'php', '-r', private_probe + probe, helper_sha256, bootstrap_sha256]) == b'PASS')
+
+
 def main():
     global STAGE
     need(len(sys.argv) == 5)
@@ -87,6 +128,9 @@ def main():
             command(['docker', 'exec', child_http, 'chmod', '644', '/tmp/' + name])
         dashboard_cli = child_http[:-len('-child-wp')] + '-cli'
         dashboard_http = child_http[:-len('-child-wp')] + '-wp'
+        if env.get('MRN_EDITORIAL_PREVIEW_ONLY') != '1':
+            STAGE = 'protected-task-progress-bootstrap'
+            stage_task_progress(base, private, dashboard_http, dashboard_cli)
         STAGE = 'operational-observer-custody'
         uid = command(['docker', 'exec', child_http, 'id', '-u', 'www-data']).decode().strip()
         gid = command(['docker', 'exec', child_http, 'id', '-g', 'www-data']).decode().strip()

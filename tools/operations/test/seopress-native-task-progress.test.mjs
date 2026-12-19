@@ -7,6 +7,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
+import {nativeEditorialRecoveryObserver,nativeSeopressTaskProgressPhp} from './runtime/native-editorial.mjs';
+import {MainwpSession,toolNames} from '../src/mainwp.mjs';
+import {ContentWorkflow} from '../src/content-workflow.mjs';
 
 const helper=fileURLToPath(new URL('./runtime/seopress-native-task-progress.php',import.meta.url));
 const sha=value=>createHash('sha256').update(value).digest('hex');
@@ -78,6 +81,12 @@ try{
 }catch(Throwable $e){need($e->getMessage()==='SEOPRESS_NATIVE_TASK_PROGRESS_REFUSED');echo json_encode(['accepted'=>false]);}
 `;
   assert.deepEqual(invoke(program,sample()),{accepted:true,state:{task_id:7,started_at:951}});
+  // Pinned MainWP raw wpdb fields: numeric columns are strings, errors/groups
+  // are empty strings and a cleared run_cancel may be SQL NULL or ''.
+  for(const cancel of [null,'']){
+    const raw=sample();raw.task.paused='0';raw.task.template='0';raw.task.run_cancel=cancel;
+    assert.deepEqual(invoke(program,raw),{accepted:true,state:{task_id:7,started_at:951}});
+  }
   const negatives=[
     x=>{x.request.site_id=43;},x=>{x.request.site_url='https://platform.mrndev.io';},
     x=>{x.request.nonce='wrong';},x=>{x.request.extra=true;},
@@ -149,3 +158,161 @@ echo json_encode(['realWordPressHttpRequestsPreempted'=>$count,'unrelatedPreempt
     assert.deepEqual(invoke(program,{},true),{realWordPressHttpRequestsPreempted:6,unrelatedPreemptIdentityPreserved:true,
       fake200Denied:true,lateOverrideRefused:true,backupOrRestoreCalls:0,executionAuthority:false});
   });
+
+
+test('protected setup composes pinned Dashboard bootstrap only, before the backup harness can start',()=>{
+  const file=fileURLToPath(new URL('./runtime/setup-seopress-editorial.py',import.meta.url));
+  const script=String.raw`
+import ast,hashlib,importlib.util,json,pathlib,sys,tempfile
+p=pathlib.Path(sys.argv[1]);spec=importlib.util.spec_from_file_location('setup',p)
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+source=p.with_name('seopress-native-task-progress.php');sha=hashlib.sha256(source.read_bytes()).hexdigest()
+with tempfile.TemporaryDirectory() as d:
+ private=pathlib.Path(d);calls=[];boot=[]
+ def command(args,timeout=120):
+  calls.append(args)
+  if args[:2]==['docker','cp'] and args[2].endswith('task-progress-bootstrap.php'):
+   boot.append(pathlib.Path(args[2]).read_text())
+  if args[:2]==['docker','exec'] and args[3]=='sha256sum':
+   value=hashlib.sha256(boot[0].encode()).hexdigest() if args[4].startswith('/var/') else sha
+   return (value+'  fixed\n').encode()
+  if args[:4]==['docker','exec','--user','www-data'] or args[:4]==['docker','exec','--user','0:0']:
+   assert args[4]in['mrn-api-1-1-wp','mrn-api-1-1-cli']
+   assert "is_readable($p)"in args[7]and"$s['uid']!==0"in args[7]and"$s['nlink']!==1"in args[7]
+   if args[3]=='0:0':assert "lstat('/fixture-private')"in args[7]and"!==0700"in args[7]
+   return b'PASS'
+  return b''
+ m.command=command
+ m.stage_task_progress(p.parent,private,'mrn-api-1-1-wp','mrn-api-1-1-cli')
+ assert len(calls)==13
+ assert all(('mrn-api-1-1-wp:' in x[3] or 'mrn-api-1-1-cli:' in x[3])for x in calls if x[1]=='cp')
+ assert sum(x[1]=='cp' and x[2]==str(source) for x in calls)==2
+ assert len(boot)==1 and "add_action('plugins_loaded'" in boot[0] and '},PHP_INT_MAX);' in boot[0]
+ assert "$s['uid']!==0"in boot[0]and"$s['nlink']!==1"in boot[0]and"($s['mode']&0777)!==0644"in boot[0]
+ assert boot[0].count(sha)==1 and boot[0].count('require_once $p;')==1
+ assert boot[0].index("hash_file('sha256',$p)")<boot[0].index('require_once $p;')<boot[0].index('::install()')
+ try:m.task_progress_bootstrap('untrusted');raise AssertionError('unhashed helper admitted')
+ except ValueError:pass
+ m.command=lambda args,timeout=120:b'wrong  fixed\n'
+ try:m.stage_task_progress(p.parent,private,'mrn-api-1-1-wp','mrn-api-1-1-cli');raise AssertionError('copy hash ignored')
+ except ValueError:pass
+ text=p.read_text();anchor="if env.get('MRN_EDITORIAL_PREVIEW_ONLY') != '1':"
+ assert text.count(anchor)==1
+ assert text.index(anchor)<text.index('            stage_task_progress(base, private, dashboard_http, dashboard_cli)')
+ assert 'child_http' not in ast.get_source_segment(text,next(n for n in ast.walk(ast.parse(text))if isinstance(n,ast.FunctionDef)and n.name=='stage_task_progress'))
+ print(json.dumps({'bootstrap':boot[0],'dashboardOnly':True,'copyHashesEnforced':True,'previewIndependent':True}))
+`;
+  const run=spawnSync('python3',['-c',script,file],{encoding:'utf8',timeout:10000,maxBuffer:65536});
+  assert.equal(run.status,0,run.stderr);assert.equal(run.stderr,'');
+  const value=JSON.parse(run.stdout);assert.equal(value.dashboardOnly,true);assert.equal(value.copyHashesEnforced,true);assert.equal(value.previewIndependent,true);
+  // Actual generated PHP, with only its fixed file path relocated to an owned
+  // temporary test directory; production or Docker processes are not invoked.
+  const directory=mkdtempSync(join(tmpdir(),'mrn-task-bootstrap-'));chmodSync(directory,0o700);
+  try{
+    const copy=join(directory,'helper.php');writeFileSync(copy,readFileSync(helper),{mode:0o644});
+    const boot=join(directory,'bootstrap.php');
+    // Only the owned test identity is remapped: hosted Docker copies remain
+    // literally root-owned in the generated bootstrap and staging probes.
+    assert.equal(value.bootstrap.split("$s['uid']!==0").length,2);
+    writeFileSync(boot,value.bootstrap.replaceAll('/tmp/mrn-seopress-native-task-progress.php',copy).replace("$s['uid']!==0","$s['uid']!=="+process.getuid()),{mode:0o600});
+    const program=setup+String.raw`
+require $argv[2].'/plugin.php';require $argv[2].'/class-wp-error.php';
+require $argv[1];need(!class_exists('MRN_Seopress_Native_Task_Progress',false));
+try{do_action('plugins_loaded');echo json_encode(['installed'=>has_filter('pre_http_request',['MRN_Seopress_Native_Task_Progress','refuse_cron_loopback'])===PHP_INT_MAX]);}
+catch(RuntimeException $e){need(in_array($e->getMessage(),['SEOPRESS_NATIVE_TASK_PROGRESS_SOURCE_REFUSED','SEOPRESS_NATIVE_TASK_PROGRESS_BOOTSTRAP_REFUSED'],true));echo json_encode(['installed'=>false]);}
+`;
+    if(coreDirectory){
+      for(const input of [{},{setup:{marker:'0'}},{setup:{cron_disabled:false}},{setup:{home:'https://other.example.invalid'}}]){
+        const result=spawnSync('php',['-r',program,boot,coreDirectory],{input:JSON.stringify(input),encoding:'utf8',timeout:10000,maxBuffer:65536});
+        assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');
+        assert.equal(JSON.parse(result.stdout).installed,Object.keys(input).length===0);
+      }
+      const runBootstrap=()=>{
+        const result=spawnSync('php',['-r',program,boot,coreDirectory],{input:'{}',encoding:'utf8',timeout:10000,maxBuffer:65536});
+        assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');return JSON.parse(result.stdout);
+      };
+      chmodSync(copy,0o666);assert.deepEqual(runBootstrap(),{installed:false});chmodSync(copy,0o644);
+      const hard=join(directory,'hard');linkSync(copy,hard);assert.deepEqual(runBootstrap(),{installed:false});unlinkSync(hard);
+      const foreign=join(directory,'foreign');writeFileSync(foreign,readFileSync(helper),{mode:0o644});
+      unlinkSync(copy);symlinkSync(foreign,copy);assert.deepEqual(runBootstrap(),{installed:false});unlinkSync(copy);
+      writeFileSync(copy,readFileSync(helper),{mode:0o644});
+      writeFileSync(boot,readFileSync(boot,'utf8').replace("$s['uid']!=="+process.getuid(),"$s['uid']!=="+(process.getuid()+1)));
+      assert.deepEqual(runBootstrap(),{installed:false});
+      writeFileSync(boot,readFileSync(boot,'utf8').replace("$s['uid']!=="+(process.getuid()+1),"$s['uid']!=="+process.getuid()));
+      writeFileSync(copy,Buffer.from('SYNTHETIC_CHANGED_SOURCE'),{mode:0o644});
+      assert.deepEqual(runBootstrap(),{installed:false});
+      assert.equal(sha(readFileSync(foreign)),sha(readFileSync(helper)));
+    }
+  }finally{rmSync(directory,{recursive:true,force:true});}
+});
+
+function wiredRecovery({captureSha='d'.repeat(64),failProgress=false,failBootstrap=false}={}){
+  const actor={subject:'google-oauth2|111111',googleSubject:'111111'},stats={backups:0,claims:0},events=[];
+  const operation={operation_id:'12345678-1234-4123-8123-123456789abc',digest:'a'.repeat(64)};
+  const json=value=>({content:[{type:'text',text:JSON.stringify(value)}]});
+  const client={async readResource(){return {contents:[{text:JSON.stringify({connected:true,dashboardHost:'wpcontrol.mrndev.io',abilitiesCount:4})}]};},async callTool(request){
+    events.push(request.name);
+    if(request.name===toolNames.backup)return json({provider:'mainwp-native',site_id:42,nonce:'0123456789ab'});
+    if(request.name===toolNames.backupStatus)return json({site_id:42,nonce:request.arguments.nonce,status:'running'});
+    throw Error('UNEXPECTED_SYNTHETIC_TOOL');
+  }};
+  const observe=nativeEditorialRecoveryObserver({site:{site_id:42},acf:false,stats,
+    cli(){throw Error('BROAD_CRON_FORBIDDEN');},
+    seopress:{capture(op,who){events.push({capture:{op:{...op},who:{...who}}});return {snapshotSha256:captureSha};}},
+    seopressBeforeBackup(){events.push('pinned-bootstrap-verified');if(failBootstrap)throw Error('SYNTHETIC_BOOTSTRAP_REFUSED');},
+    seopressProgress(op,who,nonce,sha){
+      events.push({progress:{op:{...op},who:{...who},nonce,sha}});
+      if(failProgress)throw Error('SYNTHETIC_DRIVER_REFUSED');
+    }});
+  const session=()=>{
+    const s=new MainwpSession(client,{current(){}},{audit(){}},actor,{url:'https://child.fixture.example.invalid'},{action:'content'});
+    s.siteId=42;s.names=new Set([toolNames.backup,toolNames.backupStatus]);
+    ContentWorkflow.prototype.bind.call(null,s,operation);return observe(s);
+  };
+  return {events,stats,session};
+}
+
+test('SEOPress status drives only the captured nonce after real guarded actor/operation/digest checks',async()=>{
+  const f=wiredRecovery(),s=f.session();
+  const backup=await s.call(toolNames.backup,{site_id:42});
+  assert.equal(f.events.length,3);assert.equal(f.events[0],'pinned-bootstrap-verified');assert.equal(f.events[2],toolNames.backup);
+  await s.call(toolNames.backupStatus,{site_id:42,nonce:backup.nonce});
+  assert.deepEqual(f.events[3],{progress:{op:{id:'12345678-1234-4123-8123-123456789abc',digest:'a'.repeat(64)},
+    who:{subject:'google-oauth2|111111',googleSubject:'111111'},nonce:'0123456789ab',sha:'d'.repeat(64)}});
+  assert.equal(f.events[4],toolNames.backupStatus);assert.equal(f.stats.backups,1);
+  for(const wrong of ['actor','operation','digest','nonce','site']){
+    const g=wiredRecovery(),session=g.session();const b=await session.call(toolNames.backup,{site_id:42});
+    if(wrong==='actor')session.actor={...session.actor,subject:'google-oauth2|222222'};
+    if(wrong==='operation')session.contentOperation.id='87654321-1234-4123-8123-123456789abc';
+    if(wrong==='digest')session.contentOperation.digest='f'.repeat(64);
+    await assert.rejects(session.call(toolNames.backupStatus,{site_id:wrong==='site'?43:42,nonce:wrong==='nonce'?'ffffffffffff':b.nonce}));
+    assert.equal(g.events.length,3,'No driver or status call occurs after binding refusal');
+  }
+  const wrongSite=wiredRecovery(),wrongSiteSession=wrongSite.session();
+  await assert.rejects(wrongSiteSession.call(toolNames.backup,{site_id:43}),/SEOPRESS_BACKUP_SITE_MISMATCH/);
+  assert.deepEqual(wrongSite.events,[]);
+  const bad=wiredRecovery({captureSha:'unqualified'}),badSession=bad.session();
+  await assert.rejects(badSession.call(toolNames.backup,{site_id:42}),/SEOPRESS_PRIVATE_PREIMAGE_REQUIRED/);
+  assert.equal(bad.events.length,2);assert.equal(bad.stats.backups,0);
+  const stopped=wiredRecovery({failProgress:true}),stoppedSession=stopped.session();
+  await stoppedSession.call(toolNames.backup,{site_id:42});
+  await assert.rejects(stoppedSession.call(toolNames.backupStatus,{site_id:42,nonce:'0123456789ab'}),/SYNTHETIC_DRIVER_REFUSED/);
+  assert.equal(stopped.events.length,4);
+  const absent=wiredRecovery({failBootstrap:true}),absentSession=absent.session();
+  await assert.rejects(absentSession.call(toolNames.backup,{site_id:42}),/SYNTHETIC_BOOTSTRAP_REFUSED/);
+  assert.deepEqual(absent.events,['pinned-bootstrap-verified']);assert.equal(absent.stats.backups,0);
+  assert.throws(()=>nativeEditorialRecoveryObserver({seopress:{}}),/SEOPRESS_EXACT_TASK_DRIVER_REQUIRED/);
+  assert.throws(()=>nativeEditorialRecoveryObserver({seopress:{},seopressProgress(){}}),/SEOPRESS_EXACT_TASK_DRIVER_REQUIRED/);
+});
+
+test('generated driver invocation has exact bounded data and helper pin, never a generic cron hook',()=>{
+  const input=sample().request,php=nativeSeopressTaskProgressPhp(input);
+  assert.ok(php.includes(sha(readFileSync(helper))));assert.ok(php.includes('require_once $p;'));
+  const encoded=/base64_decode\('([A-Za-z0-9+/=]+)'/.exec(php);assert.ok(encoded);
+  assert.deepEqual(JSON.parse(Buffer.from(encoded[1],'base64')),input);
+  assert.ok(!php.includes('mainwp_cronbackups_continue_action'));
+  for(const change of [x=>{x.site_id='42';},x=>{x.site_url='https://unrelated.example.invalid';},
+    x=>{x.target_id=x.sentinel_id;},x=>{x.extra=true;},x=>{x.nonce='wrong';},x=>{x.snapshot_sha256='wrong';},x=>{x.operation_id='wrong';}]){
+    const copy=structuredClone(input);change(copy);assert.throws(()=>nativeSeopressTaskProgressPhp(copy));
+  }
+});
