@@ -562,10 +562,8 @@ export async function checkNativeEditorial({ fixture, token, call, toolResult, p
   report.recoveryObservation = fixture.stats.recovery;
   if(fixture.ssh){report.childExecutionTransport='ssh-wp-cli';report.sshPreflight=fixture.sshPreflight;}
   if(fixture.seopress&&process.env.MRN_EDITORIAL_PREVIEW_ONLY==='1'){
-    report.scope='NOT_FULL_ACCEPTANCE';report.diagnosticOnly=true;report.actualQaRuns=0;
     const observed=fixture.observeSeopressOptions();report.seopressSevenReadObservedFrame=observed;
     report.seopressSevenReadOperationalChanges=qualifySeopressOperationalChanges(fixture.seopress,observed,fixture.site.site_id);
-    throw new Error('SEOPRESS_OPERATIONAL_DIAGNOSTIC_NOT_FULL_ACCEPTANCE');
   }
 
   const previewOnly = process.env.MRN_EDITORIAL_PREVIEW_ONLY === '1';

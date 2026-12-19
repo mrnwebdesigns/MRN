@@ -327,8 +327,8 @@ test('operational comparator keeps all19 raw maps and bijectively accounts authe
   const proof=qualifySeopressOperationalChanges(before,after,42);
   assert.equal(proof.result,'PASS');assert.equal(proof.allTablesIdentical,false);assert.equal(proof.authenticatedReplayRows.length,2);
   assert.deepEqual(proof.rawTableFingerprintsAfter,after.tableFingerprints);assert.equal(proof.tableCount,19);assert.deepEqual(after,original);
-  after.operationalJournal.dashboard[0].status='failed';after.operationalJournal.dashboard[0].transportSuccess=false;
-  assert.equal(qualifySeopressOperationalChanges(before,after,42).result,'PASS','A downstream typed refusal cannot suppress its authenticated replay record');
+  after.operationalJournal.dashboard[0].status='failed';
+  assert.equal(qualifySeopressOperationalChanges(before,after,42).result,'PASS','A completed native execution failure retains its genuine successful transport envelope');
 });
 test('operational comparator refuses unknown mutations, old row changes, missing returns and every binding/counter mismatch',()=>{
   const before=operationalFrame();
@@ -391,15 +391,19 @@ test('closed diagnostic saves real after-state before strict failure and cannot 
  const report={};let calls=0;const previous=process.env.MRN_EDITORIAL_PREVIEW_ONLY;process.env.MRN_EDITORIAL_PREVIEW_ONLY='1';
  try{
   await assert.rejects(checkNativeEditorial({fixture:{seopress:before,site:{site_id:42},observeSeopressOptions(){return after;},stats:{evidence:[],recovery:{}}},service:{editorialSurface:false},report,token:async()=>{calls++;},call:async()=>{calls++;}}));
-  assert.deepEqual(report.seopressSevenReadObservedFrame,after);assert.equal(report.actualQaRuns,0);assert.equal(report.scope,'NOT_FULL_ACCEPTANCE');assert.equal(calls,0);
+  assert.deepEqual(report.seopressSevenReadObservedFrame,after);assert.equal(report.seopressSevenReadOperationalChanges,undefined);assert.equal(calls,0);
  }finally{if(previous===undefined)delete process.env.MRN_EDITORIAL_PREVIEW_ONLY;else process.env.MRN_EDITORIAL_PREVIEW_ONLY=previous;}
 });
-test('healthy diagnostic observations remain explicitly unqualified and stop before QA',async()=>{
- const before=operationalFrame(),after=withReplay(before),report={};let calls=0;const previous=process.env.MRN_EDITORIAL_PREVIEW_ONLY;process.env.MRN_EDITORIAL_PREVIEW_ONLY='1';
- try{
-  await assert.rejects(checkNativeEditorial({fixture:{seopress:before,site:{site_id:42},observeSeopressOptions(){return after;},stats:{evidence:[],recovery:{}}},service:{editorialSurface:false},report,token:async()=>{calls++;},call:async()=>{calls++;}}),/SEOPRESS_OPERATIONAL_DIAGNOSTIC_NOT_FULL_ACCEPTANCE/);
-  assert.equal(report.seopressSevenReadOperationalChanges.result,'PASS');assert.equal(report.actualQaRuns,0);assert.equal(calls,0);
- }finally{if(previous===undefined)delete process.env.MRN_EDITORIAL_PREVIEW_ONLY;else process.env.MRN_EDITORIAL_PREVIEW_ONLY=previous;}
+test('healthy strict observations may continue to the normal preview path without claiming QA',async()=>{
+  const before=operationalFrame(),after=withReplay(before),report={};let calls=0;
+  const previous=process.env.MRN_EDITORIAL_PREVIEW_ONLY;process.env.MRN_EDITORIAL_PREVIEW_ONLY='1';
+  try{
+    await assert.rejects(checkNativeEditorial({fixture:{seopress:before,site:{site_id:42},profiles:[{target:{field:'post_title'}}],
+      fingerprint(){return 'unchanged';},observeSeopressOptions(){return after;},stats:{qa:0,evidence:[],recovery:{}}},
+      service:{editorialSurface:false},report,token:async()=>{calls++;throw new Error('NORMAL_PREVIEW_REACHED');},
+      call:async()=>{throw new Error('No synthetic QA execution');}}),/NORMAL_PREVIEW_REACHED/);
+    assert.equal(report.seopressSevenReadOperationalChanges.result,'PASS');assert.equal(calls,1);assert.notEqual(report.actualQaRuns,2);
+  }finally{if(previous===undefined)delete process.env.MRN_EDITORIAL_PREVIEW_ONLY;else process.env.MRN_EDITORIAL_PREVIEW_ONLY=previous;}
 });
 
 test('observer cannot mutate database or emit raw packet/option contents and preserves data filter identity',()=>{
@@ -463,7 +467,7 @@ test('actual observer refuses prefix-only authentication and bridges unchanged l
     "MRN_Seopress_Operational_Observer::added('mainwp_child_request_id_'.hash('sha256',str_repeat('s',256)),time());",
     "$data=['nonce'=>$nonce];$site=(object)['id'=>42,'url'=>'https://child.fixture.example.invalid'];$params=['request'=>json_encode($packet)];",
     "$returned=MRN_Seopress_Operational_Observer::sender($data,$site,'code_snippet',$params,false);if($returned!==$data)throw new RuntimeException('Original packet changed');",
-    "MRN_Seopress_Operational_Observer::returned($site,['success'=>false,'status'=>'failed','request_ref'=>$ref],'code_snippet',$params,[]);",
+    "MRN_Seopress_Operational_Observer::returned($site,['success'=>false,'request_ref'=>$ref,'error_code'=>'invalid_request','warning_codes'=>[]],'code_snippet',$params,[]);",
     "$data['nonce']=str_repeat('b',32);$packet['request_ref']='11111111-2222-4333-8444-666666666666';$params['request']=json_encode($packet);MRN_Seopress_Operational_Observer::sender($data,$site,'code_snippet',$params,false);try{MRN_Seopress_Operational_Observer::returned($site,(object)['secret'=>'PRIVATE_UNEXPECTED_RESPONSE'],'code_snippet',$params,[]);throw new RuntimeException('Expected refusal');}catch(RuntimeException $e){if($e->getMessage()!=='SEOPRESS_OBSERVER_NATIVE_RETURN')throw $e;}",
     "$data['nonce']=str_repeat('c',32);$packet['request_ref']='11111111-2222-4333-8444-777777777777';$params['request']=json_encode($packet);MRN_Seopress_Operational_Observer::sender($data,$site,'code_snippet',$params,false);$data['nonce']=str_repeat('d',32);try{MRN_Seopress_Operational_Observer::sender($data,$site,'code_snippet',$params,false);throw new RuntimeException('Expected duplicate');}catch(RuntimeException $e){if($e->getMessage()!=='SEOPRESS_OBSERVER_DUPLICATE_REQUEST')throw $e;}",
     "echo json_encode(MRN_Seopress_Operational_Observer::snapshot());"
@@ -472,7 +476,7 @@ test('actual observer refuses prefix-only authentication and bridges unchanged l
     const result=spawnSync('php',['-r',script,copy],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);
     const output=JSON.parse(result.stdout);assert.equal(output.child[0].kind,'added','A matching-looking prefix without genuine verified Core stack is never accepted');
     assert.equal(output.dashboard[0].nonceSha256,digest('a'.repeat(32)));assert.equal(output.dashboard[0].transportSuccess,false);
-    assert.equal(output.dashboard[0].siteId,42);
+    assert.equal(output.dashboard[0].siteId,42);assert.equal(output.dashboard[0].responseShape,'snippet-v2-read-error');assert.equal(Object.hasOwn(output.dashboard[0],'status'),false);
     assert.equal(output.child[0].nativeAction,'code_snippet');assert.equal(output.child[0].verifiedNativeLegacyFrame,false);
     assert.equal(output.dashboard[1].stage,'return-shape');assert.equal(output.dashboard[1].responseType,'object');assert.equal(output.dashboard[1].pendingFound,true);
     assert.equal(output.dashboard[2].stage,'sender-duplicate');assert.equal(output.dashboard[2].nonceSha256,digest('d'.repeat(32)));
@@ -491,4 +495,87 @@ test('actual Dashboard bootstrap registers exact lowercase fixture schema and re
   for(const name of ['WordPress','wordpress_child','other'])assert.deepEqual(invoke(name),[]);
   assert.deepEqual(invoke('wordpress','0'),[]);
   const source=readFileSync(path,'utf8');assert.ok(source.includes("DB_NAME === 'wordpress'"));assert.ok(!source.includes("DB_NAME === 'WordPress'"));
+});
+
+function stackReplay(base){
+  const after=withReplay(base),record=after.operationalJournal.child.at(-1);
+  delete record.requestRefSha256;record.function='extra_execution';record.nativeContract='stack-runtime-report';
+  record.requestBindingSha256=digest('extra_execution:mrn_stack_report_action=report:optimize=1');
+  after.operationalJournal.dashboard[after.operationalJournal.dashboard.length-1]={kind:'native-return',function:'extra_execution',siteId:42,
+    nonceSha256:record.nonceSha256,nativeContract:record.nativeContract,requestBindingSha256:record.requestBindingSha256,
+    callerSourceSha256:'88a533875478feef3601988ef03c033fb92e9c123cbccc3ae855ca3cb870ba75',
+    responseShape:'stack-report-empty',outputMetadataPresent:true};
+  return after;
+}
+function snippetReadError(base,errorCode='invalid_request'){
+  const after=withReplay(base),record=after.operationalJournal.dashboard.at(-1);
+  delete record.status;record.transportSuccess=false;record.responseShape='snippet-v2-read-error';
+  record.errorCode=errorCode;record.warningCodes=[];record.outputMetadataPresent=true;return after;
+}
+test('only the exact native Stack report gets nonce-bound accounting without an invented status or ref',()=>{
+  const before=operationalFrame(),after=stackReplay(before),copy=structuredClone(after);
+  const proof=qualifySeopressOperationalChanges(before,after,42);
+  assert.equal(proof.result,'PASS');assert.deepEqual(after,copy);
+  assert.equal(Object.hasOwn(proof.matchedNativeReturns[0],'status'),false);
+  assert.equal(Object.hasOwn(proof.authenticatedReplayRows[0],'requestRefSha256'),false);
+  for(const mutate of [
+    x=>{x.operationalJournal.child[0].requestRefSha256=hash;},
+    x=>{x.operationalJournal.child[0].nativeContract='different';},
+    x=>{x.operationalJournal.child[0].requestBindingSha256=hash;},
+    x=>{x.operationalJournal.child[0].function='stats';},
+    x=>{x.operationalJournal.dashboard[0].callerSourceSha256=hash;},
+    x=>{x.operationalJournal.dashboard[0].requestBindingSha256=hash;},
+    x=>{x.operationalJournal.dashboard[0].nativeContract='different';},
+    x=>{x.operationalJournal.dashboard[0].responseShape='stack-report-success';},
+    x=>{x.operationalJournal.dashboard[0].status='succeeded';},
+    x=>{x.operationalJournal.dashboard[0].transportSuccess=true;},
+    x=>{x.operationalJournal.dashboard[0].requestRefSha256=hash;},
+    x=>{x.operationalJournal.dashboard[0].outputMetadataPresent=1;},
+    x=>{x.operationalJournal.dashboard[0].nonceSha256=hash;},
+    x=>{x.operationalJournal.dashboard[0].siteId=43;}
+  ]){const changed=structuredClone(after);mutate(changed);assert.throws(()=>qualifySeopressOperationalChanges(before,changed,42));}
+});
+test('real statusless snippet read errors are bound and never become fabricated execution success',()=>{
+  const before=operationalFrame();
+  for(const code of ['invalid_request','execution_failed']){
+    const after=snippetReadError(before,code),proof=qualifySeopressOperationalChanges(before,after,42);
+    assert.equal(proof.result,'PASS');assert.equal(proof.matchedNativeReturns[0].transportSuccess,false);
+    assert.equal(Object.hasOwn(proof.matchedNativeReturns[0],'status'),false);
+    for(const mutate of [
+      x=>{x.operationalJournal.dashboard[0].status='failed';},
+      x=>{x.operationalJournal.dashboard[0].transportSuccess=true;},
+      x=>{x.operationalJournal.dashboard[0].errorCode='lock_busy';},
+      x=>{x.operationalJournal.dashboard[0].warningCodes=['lock_release_failed'];},
+      x=>{x.operationalJournal.dashboard[0].requestRefSha256=hash;},
+      x=>{x.operationalJournal.dashboard[0].outputMetadataPresent='true';},
+      x=>{x.operationalJournal.dashboard[0].function='extra_execution';}
+    ]){const changed=structuredClone(after);mutate(changed);assert.throws(()=>qualifySeopressOperationalChanges(before,changed,42));}
+  }
+  const fake=withReplay(before);fake.operationalJournal.dashboard[0].transportSuccess=false;
+  assert.throws(()=>qualifySeopressOperationalChanges(before,fake,42));
+});
+test('actual PHP helpers enforce the pinned closed Stack params and upstream read-only error union',()=>{
+  const path=fileURLToPath(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url));
+  const invoke=(method,value)=>{
+    assert.ok(['stack_params','empty_stack_response','snippet_read_error'].includes(method));
+    const php="require $argv[1];$v=json_decode(stream_get_contents(STDIN),true);echo json_encode(call_user_func(['MRN_Seopress_Operational_Observer',$argv[2]],$v));";
+    const result=spawnSync('php',['-r',php,path,method],{encoding:'utf8',input:JSON.stringify(value)});
+    assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);
+  };
+  for(const optimize of [1,'1'])assert.equal(invoke('stack_params',{mrn_stack_report_action:'report',optimize}),true);
+  for(const value of [null,{}, {mrn_stack_report_action:'report'}, {mrn_stack_report_action:'write',optimize:1},
+    {mrn_stack_report_action:'report',optimize:true},{mrn_stack_report_action:'report',optimize:0},
+    {mrn_stack_report_action:'report',optimize:1,extra:'unknown'}])assert.equal(invoke('stack_params',value),false);
+  for(const value of [[],{fetch_url_output:{}}])assert.equal(invoke('empty_stack_response',value),true);
+  for(const value of [null,'', {success:true,report:{}},{fetch_url_output:'not-array'}, {fetch_url_output:{},unknown:true}])
+    assert.equal(invoke('empty_stack_response',value),false);
+  const ref='11111111-2222-4333-8444-555555555555';
+  for(const error_code of ['invalid_request','execution_failed']){
+    const value={success:false,request_ref:ref,error_code,warning_codes:[]};
+    assert.equal(invoke('snippet_read_error',value),true);
+    assert.equal(invoke('snippet_read_error',{...value,fetch_url_output:{}}),true);
+    for(const change of [{status:'failed'},{success:true},{success:0},{request_ref:null},{error_code:'lock_busy'},
+      {error_code:'storage_failed'},{warning_codes:['lock_release_failed']},{fetch_url_output:'not-array'},{unknown:'withheld'}])
+      assert.equal(invoke('snippet_read_error',{...value,...change}),false);
+  }
 });

@@ -156,14 +156,27 @@ export function qualifySeopressOperationalChanges(before,after,siteId) {
   const returned=after.operationalJournal.dashboard.slice(before.operationalJournal.dashboard.length);
   assert.equal(added.length,difference.added.length);assert.equal(returned.length,added.length);
   const nonces=new Set(),requests=new Set(),refs=new Set(),names=new Set();
+  const stackBinding=digest('extra_execution:mrn_stack_report_action=report:optimize=1');
+  const stackCaller='88a533875478feef3601988ef03c033fb92e9c123cbccc3ae855ca3cb870ba75';
   for(const record of after.operationalJournal.child.filter(x=>x.kind==='replay')){
-    for(const [key,set]of [['nonceSha256',nonces],['signatureBytesSha256',requests],['requestRefSha256',refs]]){assert.match(record[key],/^[a-f0-9]{64}$/);assert.ok(!set.has(record[key]),'SEOPRESS_REPLAY_DUPLICATE');set.add(record[key]);}
+    assert.ok(['code_snippet','extra_execution'].includes(record.function),'SEOPRESS_REPLAY_FUNCTION');
+    for(const [key,set]of [['nonceSha256',nonces],['signatureBytesSha256',requests]]){
+      assert.match(record[key],/^[a-f0-9]{64}$/);assert.ok(!set.has(record[key]),'SEOPRESS_REPLAY_DUPLICATE');set.add(record[key]);
+    }
+    if(record.function==='code_snippet'){
+      assert.match(record.requestRefSha256,/^[a-f0-9]{64}$/);assert.ok(!refs.has(record.requestRefSha256),'SEOPRESS_REPLAY_DUPLICATE');refs.add(record.requestRefSha256);
+    }else{
+      assert.equal(record.nativeContract,'stack-runtime-report');assert.equal(record.requestBindingSha256,stackBinding);
+      assert.equal(Object.hasOwn(record,'requestRefSha256'),false);
+    }
   }
   const dashboardNonces=new Set();for(const record of after.operationalJournal.dashboard){assert.equal(record.kind,'native-return');assert.match(record.nonceSha256,/^[a-f0-9]{64}$/);assert.ok(!dashboardNonces.has(record.nonceSha256));dashboardNonces.add(record.nonceSha256);}
   const sorted=[...added].sort((a,b)=>a.row[0]-b.row[0]);
   for(const [index,record]of sorted.entries()){
-    assert.deepEqual(Object.keys(record).sort(),['createdAt','function','kind','nonceSha256','optionNameSha256','requestRefSha256','requestStartedAt','row','signatureBytesSha256','signatureMode','verifiedCoreSourceSha256']);
-    assert.equal(record.kind,'replay');assert.equal(record.function,'code_snippet');
+    const stack=record.function==='extra_execution';
+    const common=['createdAt','function','kind','nonceSha256','optionNameSha256','requestStartedAt','row','signatureBytesSha256','signatureMode','verifiedCoreSourceSha256'];
+    assert.deepEqual(Object.keys(record).sort(),[...common,...(stack?['nativeContract','requestBindingSha256']:['requestRefSha256'])].sort());
+    assert.equal(record.kind,'replay');assert.ok(['code_snippet','extra_execution'].includes(record.function));
     assert.equal(record.verifiedCoreSourceSha256,'b5f011fd4fbf367dda72ad793a8885475551112248b7494d93667a7bba9e8656');
     assert.equal(record.signatureMode,'native-legacy');
     assert.equal(record.optionNameSha256,digest('mainwp_child_request_id_'+record.signatureBytesSha256));
@@ -172,10 +185,24 @@ export function qualifySeopressOperationalChanges(before,after,siteId) {
     assert.equal(record.row[0],before.optionSchema.autoIncrement+index,'SEOPRESS_REPLAY_ID_ACCOUNTING');
     assert.equal(record.row[1],10);assert.equal(record.row[2],digest(String(record.createdAt)));assert.equal(record.row[4],'off');
     assert.ok(Number.isSafeInteger(record.createdAt)&&Number.isSafeInteger(record.requestStartedAt)&&record.createdAt>=record.requestStartedAt&&record.createdAt<=record.requestStartedAt+60);
-    const match=returned.filter(x=>x.nonceSha256===record.nonceSha256);assert.equal(match.length,1);
-    assert.deepEqual(Object.keys(match[0]).sort(),['function','kind','nonceSha256','requestRefSha256','siteId','status','transportSuccess']);
-    assert.equal(match[0].siteId,siteId);assert.equal(match[0].function,'code_snippet');assert.equal(match[0].requestRefSha256,record.requestRefSha256);
-    assert.ok(['succeeded','failed'].includes(match[0].status));assert.equal(typeof match[0].transportSuccess,'boolean');
+    const matches=returned.filter(x=>x.nonceSha256===record.nonceSha256);assert.equal(matches.length,1);
+    const match=matches[0],returnCommon=['function','kind','nonceSha256','siteId'];
+    assert.equal(match.siteId,siteId);assert.equal(match.function,record.function);
+    if(stack){
+      assert.deepEqual(Object.keys(match).sort(),[...returnCommon,'nativeContract','requestBindingSha256','callerSourceSha256','responseShape','outputMetadataPresent'].sort());
+      assert.equal(match.nativeContract,'stack-runtime-report');assert.equal(match.requestBindingSha256,stackBinding);
+      assert.equal(match.callerSourceSha256,stackCaller);assert.equal(match.responseShape,'stack-report-empty');
+      assert.equal(typeof match.outputMetadataPresent,'boolean');
+    }else if(match.responseShape==='snippet-v2-read-error'){
+      assert.deepEqual(Object.keys(match).sort(),[...returnCommon,'requestRefSha256','responseShape','transportSuccess','errorCode','warningCodes','outputMetadataPresent'].sort());
+      assert.equal(match.requestRefSha256,record.requestRefSha256);assert.equal(match.transportSuccess,false);
+      assert.ok(['invalid_request','execution_failed'].includes(match.errorCode));assert.deepEqual(match.warningCodes,[]);
+      assert.equal(typeof match.outputMetadataPresent,'boolean');
+    }else{
+      assert.deepEqual(Object.keys(match).sort(),[...returnCommon,'requestRefSha256','status','transportSuccess'].sort());
+      assert.equal(match.requestRefSha256,record.requestRefSha256);
+      assert.ok(['succeeded','failed'].includes(match.status));assert.equal(match.transportSuccess,true);
+    }
   }
   assert.equal(after.optionSchema.autoIncrement,before.optionSchema.autoIncrement+added.length,'SEOPRESS_AUTO_INCREMENT_ACCOUNTING');
   if(!added.length)assert.deepEqual(after.tableFingerprints[options],before.tableFingerprints[options]);

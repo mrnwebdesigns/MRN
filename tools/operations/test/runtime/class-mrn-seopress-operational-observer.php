@@ -270,6 +270,26 @@ final class MRN_Seopress_Operational_Observer {
 			);
 		}
 
+		if ( ( $event['kind'] ?? null ) !== 'replay' && $stack && is_file( $core ) && ! is_link( $core ) && self::CHILD_SOURCE === hash_file( 'sha256', $core ) && ! is_array( $connect ) && is_string( $bytes ) && strlen( $bytes ) >= 128 && strlen( $bytes ) <= 4096 && is_string( $nonce ) && preg_match( '/^[a-f0-9]{32}$/D', $nonce ) && 'mainwp_child_request_id_' . hash( 'sha256', $bytes ) === $name && ( $_POST['function'] ?? null ) === 'extra_execution' && self::stack_params(
+			array(
+				'mrn_stack_report_action' => $_POST['mrn_stack_report_action'] ?? null,
+				'optimize'                => $_POST['optimize'] ?? null,
+			)
+		) && ! array_diff( array_keys( $_POST ), array( 'user', 'function', 'nonce', 'mainwpver', 'mainwpsignature', 'sign_algo', 'verifylib', 'mrn_stack_report_action', 'optimize' ) ) && is_int( $value ) && $value >= floor( $_SERVER['REQUEST_TIME_FLOAT'] ?? time() ) && $value <= time() ) {
+			$event['kind'] = 'replay';
+			$event        += array(
+				'signatureMode'            => 'native-legacy',
+				'signatureBytesSha256'     => hash( 'sha256', $bytes ),
+				'nonceSha256'              => hash( 'sha256', $nonce ),
+				'createdAt'                => $value,
+				'requestStartedAt'         => (int) floor( $_SERVER['REQUEST_TIME_FLOAT'] ?? time() ),
+				'function'                 => 'extra_execution',
+				'nativeContract'           => 'stack-runtime-report',
+				'requestBindingSha256'     => hash( 'sha256', 'extra_execution:mrn_stack_report_action=report:optimize=1' ),
+				'verifiedCoreSourceSha256' => self::CHILD_SOURCE,
+			);
+		}
+
 		if ( ( $event['kind'] ?? null ) !== 'replay' ) {
 			$action = is_string( $_POST['function'] ?? null ) && strlen( $_POST['function'] ) <= 64 ? wp_unslash( $_POST['function'] ) : '';
 			$event += array(
@@ -280,6 +300,63 @@ final class MRN_Seopress_Operational_Observer {
 		}
 		self::journal( 'child', $event );
 	// phpcs:enable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
+	}
+
+	/** Match only the frozen provider's read-only Stack report parameters.
+	 *
+	 * @param array $params Original parameters.
+	 * @return bool
+	 */
+	public static function stack_params( $params ) {
+		if ( ! is_array( $params ) ) {
+			return false;
+		}$keys = array_keys( $params );
+		sort( $keys, SORT_STRING );
+		return array( 'mrn_stack_report_action', 'optimize' ) === $keys && ( $params['mrn_stack_report_action'] ?? null ) === 'report' && in_array( $params['optimize'] ?? null, array( 1, '1' ), true );
+	}
+	/** Prove the original installed provider read method is the caller.
+	 *
+	 * @return bool
+	 */
+	public static function stack_caller() {
+		$seen = false;
+	 // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Exact fixture read caller, never arguments.
+		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 24 )as$f ) {
+			if ( ( $f['class'] ?? null ) === 'MRN_MainWP_Operations_API' && ( $f['function'] ?? null ) === 'get_stack_runtime_report' ) {
+				$seen = true;
+			}
+		}
+		if ( ! $seen ) {
+			return false;
+		}$r = new ReflectionMethod( 'MRN_MainWP_Operations_API', 'get_stack_runtime_report' );
+		$p  = $r->getFileName();
+		return is_string( $p ) && is_file( $p ) && ! is_link( $p ) && hash_file( 'sha256', $p ) === '88a533875478feef3601988ef03c033fb92e9c123cbccc3ae855ca3cb870ba75';
+	}
+	/** Recognize only the pinned fixture's absent Stack handler response.
+	 *
+	 * @param mixed $information Actual Core-decoded response.
+	 * @return bool
+	 */
+	public static function empty_stack_response( $information ) {
+		if ( ! is_array( $information ) ) {
+			return false;
+		}$keys = array_keys( $information );
+		sort( $keys, SORT_STRING );
+		return array() === $keys || ( array( 'fetch_url_output' ) === $keys && is_array( $information['fetch_url_output'] ) );
+	}
+	/** Recognize the real read-error envelope without inventing a status.
+	 *
+	 * @param mixed $information Actual Core-decoded response.
+	 * @return bool
+	 */
+	public static function snippet_read_error( $information ) {
+		if ( ! is_array( $information ) ) {
+			return false;
+		}$copy = $information;
+		unset( $copy['fetch_url_output'] );
+		$keys = array_keys( $copy );
+		sort( $keys, SORT_STRING );
+		return array( 'error_code', 'request_ref', 'success', 'warning_codes' ) === $keys && false === $copy['success'] && is_string( $copy['request_ref'] ) && in_array( $copy['error_code'], array( 'invalid_request', 'execution_failed' ), true ) && array() === $copy['warning_codes'] && ( ! array_key_exists( 'fetch_url_output', $information ) || is_array( $information['fetch_url_output'] ) );
 	}
 	/**
 	 * Observe original sender input without changing it.
@@ -293,15 +370,19 @@ final class MRN_Seopress_Operational_Observer {
 	 * @throws RuntimeException For invalid or duplicate native binding.
 	 */
 	public static function sender( $data, $website, $what, $params, $verified ) {
-		if ( ! self::owned() || ! is_object( $website ) || 'https://child.fixture.example.invalid' !== rtrim( $website->url ?? '', '/' ) || 'code_snippet' !== $what ) {
+		if ( ! self::owned() || ! is_object( $website ) || rtrim( $website->url ?? '', '/' ) !== 'https://child.fixture.example.invalid' ) {
+			return $data;
+		}
+		$is_stack = 'extra_execution' === $what && self::stack_params( $params ) && self::stack_caller();
+		if ( 'code_snippet' !== $what && ! $is_stack ) {
 			return $data;
 		}
 		$nonce  = $data['nonce'] ?? null;
 		$packet = is_array( $params ) && is_string( $params['request'] ?? null ) ? json_decode( $params['request'], true ) : null;
-		if ( false !== $verified || ! is_string( $nonce ) || ! preg_match( '/^[a-f0-9]{32}$/D', $nonce ) || ! is_string( $packet['request_ref'] ?? null ) ) {
+		if ( false !== $verified || ! is_string( $nonce ) || ! preg_match( '/^[a-f0-9]{32}$/D', $nonce ) || ( ! $is_stack && ! is_string( $packet['request_ref'] ?? null ) ) ) {
 			throw new RuntimeException( 'SEOPRESS_OBSERVER_NATIVE_SENDER' );
 		}
-		$key = hash( 'sha256', $params['request'] );
+		$key = $is_stack ? 'stack-runtime-report' : hash( 'sha256', $params['request'] );
 		if ( isset( self::$pending[ $key ] ) ) {
 			try {
 				self::journal(
@@ -309,24 +390,32 @@ final class MRN_Seopress_Operational_Observer {
 					array(
 						'kind'             => 'observer-refused',
 						'stage'            => 'sender-duplicate',
-						'packetSha256'     => $key,
+						'packetSha256'     => $is_stack ? hash( 'sha256', 'extra_execution:mrn_stack_report_action=report:optimize=1' ) : $key,
 						'nonceSha256'      => hash( 'sha256', $nonce ),
-						'requestRefSha256' => hash( 'sha256', $packet['request_ref'] ),
+						'requestRefSha256' => is_string( $packet['request_ref'] ?? null ) ? hash( 'sha256', $packet['request_ref'] ) : null,
 					)
-				);} catch ( Throwable $ignored ) {
-					// Discard diagnostic exceptions without inspecting them; preserve the mandatory refusal below.
-					$ignored = null;
-				}
-				throw new RuntimeException( 'SEOPRESS_OBSERVER_DUPLICATE_REQUEST' );
+				);
+			} catch ( Throwable $ignored ) {
+				$ignored = null;/* Preserve mandatory refusal. */}
+			throw new RuntimeException( 'SEOPRESS_OBSERVER_DUPLICATE_REQUEST' );
 		}
 		self::$pending[ $key ] = array(
-			'nonceSha256'      => hash( 'sha256', $nonce ),
-			'requestRefSha256' => hash( 'sha256', $packet['request_ref'] ),
-			'siteId'           => (int) $website->id,
-			'function'         => $what,
+			'nonceSha256' => hash( 'sha256', $nonce ),
+			'siteId'      => (int) $website->id,
+			'function'    => $what,
 		);
+		if ( $is_stack ) {
+			self::$pending[ $key ] += array(
+				'nativeContract'       => 'stack-runtime-report',
+				'requestBindingSha256' => hash( 'sha256', 'extra_execution:mrn_stack_report_action=report:optimize=1' ),
+				'callerSourceSha256'   => '88a533875478feef3601988ef03c033fb92e9c123cbccc3ae855ca3cb870ba75',
+			);
+		} else {
+			self::$pending[ $key ]['requestRefSha256'] = hash( 'sha256', $packet['request_ref'] );
+		}
 		return $data;
 	}
+
 	/**
 	 * Correlate actual native response including typed denial.
 	 *
@@ -340,43 +429,73 @@ final class MRN_Seopress_Operational_Observer {
 	 */
 	public static function returned( $website, $information, $what, $params, $others ) {
 		unset( $others );
-		if ( ! is_object( $website ) || 'https://child.fixture.example.invalid' !== rtrim( $website->url ?? '', '/' ) || 'code_snippet' !== $what ) {
+		if ( ! is_object( $website ) || rtrim( $website->url ?? '', '/' ) !== 'https://child.fixture.example.invalid' ) {
 			return;
 		}
-		$key     = is_string( $params['request'] ?? null ) ? hash( 'sha256', $params['request'] ) : '';
+		$is_stack = 'extra_execution' === $what && self::stack_params( $params ) && self::stack_caller();
+		if ( 'code_snippet' !== $what && ! $is_stack ) {
+			return;
+		}
+		$key     = $is_stack ? 'stack-runtime-report' : ( is_string( $params['request'] ?? null ) ? hash( 'sha256', $params['request'] ) : '' );
 		$pending = self::$pending[ $key ] ?? null;
 		unset( self::$pending[ $key ] );
-		if ( ! $pending || ! is_array( $information ) || ! is_bool( $information['success'] ?? null ) || ! in_array( $information['status'] ?? null, array( 'succeeded', 'failed' ), true ) || ! is_string( $information['request_ref'] ?? null ) || hash( 'sha256', $information['request_ref'] ) !== $pending['requestRefSha256'] ) {
-			$view = is_array( $information ) ? $information : array();
-			try {
-				self::journal(
-					'dashboard',
-					array(
-						'kind'                  => 'observer-refused',
-						'stage'                 => 'return-shape',
-						'pendingFound'          => is_array( $pending ),
-						'nonceSha256'           => $pending['nonceSha256'] ?? null,
-						'requestRefSha256'      => $pending['requestRefSha256'] ?? null,
-						'responseType'          => gettype( $information ),
-						'successType'           => gettype( $view['success'] ?? null ),
-						'status'                => in_array( $view['status'] ?? null, array( 'succeeded', 'failed' ), true ) ? $view['status'] : 'withheld',
-						'returnedReferenceType' => gettype( $view['request_ref'] ?? null ),
-						'referenceMatches'      => is_string( $view['request_ref'] ?? null ) && is_array( $pending ) && hash( 'sha256', $view['request_ref'] ) === $pending['requestRefSha256'],
-					)
-				);} catch ( Throwable $ignored ) {
-					// Discard diagnostic exceptions without inspecting them; preserve the mandatory refusal below.
-					$ignored = null;
-				}
-				throw new RuntimeException( 'SEOPRESS_OBSERVER_NATIVE_RETURN' );
+		if ( $is_stack && is_array( $pending ) && self::empty_stack_response( $information ) ) {
+			self::journal(
+				'dashboard',
+				array(
+					'kind'                  => 'native-return',
+					'responseShape'         => 'stack-report-empty',
+					'outputMetadataPresent' => array_key_exists( 'fetch_url_output', $information ),
+				) + $pending
+			);
+			return;
 		}
-		self::journal(
-			'dashboard',
-			array(
-				'kind'             => 'native-return',
-				'status'           => $information['status'],
-				'transportSuccess' => $information['success'],
-			) + $pending
-		);
+		$same_ref = is_array( $pending ) && is_array( $information ) && is_string( $information['request_ref'] ?? null ) && hash( 'sha256', $information['request_ref'] ) === ( $pending['requestRefSha256'] ?? null );
+		if ( ! $is_stack && $same_ref && self::snippet_read_error( $information ) ) {
+			self::journal(
+				'dashboard',
+				array(
+					'kind'                  => 'native-return',
+					'responseShape'         => 'snippet-v2-read-error',
+					'transportSuccess'      => false,
+					'errorCode'             => $information['error_code'],
+					'warningCodes'          => array(),
+					'outputMetadataPresent' => array_key_exists( 'fetch_url_output', $information ),
+				) + $pending
+			);
+			return;
+		}
+		if ( ! $is_stack && $same_ref && ( $information['success'] ?? null ) === true && in_array( $information['status'] ?? null, array( 'succeeded', 'failed' ), true ) ) {
+			self::journal(
+				'dashboard',
+				array(
+					'kind'             => 'native-return',
+					'status'           => $information['status'],
+					'transportSuccess' => true,
+				) + $pending
+			);
+			return;
+		}
+		$view = is_array( $information ) ? $information : array();
+		try {
+			self::journal(
+				'dashboard',
+				array(
+					'kind'                  => 'observer-refused',
+					'stage'                 => 'return-shape',
+					'pendingFound'          => is_array( $pending ),
+					'nonceSha256'           => $pending['nonceSha256'] ?? null,
+					'requestRefSha256'      => $pending['requestRefSha256'] ?? null,
+					'responseType'          => gettype( $information ),
+					'successType'           => gettype( $view['success'] ?? null ),
+					'status'                => in_array( $view['status'] ?? null, array( 'succeeded', 'failed' ), true ) ? $view['status'] : 'withheld',
+					'returnedReferenceType' => gettype( $view['request_ref'] ?? null ),
+					'referenceMatches'      => $same_ref,
+				)
+			);
+		} catch ( Throwable $ignored ) {
+			$ignored = null;/* Preserve mandatory refusal. */}
+		throw new RuntimeException( 'SEOPRESS_OBSERVER_NATIVE_RETURN' );
 	}
 
 	/**
