@@ -570,3 +570,21 @@ test('public CA predicate rejects wrong path, size, hash, mixed blocks and every
   const output=execFileSync('php',['-r',`$check=${nativeProfilePublicCertificatePhp};$cases=json_decode(file_get_contents('php://stdin'),true);foreach($cases as$case)if($check($case[0],$case[1]))throw new RuntimeException('Unpinned public bundle accepted');echo count($cases);`],{encoding:'utf8',input:JSON.stringify(input)});
   assert.equal(output,String(input.length));
 });
+
+
+test('SEO parity diagnostics require the exact public option section without permitting omission or unknown fields', () => {
+  const fields=['schema','wordpress_version','php_version','php_extensions','stylesheet','template','active_plugins','mu_plugins','core_php','roots','render_options','target_meta','render_dependencies',
+    ...['WPLANG','blog_charset','blogdescription','blogname','html_type','mainwp_child_changes_logs_enabled','mainwp_child_recent_custom_cpt_ids_limit','permalink_structure','show_on_front'].map(key=>'render_options:'+key)];
+  const core=Object.fromEntries(fields.map(key=>[key,'a'.repeat(64)]));
+  const seo={...core,'render_options:seopress_toggle':'b'.repeat(64)};
+  assert.equal(editorialParityFailure(seo,seo),null);
+  assert.equal(editorialParityFailure(core,core,true),null);
+  assert.deepEqual(editorialParityFailure(seo,seo,true),{changedSections:[]});
+  assert.deepEqual(editorialParityFailure(seo,{...seo,'render_options:seopress_toggle':'c'.repeat(64)},true),{changedSections:['render_options:seopress_toggle']});
+  for(const changed of [{...seo,extra:'a'.repeat(64)},{...seo,'render_options:private_api_key':'a'.repeat(64)},
+    {...seo,'render_options:seopress_toggle':'unhashed-private-data'}])assert.equal(editorialParityFailure(seo,changed,true),null);
+  for(const removed of ['schema','render_options:seopress_toggle','render_options:WPLANG']){
+    const changed={...seo};delete changed[removed];assert.equal(editorialParityFailure(seo,changed,true),null);
+  }
+  for(const mode of [undefined,null,'true',[],{},['seopress_toggle']])assert.equal(editorialParityFailure(seo,seo,mode),null);
+});
