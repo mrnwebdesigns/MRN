@@ -1,6 +1,6 @@
 === MRN Updraft Backup Policy ===
 Contributors: mrnwebdesigns
-Stable tag: 0.8.16
+Stable tag: 0.8.17
 Tested up to: 7.1
 Requires PHP: 7.4
 
@@ -14,6 +14,9 @@ Supports the shared Stack loader or the standalone MU bootstrap. See README.md
 for configuration, prerequisites, domain cutover, and verification details.
 
 == Changelog ==
+
+= 0.8.17 =
+* Add an independently authenticated HTTPS observer for an exact enrolled MainWP maintenance checkpoint.
 
 = 0.8.16 =
 * Add a checkpoint-gated, exact-site manual-only transition with protected rollback and local emergency Updraft recovery.

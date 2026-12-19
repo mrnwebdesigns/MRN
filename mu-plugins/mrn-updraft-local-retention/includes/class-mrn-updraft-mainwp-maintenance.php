@@ -8,6 +8,7 @@ defined( 'ABSPATH' ) || exit;
 
 require_once __DIR__ . '/class-mrn-maintenance-package-cache.php';
 require_once __DIR__ . '/class-mrn-mainwp-backup-label.php';
+require_once __DIR__ . '/maintenance-checkpoint-observer.php';
 
 /**
  * No public endpoint, arbitrary paths, code execution, core, or install operation.

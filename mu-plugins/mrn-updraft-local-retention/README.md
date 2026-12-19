@@ -153,12 +153,12 @@ changes before, during or after an individual replacement. A partial or
 unverified result must be reconciled before any further update attempt.
 
 Adds `mrn_maintenance_request` only on MainWP Child's existing authenticated
-`extra_execution` hook. There is no child REST route, new credential, raw-code
-input, install, activation/deactivation or core operation. Exact existing
-plugin/theme updates require independently verified remote Updraft DB-only
-backup history, completed log, isolated S3 objects, a frozen code/package plan,
-current versions and single-use UUID/nonce. Leading-digit plugin updates need
-an exact per-plugin override; theme majors and MRN Fleet components are refused.
+`extra_execution` hook. Its operation set covers updates to existing plugins
+and themes. The legacy Updraft route requires independently verified remote
+Updraft DB-only backup history, completed log, isolated S3 objects, a frozen
+code/package plan, current versions and a single-use UUID/nonce. Leading-digit
+plugin updates need an exact per-plugin override. Theme majors and MRN Fleet
+components are refused.
 
 Native WordPress upgraders consume only the validated/checksummed ZIP, preserve
 plugin activation and check stale state immediately before replacement. MainWP
@@ -339,11 +339,24 @@ maintenance is eligible only when the Dashboard and Child are separately
 enrolled and their recovery route is qualified. In protected Child
 configuration, set `MRN_MAINWP_GUARDED_MAINTENANCE_CHILD` with the exact
 `site_id` and `origin`, `hummingbird: false`, `recovery_qualified: true`,
-and `verifier` set to the name of the site operator's read-only verification
-function. That function accepts the exact helper request and returns its
-decoded response from the protected observer. Keep credentials and command
-selection in operator configuration. An unavailable or mismatching readback
-blocks inspection, per-item update and native pre-install.
+and `verifier` set to `mrn_updraft_mainwp_observe_maintenance_checkpoint`
+for the Dashboard HTTPS observer. Existing enrollments may still select their
+approved read-only callback.
+
+Load `MRN_MAINWP_GUARDED_MAINTENANCE_OBSERVER_CREDENTIALS` from protected
+server configuration for that exact site. Its `username` and
+`application_password` keys must match the dedicated Dashboard observer grant.
+Keep the credentials in owner-only configuration outside the web root. The
+grant must authorize this site's readback and reject another site identity or
+any unrelated writable Dashboard operation.
+
+The callback sends the exact inspection packet to
+`https://wpcontrol.mrndev.io/wp-json/mrn-mainwp/v1/maintenance-checkpoint-inspect`.
+It verifies TLS, rejects redirects, and accepts the exact fresh JSON receipt
+with `Cache-Control: no-store`. It sends the credential in the HTTPS
+Authorization header and returns the checkpoint fields alone. An unavailable,
+expired or mismatching readback blocks inspection, per-item update and native
+pre-install.
 
 The signed MainWP request carries the checkpoint identity and its original
 expiry. The Child independently binds the approved request UUID, challenge,
