@@ -305,6 +305,14 @@ with __import__('tempfile').TemporaryDirectory() as private:
  for row in projected['native_transport_fields'].values():
   assert row['present'] is True and row['classification']=='withheld'
   assert row['sha256']==hashlib.sha256(canary.encode()).hexdigest()
+ step=run({'result':{'error':canary},'output':{'connection_step':'verify_credentials'}})[0]['native_transport_fields']['connection_step']
+ assert step['classification']=='mainwp-wrapper-matched' and step['meaning']=='transport-stage-not-credential-validation'
+ assert step['classifier_source_sha256']=='1b6e5765a162899526e289c8f5cb46e94a4b31bab7ea13c92633c02a9a6e72d1'
+ for foreign in ['handshake','save_site','post_add_sync','VERIFY_CREDENTIALS','verify_credentials'+canary,{'value':'verify_credentials'},None]:
+  step=run({'result':{'error':canary},'output':{'connection_step':foreign}})[0]['native_transport_fields']['connection_step']
+  assert step['classification']=='withheld' and step['meaning']=='transport-stage-not-credential-validation'
+ step=run({'result':{'error':canary},'output':{}})[0]['native_transport_fields']['connection_step']
+ assert step['classification']=='missing'
  assert 'unserialize(' not in m.REGISTRATION_DIAGNOSTIC
  # Exact source identity and seams must fail before an altered register script is accepted.
  source=prefix+m.REGISTRATION_FAILURE_ECHO+m.REGISTRATION_REFUSAL+suffix
@@ -339,9 +347,13 @@ with tempfile.TemporaryDirectory() as tmp:
  root=pathlib.Path(tmp);runtime=root/'tests/runtime';runtime.mkdir(parents=True)
  (runtime/'native-register.php').write_text(before);(runtime/'native-editorial-router.php').write_bytes(router)
  launch='    docker exec --detach --user "$child_web_uid:$child_web_gid" --env PHP_CLI_SERVER_WORKERS=2 "$fixture_child_wp" php -S 0.0.0.0:8081 -t /var/www/html /tmp/mrn-editorial-router.php\n'
- amended,proof=m.stage_registration_observer('before\n'+launch+'after\n',root,pathlib.Path(sys.argv[2]))
+ failure_child='    docker exec "$fixture_child_cli" wp --allow-root eval \'echo wp_json_encode(array("native_child_key_registered"=>(bool)get_option("mainwp_child_pubkey")))."\\n";\'\n'
+ amended,proof=m.stage_registration_observer('before\n'+launch+'after\n'+failure_child,root,pathlib.Path(sys.argv[2]))
  assert amended.count(launch)==1 and amended.index('Registration observer directory')<amended.index(launch)
- assert amended.count('sha256')==1 and proof['profile_files_modified'] is False
+ hash_commands=[__import__('shlex').split(line) for line in amended.splitlines() if "hash_file(" in line]
+ assert len(hash_commands)==1 and hash_commands[0][-2]=="if(hash_file('sha256','/tmp/mrn-seopress-registration.php')!==$argv[1])exit(64);" and hash_commands[0][-1]==proof['observer_sha256'] and proof['profile_files_modified'] is False
+ assert amended.count(failure_child)==1 and amended.index('native_registration_filesystem')<amended.index(failure_child)
+ assert amended.count('docker exec --user "$child_web_uid:$child_web_gid" "$fixture_child_wp" php -r ')==1
  consumed=(runtime/'native-register.php').read_text()
  assert consumed.count('::rest_api_add_site(')==original.count('::rest_api_add_site(')==1
  assert consumed.count(m.REGISTRATION_REFUSAL)==original.count(m.REGISTRATION_REFUSAL)==1
@@ -383,4 +395,57 @@ print(json.dumps({'result':'PASS','original_registration_and_refusal':True,'earl
 `,composer,helper,setup],{encoding:'utf8',timeout:10000,maxBuffer:1048576});
  assert.equal(result.status,0,result.stderr);
  assert.deepEqual(JSON.parse(result.stdout),{result:'PASS',original_registration_and_refusal:true,early_private_custody:true,exact_router_chain:true,native_requests:0});
+});
+
+
+test('registration filesystem metadata is read-only, fixed-path and same-web-identity bound',()=>{
+  const composer=fileURLToPath(new URL('./runtime/prepare-seopress-editorial.py',import.meta.url));
+  const result=spawnSync('python3',['-B','-c',String.raw`
+import importlib.util,json,subprocess,sys,os,tempfile,pathlib,hashlib,stat
+spec=importlib.util.spec_from_file_location('composer',sys.argv[1]);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+raw=m.REGISTRATION_FILESYSTEM_DIAGNOSTIC
+assert raw.count("'/var/www/html/wp-content'")==1
+for forbidden in ['mkdir(', 'touch(', 'fopen(', 'file_put_contents(', 'chmod(', 'chown(', 'wp-load', 'wp_upload_dir(', 'get_mainwp_dir(', 'get_option(', 'realpath(', 'glob(', 'scandir(']:
+ assert forbidden not in raw,forbidden
+assert 'mainwp/cache' not in raw and 'wp-content/cache' not in raw
+with tempfile.TemporaryDirectory() as tmp:
+ root=pathlib.Path(tmp);content=root/'content';content.mkdir();uploads=content/'uploads';uploads.mkdir();foreign=root/'foreign';foreign.mkdir();secret=foreign/'PRIVATE_DIRECTORY_CANARY';secret.write_bytes(b'PRIVATE_VALUE_CANARY')
+ script=raw.replace("'/var/www/html/wp-content'",json.dumps(str(content)))
+ env={'PATH':os.environ['PATH'],'MRN_DISPOSABLE_API_FIXTURE':'1'}
+ def run(uid=None,gid=None,environment=None):
+  return subprocess.run(['php','-r',script,str(os.getuid() if uid is None else uid),str(os.getgid() if gid is None else gid)],env=env if environment is None else environment,capture_output=True,text=True)
+ def unchanged():
+  return secret.read_bytes()==b'PRIVATE_VALUE_CANARY' and not (uploads/'mainwp').exists()
+ first=run();assert first.returncode==0 and 'CANARY' not in first.stdout and 'CANARY' not in first.stderr
+ frame=json.loads(first.stdout)['native_registration_filesystem'];assert set(frame)=={'schema','stage','identity','uid','gid','source_sha256','paths'}
+ assert frame['uid']==os.getuid() and frame['gid']==os.getgid() and frame['identity']=='actual-child-web-user'
+ assert frame['source_sha256']=='721bf8ff12a105ba13a3891a1d2984d58a9aaecd520f8088e242db808d1af026'
+ assert set(frame['paths'])=={'content_root','uploads_parent','mainwp_base'}
+ for row in frame['paths'].values():
+  assert set(row)=={'inspection','present','isdir','islink','uid','gid','mode','is_writable','is_executable'}
+ assert frame['paths']['uploads_parent']['inspection']=='observed' and frame['paths']['uploads_parent']['isdir'] is True
+ assert frame['paths']['mainwp_base']['inspection']=='unavailable' and frame['paths']['mainwp_base']['present'] is None
+ assert unchanged()
+ uploads.rmdir();uploads.symlink_to(foreign,target_is_directory=True)
+ linked=json.loads(run().stdout)['native_registration_filesystem']['paths']
+ assert linked['uploads_parent']['islink'] is True and linked['uploads_parent']['is_writable'] is None
+ assert linked['mainwp_base']['inspection']=='skipped-parent' and linked['mainwp_base']['uid'] is None
+ assert secret.read_bytes()==b'PRIVATE_VALUE_CANARY'
+ uploads.unlink();content.rmdir();content.symlink_to(foreign,target_is_directory=True)
+ linked=json.loads(run().stdout)['native_registration_filesystem']['paths']
+ assert linked['content_root']['islink'] is True and linked['uploads_parent']['inspection']=='skipped-parent' and linked['mainwp_base']['inspection']=='skipped-parent'
+ assert secret.read_bytes()==b'PRIVATE_VALUE_CANARY'
+ for rejected in [run(os.getuid()+1),run(gid=os.getgid()+1),run(environment={'PATH':os.environ['PATH']})]:
+  assert rejected.returncode!=0 and rejected.stdout=='' and 'CANARY' not in rejected.stderr
+ anchor='    docker exec "$fixture_child_cli" wp --allow-root eval \'echo wp_json_encode(array("native_child_key_registered"=>(bool)get_option("mainwp_child_pubkey")))."\\n";\'\n'
+ for source in ['',anchor+anchor,anchor.replace('native_child_key_registered','foreign')]:
+  try:m.registration_filesystem_failure_metadata(source);raise AssertionError('Altered failure seam admitted')
+  except ValueError:pass
+ actual=m.registration_filesystem_failure_metadata(anchor)
+ assert actual.count(anchor)==1 and actual.index('native_registration_filesystem')<actual.index(anchor)
+ assert 'docker exec --user "$child_web_uid:$child_web_gid" "$fixture_child_wp" php -r ' in actual
+print(json.dumps({'result':'PASS','readOnly':True,'sameWebIdentity':True,'symlinkAncestorsStopped':True,'nativeRequests':0}))
+`,composer],{encoding:'utf8',timeout:10000,maxBuffer:1048576});
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout),{result:'PASS',readOnly:true,sameWebIdentity:true,symlinkAncestorsStopped:true,nativeRequests:0});
 });

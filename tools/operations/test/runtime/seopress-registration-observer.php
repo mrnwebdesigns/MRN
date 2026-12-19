@@ -33,6 +33,10 @@ final class MRN_Seopress_Registration_Observer {
 				349 => 'register-reg-error-10',
 			),
 		),
+		'class-mainwp-helper.php'      => array(
+			'sha256' => '721bf8ff12a105ba13a3891a1d2984d58a9aaecd520f8088e242db808d1af026',
+			'lines'  => array( 461 => 'backup-directory-create-refusal', 465 => 'directory-create-refusal' ),
+		),
 		'class-mainwp-child.php'       => array(
 			'sha256' => '0553f470e345b30e27f8cb43f24cd04fa7182bde0e2755102eb973db86f1b4e7',
 			'lines'  => array( 568 => 'dispatcher-exception-escape' ),

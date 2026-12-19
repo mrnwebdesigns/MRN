@@ -77,6 +77,30 @@ test('custody checks refuse links, broad modes and unexpected files without modi
   unlinkSync(x.journal);symlinkSync(x.phase,x.journal);assert.deepEqual(JSON.parse(read().stdout),{refused:true});
   assert.equal(readFileSync(x.phase,'utf8'),'registration\n');
 });
+test('Helper admission is exact-source and exact-line with closed journal records only',t=>{
+  const x=fixture(t);
+  const records=[
+    {event:'backup-directory-create-refusal',sourceSha256:'721bf8ff12a105ba13a3891a1d2984d58a9aaecd520f8088e242db808d1af026',sourceLine:461},
+    {event:'directory-create-refusal',sourceSha256:'721bf8ff12a105ba13a3891a1d2984d58a9aaecd520f8088e242db808d1af026',sourceLine:465},
+  ];
+  for(const entry of records){
+    const command="$m=new ReflectionMethod('MRN_Seopress_Registration_Observer','append');$m->setAccessible(true);$m->invoke(null,json_decode("+JSON.stringify(JSON.stringify(entry))+",true));echo json_encode(MRN_Seopress_Registration_Observer::read());";
+    assert.equal(x.invoke(command).status,0);
+  }
+  const unchanged=readFileSync(x.journal,'utf8');
+  for(const entry of [
+    {...records[0],sourceLine:462},{...records[1],sourceLine:466},
+    {...records[0],sourceSha256:'0'.repeat(64)},
+    {...records[0],event:'directory-create-refusal'},
+    {...records[0],path:'PRIVATE_DIRECTORY_CANARY'},
+  ]){
+    const command="$m=new ReflectionMethod('MRN_Seopress_Registration_Observer','append');$m->setAccessible(true);$m->invoke(null,json_decode("+JSON.stringify(JSON.stringify(entry))+",true));";
+    const result=x.invoke(command);assert.equal(result.status,0,result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout),{refused:true});
+    assert.ok(!result.stdout.includes('CANARY'));assert.equal(readFileSync(x.journal,'utf8'),unchanged);
+  }
+  assert.deepEqual(JSON.parse(x.invoke('echo json_encode(MRN_Seopress_Registration_Observer::snapshot());').stdout).events,records);
+});
 test('fixture source admits only pinned branch metadata and never stores translation or request values',()=>{
   const source=readFileSync(original,'utf8');
   for(const forbidden of ['unserialize(', 'openssl_', 'wp_remote_', 'add_option(', 'update_option(', 'delete_option(', 'print_r(', 'var_dump('])
