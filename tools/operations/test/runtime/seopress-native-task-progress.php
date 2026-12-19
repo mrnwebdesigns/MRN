@@ -261,4 +261,6 @@ if ( ! class_exists( 'MRN_Seopress_Native_Task_Progress', false ) ) {
 			);
 		}
 	}
+} else {
+	throw new RuntimeException( 'SEOPRESS_NATIVE_TASK_PROGRESS_ALREADY_DEFINED' );
 }

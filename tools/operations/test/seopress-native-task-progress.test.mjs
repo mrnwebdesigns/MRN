@@ -65,6 +65,10 @@ test('fixture helper loading requires the exact Dashboard markers, origin and cr
     {site:'https://other.example.invalid'},{database:'WordPress'},{cron_disabled:false}]){
     assert.equal(invoke(probe,{setup:change}).loaded,false);
   }
+  const shadow=spawnSync('php',['-r',setup+"class MRN_Seopress_Native_Task_Progress {}try{require $argv[1];echo json_encode(['shadowRefused'=>false]);}catch(RuntimeException $e){need($e->getMessage()==='SEOPRESS_NATIVE_TASK_PROGRESS_ALREADY_DEFINED');echo json_encode(['shadowRefused'=>true]);}",helper],
+    {input:'{}',encoding:'utf8',timeout:10000,maxBuffer:65536});
+  assert.equal(shadow.status,0,shadow.stderr);assert.equal(shadow.stderr,'');
+  assert.deepEqual(JSON.parse(shadow.stdout),{shadowRefused:true});
 });
 test('operation, actor, snapshot, native task and exact run are validated before any driver work',()=>{
   const program=String.raw`
