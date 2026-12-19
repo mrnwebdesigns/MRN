@@ -20,7 +20,12 @@ REPOSITORY = 'mrnwebdesigns/mrn-mainwp-operations-api'
 REPOSITORY_ID = 1333363897
 RELEASE_ID = 489188192
 RELEASE_TAG = 'phase3-seopress-10.3-20261219'
-LEASE_EXPIRES = datetime.datetime.fromisoformat('2026-12-19T23:11:54.727390+00:00')
+# Fixed lease history: 2026-12-19T21:11:54.727390+00:00, then
+# 2026-12-19T23:11:54.727390+00:00. Neither old receipt is rewritten.
+# Final cap is anchored to the original 2026-12-19T15:11:55+00:00 upload,
+# strictly below 24 hours; no moving anchor or rolling renewal.
+# Decision SHA-256: 43499a6732cb269f34f61ce4378055aa5c0a9386ab01a31b4f437989b08744d6
+LEASE_EXPIRES = datetime.datetime.fromisoformat('2026-12-20T15:11:54.727390+00:00')
 ASSETS = {
     'free': {'variable': 'MRN_PHASE3_SEOPRESS_FREE_ASSET_ID', 'id': 906464524,
              'name': 'wp-seopress.10.3.zip', 'size': 2896155,

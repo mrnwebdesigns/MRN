@@ -165,8 +165,20 @@ class Delivery(unittest.TestCase):
                 self.assertFalse(case['log'].exists())
                 self.assertEqual(case['output'].read_text(), '')
 
-    def test_amended_lease_is_one_fixed_authorized_deadline_not_a_rolling_budget(self):
-        self.assertEqual(delivery.LEASE_EXPIRES.isoformat(), '2026-12-19T23:11:54.727390+00:00')
+    def test_final_lease_is_anchored_below_24_hours_with_no_rolling_budget(self):
+        self.assertEqual(delivery.LEASE_EXPIRES.isoformat(), '2026-12-20T15:11:54.727390+00:00')
+        anchor = datetime.datetime(2026, 12, 19, 15, 11, 55, tzinfo=datetime.timezone.utc)
+        self.assertGreater(delivery.LEASE_EXPIRES, anchor)
+        self.assertLess(delivery.LEASE_EXPIRES - anchor, datetime.timedelta(hours=24))
+        for at in (datetime.datetime(2026, 12, 19, 23, 11, 55, tzinfo=datetime.timezone.utc),
+                   delivery.LEASE_EXPIRES - datetime.timedelta(microseconds=1)):
+            with self.subTest(allowed=at.isoformat()), patch.object(delivery, 'now_utc', lambda: at):
+                delivery.budget()
+        for at in (delivery.LEASE_EXPIRES, anchor + datetime.timedelta(hours=24)):
+            with self.subTest(refused=at.isoformat()), patch.object(delivery, 'now_utc', lambda: at):
+                with self.assertRaises(ValueError):
+                    delivery.budget()
+                self.assertEqual(delivery.STAGE, 'lease')
 
     def test_expired_lease_refuses_before_any_private_lookup(self):
         with fixture() as case:
