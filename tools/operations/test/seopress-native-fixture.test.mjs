@@ -132,3 +132,45 @@ test('permanent exact recovery observer guards retain private bytes, nineteen ta
     assert.ok(!Object.hasOwn(report, 'data')); assert.match(report.scope, /^offline observer /);
   }
 });
+
+
+test('package byte-proof preserves the actual packager metadata redirect before the strict archive consumer', () => {
+  const composer = fileURLToPath(new URL('./runtime/prepare-seopress-editorial.py', import.meta.url));
+  const result = spawnSync('python3', ['-c', String.raw`
+import importlib.util,json,pathlib,subprocess,sys,tempfile
+spec=importlib.util.spec_from_file_location('fixture_composer',sys.argv[1])
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+# Exact metadata shape emitted by the committed 32cd685 provider packager.
+metadata={'version':'0.17.1','source_commit':'32cd685e1d50ae7edce98d553446499e9138e08c',
+ 'plugin_main_file':'mrn-mainwp-operations-api/mrn-mainwp-operations-api.php',
+ 'package':'mrn-mainwp-operations-api-0.17.1-32cd685e1d50.zip',
+ 'sha256':'d5e62b44fdf0388ff115d10a461df162182af58d991ff38fdb4b06558c2246c1'}
+proof={'seopress_package_bytes':{'result':'PASS','runtime_files':73}}
+with tempfile.TemporaryDirectory() as private:
+ root=pathlib.Path(private)
+ for name,value in [('packager',metadata),('proof',proof)]:
+  (root/(name+'.py')).write_text('import json\nprint('+repr(json.dumps(value))+')\n')
+ build='python3 "'+str(root/'packager.py')+'"'
+ proof_command='\npython3 "'+str(root/'proof.py')+'"'
+ original=build+' > "$fixture_dir/provider-package.json"\n'
+ consumer='python3 -c \'import json,sys; print(json.load(open(sys.argv[1]))["package"])\' "$fixture_dir/provider-package.json"\n'
+ # Demonstrate the exact former insertion failure rather than relaxing its consumer.
+ broken=original.replace(build,build+proof_command)+consumer
+ failed=subprocess.run(['bash','-ec','fixture_dir="'+private+'"\n'+broken],capture_output=True,text=True)
+ assert failed.returncode!=0 and "KeyError: 'package'" in failed.stderr
+ patched=m.append_package_proof(original,build,proof_command)
+ successful=subprocess.run(['bash','-ec','fixture_dir="'+private+'"\n'+patched+consumer],capture_output=True,text=True)
+ assert successful.returncode==0,successful.stderr
+ lines=successful.stdout.splitlines()
+ assert json.loads(lines[0])==proof and lines[1]==metadata['package'] and len(lines)==2
+ assert json.loads((root/'provider-package.json').read_text())==metadata
+ for rejected in ['',original+original,build+'\n',build+' > "$fixture_dir/other.json"\n']:
+  try:m.append_package_proof(rejected,build,proof_command)
+  except ValueError:pass
+  else:raise AssertionError('Unreviewed package command was accepted')
+print(json.dumps({'result':'PASS','prior_failure_reproduced':True,'metadata_preserved':True,'strict_consumer_unchanged':True}))
+`, composer], { encoding: 'utf8', timeout: 10000, maxBuffer: 1048576 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { result: 'PASS', prior_failure_reproduced: true,
+    metadata_preserved: true, strict_consumer_unchanged: true });
+});

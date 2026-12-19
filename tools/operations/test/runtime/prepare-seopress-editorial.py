@@ -44,6 +44,13 @@ def verify_package(candidate, output):
                      'runtime_files': len(stamp['files']), 'zip_sha256': hashlib.sha256(packages[0].read_bytes()).hexdigest()}}))
 
 
+def append_package_proof(source, build, proof):
+    # The original redirect belongs to the packager, never the proof subprocess.
+    command = build + ' > "$fixture_dir/provider-package.json"'
+    need(source.count(command) == 1)
+    return source.replace(command, command + proof)
+
+
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == '--verify-package':
         verify_package(Path(sys.argv[2]).resolve(strict=True), Path(sys.argv[3]).resolve(strict=True))
@@ -81,7 +88,7 @@ def main():
         text = module.replace_once(text, anchor, anchor + setup)
         build = 'python3 ' + __import__('shlex').quote(str(candidate / 'tools/package-release.py')) + ' --ref HEAD --output-dir "$fixture_dir/provider-package"'
         proof = '\npython3 ' + __import__('shlex').quote(str(Path(__file__).resolve())) + ' --verify-package ' + __import__('shlex').quote(str(candidate)) + ' "$fixture_dir/provider-package"'
-        text = module.replace_once(text, build, build + proof)
+        text = append_package_proof(text, build, proof)
         harness.write_text(text)
         receipt['seopress_extension'] = {'schema': 1, 'composer_sha256': COMPOSER_SHA256,
                                         'base_composition_sha256': receipt['composition_sha256'],
