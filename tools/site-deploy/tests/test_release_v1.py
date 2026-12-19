@@ -255,7 +255,7 @@ class Phases(Project):
         self.fail_start_after_creation = False
         self.backup_failure = False
         self.controller.adapter = MainWPDeploymentBackups(
-            self.adapter, self.target, 42, ['/protected/mainwp-site-42'], clock=lambda: self.now,
+            self.adapter, self.target, 42, ['/protected/mainwp-site-42'], hummingbird=False, clock=lambda: self.now,
         )
         self.gateway = patch('release_v1.mainwp_backup.subprocess.run', side_effect=self.dashboard_command)
         self.gateway.start()
@@ -274,7 +274,8 @@ class Phases(Project):
             if self.backup_failure:
                 return subprocess.CompletedProcess(command, 1, '', 'private diagnostic')
             if row is None:
-                row = {'snapshot_id': len(self.snapshots) + 1, 'status': 'complete'}
+                row = {'snapshot_id': len(self.snapshots) + 1, 'status': 'complete',
+                       'issued_at': self.now, 'expires_at': self.now + 900}
                 self.snapshots[key] = row
             if self.fail_start_after_creation:
                 self.fail_start_after_creation = False
@@ -333,6 +334,30 @@ class Phases(Project):
         self.run_phase('recover', confirmed=self.target.origin)
         self.assertEqual(self.run_phase('backup')['backup']['nonce'], '1')
         self.assertEqual(len(self.snapshots), 1)
+
+    def test_dashboard_provider_lease_expires_before_first_write(self):
+        self.use_dashboard_backup()
+        self.controller.backup_seconds = 1200
+        self.controller.stale_seconds = 1400
+        self.run_phase('preflight')
+        original = self.run_phase('backup')['backup']
+        self.advance(901)
+        self.assertEqual(self.controller.status()['next'], 'backup')
+        with self.assertRaisesRegex(Blocked, 'Run the backup phase first'):
+            self.run_phase('activate')
+        self.assertNotIn('activate', self.adapter.calls)
+        self.assertEqual([row['status'] for row in self.snapshots.values()], ['complete'])
+        fresh = self.run_phase('backup')['backup']
+        self.assertNotEqual(original['nonce'], fresh['nonce'])
+        self.assertEqual(original['plan_sha256'], fresh['plan_sha256'])
+        self.assertEqual(self.run_phase('activate')['phases']['activate']['result'], 'passed')
+
+    def test_dashboard_refuses_hummingbird_or_unclassified_target(self):
+        from release_v1.mainwp_backup import MainWPDeploymentBackups
+        for classification in (True, None):
+            with self.subTest(classification=classification), self.assertRaises(ValueError):
+                MainWPDeploymentBackups(self.adapter, self.target, 42, ['/protected/mainwp-site-42'],
+                                        hummingbird=classification)
 
     def test_dashboard_verified_rollback_cleans_original_and_rollback_snapshots(self):
         self.use_dashboard_backup()

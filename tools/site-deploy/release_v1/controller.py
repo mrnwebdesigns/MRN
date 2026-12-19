@@ -53,6 +53,9 @@ class Request:
         if not public_paths(self.paths):
             raise ValueError('At least one verification path is required')
 
+    def plan_sha256(self):
+        return sha256(canonical({**vars(self), 'target': vars(self.target)}))
+
 
 class Controller:
     def __init__(self, adapter, target, journal, *, limits=Limits(), stale_seconds=3600,
@@ -167,7 +170,10 @@ class Controller:
         raise Blocked('Deployment journal lacks a terminal receipt')
 
     def fresh(self, backup):
-        return 0 <= self.clock() - backup['verified_at'] <= self.backup_seconds
+        now = self.clock()
+        return (0 <= now - backup['verified_at'] <= self.backup_seconds
+                and (not backup.get('dashboard_local_verified')
+                     or (type(backup.get('expires_at')) is int and now < backup['expires_at'])))
 
     def plan(self, request, archive):
         if request.target != self.target or self.adapter.authorize('preflight', request) is not True:
@@ -335,7 +341,12 @@ class Controller:
         if (not isinstance(backup, dict) or backup.get('challenge') != challenge
                 or backup.get('target') != vars(self.target) or backup.get('database_verified') is not True
                 or (dashboard_local and (backup.get('dashboard_local_verified') is not True
-                                         or backup.get('remote_verified') is not False))
+                                         or backup.get('remote_verified') is not False
+                                         or type(backup.get('issued_at')) is not int
+                                         or type(backup.get('expires_at')) is not int
+                                         or not 0 < backup['issued_at'] <= self.clock() < backup['expires_at']
+                                         or backup['expires_at'] != backup['issued_at'] + 900
+                                         or backup.get('plan_sha256') != request.plan_sha256()))
                 or (not dashboard_local and self.target.environment != 'local' and backup.get('remote_verified') is not True)
                 or type(backup.get('verified_at')) not in (int, float)
                 or not math.isfinite(backup['verified_at']) or not after <= backup['verified_at'] <= self.clock()):
@@ -345,7 +356,8 @@ class Controller:
                    'remote_verified': backup.get('remote_verified') is True, 'purpose': purpose,
                    'verified_at': backup['verified_at']}
         if dashboard_local:
-            receipt['dashboard_local_verified'] = True
+            receipt.update(dashboard_local_verified=True, issued_at=backup['issued_at'],
+                           expires_at=backup['expires_at'], plan_sha256=backup['plan_sha256'])
             snapshots = state.setdefault('deployment_snapshots', [])
             if any(row['nonce'] == nonce for row in snapshots):
                 raise Blocked('MainWP reused a snapshot from a different backup challenge')
@@ -354,7 +366,8 @@ class Controller:
 
     def backup_available(self, request, backup, *, fresh=False):
         return (backup is not None and (not fresh or self.fresh(backup))
-                and self.adapter.verify_backup(request, backup) is True)
+                and self.adapter.verify_backup(request, backup) is True
+                and (not fresh or self.fresh(backup)))
 
     def require_backup(self, request, backup, *, fresh=False):
         if not self.backup_available(request, backup, fresh=fresh):
