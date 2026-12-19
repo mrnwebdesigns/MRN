@@ -7,6 +7,9 @@
 
 defined( 'ABSPATH' ) || exit;
 
+require_once __DIR__ . '/class-mrn-updraft-manual-only.php';
+require_once __DIR__ . '/class-mrn-mainwp-backup-label.php';
+
 /** No public REST route, arbitrary option names, code, paths, or credentials. */
 final class MRN_Updraft_MainWP_Policy {
 
@@ -22,30 +25,11 @@ final class MRN_Updraft_MainWP_Policy {
 	/** Register only the post-authentication MainWP Child hook. */
 	public static function init() {
 		add_filter( 'mainwp_child_extra_execution', array( __CLASS__, 'dispatch' ), 20, 2 );
-		add_filter( 'updraft_backupnow_options', array( __CLASS__, 'mainwp_backup_options' ), 9, 2 );
 	}
 
-	/**
-	 * Preserve the fixed MRN label when MainWP Child omits Updraft's request argument.
-	 *
-	 * This filter starts no backup and grants no permission. MainWP authenticates
-	 * backup_now before Updraft invokes it. Never relabel existing backup history.
-	 *
-	 * @param array $options Native options for the new backup.
-	 * @param array $request Native Updraft request (empty in MainWP Child 6.2.1).
-	 * @return array
-	 */
+	/** Keep the legacy method callable for existing integrations. */
 	public static function mainwp_backup_options( $options, $request ) {
-		if ( ! is_array( $options ) || array() !== $request || isset( $options['label'] ) || empty( $options['use_nonce'] ) || ! is_string( $options['use_nonce'] ) || ! preg_match( '/^[0-9a-f]{12}$/D', $options['use_nonce'] ) || ! array_key_exists( 'nocloud', $options ) || false !== $options['nocloud'] ) {
-			return $options;
-		}
-		$fields = array_fill_keys( array( 'function', 'mwp_action', 'backupnow_nofiles', 'backupnow_label', 'mainwpsignature', 'backupnow_nodb', 'backupnow_nocloud', 'onlythisfileentity', 'onlythesetableentities' ), true );
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Existing signed MainWP backup flow invokes this metadata-only filter; it cannot start a backup. Never copy unrelated upload payloads.
-		$post = wp_unslash( array_intersect_key( $_POST, $fields ) );
-		if ( 'updraftplus' === ( $post['function'] ?? '' ) && 'backup_now' === ( $post['mwp_action'] ?? '' ) && '1' === ( $post['backupnow_nofiles'] ?? '' ) && 'MRN MainWP database-only backup' === ( $post['backupnow_label'] ?? '' ) && ! empty( $post['mainwpsignature'] ) && is_string( $post['mainwpsignature'] ) && empty( $post['backupnow_nodb'] ) && empty( $post['backupnow_nocloud'] ) && empty( $post['onlythisfileentity'] ) && empty( $post['onlythesetableentities'] ) ) {
-			$options['label'] = 'MRN MainWP database-only backup';
-		}
-		return $options;
+		return MRN_MainWP_Backup_Label::options( $options, $request );
 	}
 
 	/**
@@ -69,10 +53,10 @@ final class MRN_Updraft_MainWP_Policy {
 			return self::error( 'target_mismatch' );
 		}
 		$operation = $request['operation'];
-		if ( ! in_array( $operation, array( 'inspect', 'preview_policy', 'apply_policy', 'preview_decommission', 'decommission_policy', 'preview_cleanup', 'execute_cleanup' ), true ) || ! is_array( $request['payload'] ) ) {
+		if ( ! in_array( $operation, array_merge( array( 'inspect', 'preview_policy', 'apply_policy', 'preview_decommission', 'decommission_policy', 'preview_cleanup', 'execute_cleanup' ), MRN_Updraft_Manual_Only::OPS ), true ) || ! is_array( $request['payload'] ) ) {
 			return self::error( 'invalid_request' );
 		}
-		$mutating = in_array( $operation, array( 'apply_policy', 'decommission_policy', 'execute_cleanup' ), true );
+		$mutating = in_array( $operation, array_merge( array( 'apply_policy', 'decommission_policy', 'execute_cleanup' ), MRN_Updraft_Manual_Only::WRITE ), true );
 		if ( $mutating && ( ! is_string( $request['request_ref'] ) || ! preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D', $request['request_ref'] ) ) ) {
 			return self::error( 'invalid_request_ref' );
 		}
@@ -84,7 +68,7 @@ final class MRN_Updraft_MainWP_Policy {
 		}
 		if ( ! $mutating ) {
 			try {
-				return self::response( self::run( $operation, $request['payload'] ) );
+				return self::response( self::run( $operation, $request['payload'], $request['request_ref'] ) );
 			} catch ( Throwable $exception ) {
 				return self::error( 'inspection_unavailable' );
 			}
@@ -102,7 +86,7 @@ final class MRN_Updraft_MainWP_Policy {
 			return self::error( 'operation_locked' );
 		}
 		try {
-			$result = self::response( self::run( $operation, $request['payload'] ) );
+			$result = self::response( self::run( $operation, $request['payload'], $request['request_ref'] ) );
 			// Persist uncertain outcomes as well: retrying the same request never repeats a write.
 			if ( count( $receipts ) >= 100 ) {
 				array_shift( $receipts );
@@ -122,8 +106,14 @@ final class MRN_Updraft_MainWP_Policy {
 		}
 	}
 
-	/** @param string $operation Closed operation. @param array $payload Closed data. @return array|WP_Error */
-	private static function run( $operation, $payload ) {
+	/** @return array|WP_Error */
+	private static function run( $operation, $payload, $request_ref ) {
+		if ( in_array( $operation, MRN_Updraft_Manual_Only::OPS, true ) ) {
+			return MRN_Updraft_Manual_Only::run( $operation, $payload, $request_ref );
+		}
+		if ( 'inspect' !== $operation && MRN_Updraft_Manual_Only::suspends_policy() ) {
+			return self::failure( 'manual_only_mode_active' );
+		}
 		if ( 'inspect' === $operation ) {
 			if ( ! self::keys( $payload, array( 'offset', 'limit' ) ) || ! is_int( $payload['offset'] ) || $payload['offset'] < 0 || ! is_int( $payload['limit'] ) || $payload['limit'] < 1 || $payload['limit'] > 100 ) {
 				return self::failure( 'invalid_request' );

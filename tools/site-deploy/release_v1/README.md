@@ -69,11 +69,12 @@ Dashboard command runs the reviewed
 [mainwp_snapshot.php](mainwp_snapshot.php) below the native MainWP backup
 operations layer via WP-CLI. Install the script outside the web root. A
 Dashboard-side forced command for the exact site supplies
-`MRN_MAINWP_DEPLOY_SITE_ID`, `MRN_MAINWP_DEPLOY_ORIGIN`, and
-`MRN_MAINWP_DEPLOY_ENCRYPTED_ROOT` from protected configuration. Verify that
-the actual private backup root is on encrypted storage before setting the
-last value. Select a WordPress identity with backup permissions for only that
-site. The command accepts one request on stdin and returns one JSON response
+`MRN_MAINWP_DEPLOY_SITE_ID`, `MRN_MAINWP_DEPLOY_ORIGIN`,
+`MRN_MAINWP_DEPLOY_ENCRYPTED_ROOT`, and `MRN_MAINWP_DEPLOY_HUMMINGBIRD=0`
+from protected configuration. Confirm the exact site is outside the
+Hummingbird cohort and the physical private backup root is on encrypted
+storage before enrolling the connector. Select a WordPress identity with
+backup permissions for only that site. The command accepts one request on stdin and returns one JSON response
 on stdout. The runner gets no general Dashboard shell or WordPress credentials.
 
 Compose the site's already qualified v1 release adapter in protected runner
@@ -86,17 +87,24 @@ from release_v1.mainwp_backup import MainWPDeploymentBackups
 adapter = MainWPDeploymentBackups(
     qualified_site_adapter, target, mainwp_site_id,
     ("/path/to/protected/mainwp-deployment-backup-connector",),
+    hummingbird=False,  # Verified from protected enrollment.
 )
 ```
 
-The controller binds the snapshot to the deployment challenge, independently
-reads it before writes, and records cleanup in the signed deployment journal.
-A failed or interrupted deploy keeps its snapshot. Successful final
+The controller binds the snapshot to the exact MainWP site and origin,
+deployment ID, challenge, purpose, and SHA-256 of the approved deployment
+plan. It independently reads the snapshot before writes and enforces the
+provider's immutable 15-minute lease before the first activation or
+rollback write. Readback after expiry can still verify recovery evidence
+without renewing the lease. A failed or interrupted deploy keeps its
+snapshot. The controller records cleanup in the signed deployment journal. Successful final
 verification, verified rollback and an explicit pre-activation abort trigger
 local cleanup. A cleanup failure is retried with `mrn-site-release cleanup`
 using the original adapter and request. Activation and verification are not
-repeated by that command. Scheduled tasks and their remote copies are outside
-the cleanup scope.
+repeated by that command. Scheduled tasks and their remote copies are outside the cleanup scope.
+Qualify the helper and connector together and reconcile any in-flight
+legacy snapshot requests before upgrading their protocol. Keep other
+providers and site cohorts on their existing approved gates.
 
 Qualify on a dedicated staging enrollment. Verify that the provider can
 produce a readable database snapshot with no upload jobs, that a failed
@@ -104,6 +112,23 @@ backup blocks activation, that a failed public proof preserves the archive,
 and that successful final proof or verified rollback removes only the
 deployment snapshots. On a MainWP upgrade, repeat staging qualification
 before adopting its backup internals.
+
+### Guarded maintenance envelope
+
+A guarded maintenance operation may use the same helper only through its own
+exact enrollment. The protected command sets `MRN_MAINWP_MAINTENANCE_SITE_ID`,
+`MRN_MAINWP_MAINTENANCE_ORIGIN`, `MRN_MAINWP_MAINTENANCE_ENCRYPTED_ROOT`,
+and `MRN_MAINWP_MAINTENANCE_HUMMINGBIRD=0`. Set
+`MRN_MAINWP_MAINTENANCE_ACCESS=inspect` for the read-only observer and
+`MRN_MAINWP_MAINTENANCE_ACCESS=manage` for the authorized Dashboard writer.
+The writer sends `purpose: maintenance`, with its approved operation UUID
+as `deployment_id`, and binds the mechanical maintenance plan digest before
+creating the checkpoint. Dashboard and Child both verify the helper's exact
+readback before writes. Use the independently qualified observer in the
+Child's protected site enrollment. The 15-minute lease and Dashboard-local
+recovery proof apply throughout guarded maintenance. Keep ambiguous or failed
+archives for operator reconciliation. Release-v1 enrollment does not
+authorize guarded maintenance.
 
 ## Kinsta backup rotation
 

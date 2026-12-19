@@ -7,6 +7,7 @@
 defined( 'ABSPATH' ) || exit;
 
 require_once __DIR__ . '/class-mrn-maintenance-package-cache.php';
+require_once __DIR__ . '/class-mrn-mainwp-backup-label.php';
 
 /**
  * No public endpoint, arbitrary paths, code execution, core, or install operation.
@@ -216,6 +217,7 @@ final class MRN_Updraft_MainWP_Maintenance {
 	 */
 	public static function init() {
 		add_filter( 'mainwp_child_extra_execution', array( __CLASS__, 'dispatch' ), 25, 2 );
+		add_filter( 'updraft_backupnow_options', array( 'MRN_MainWP_Backup_Label', 'options' ), 9, 2 );
 		add_action( MRN_Maintenance_Package_Cache::CLEANUP_HOOK, array( 'MRN_Maintenance_Package_Cache', 'cleanup' ) );
 	}
 
@@ -257,11 +259,11 @@ final class MRN_Updraft_MainWP_Maintenance {
 			$operation = $input['operation'] ?? '';
 			self::libraries();
 			if ( 'preflight' === $operation ) {
-				self::keys( $input, array( 'protocol', 'operation', 'site_id', 'site_url', 'kind', 'items', 'major_overrides', 'backup_nonce' ) );
+				self::keys( $input, self::backup_keys( $input ) );
 				self::$record_checkpoint = true;
 				$data = self::inspect( $input );
 			} elseif ( 'execute' === $operation ) {
-				self::keys( $input, array( 'protocol', 'operation', 'site_id', 'site_url', 'kind', 'items', 'major_overrides', 'backup_nonce', 'before', 'packages', 'plan_sha256', 'request_id' ) );
+				self::keys( $input, array_merge( self::backup_keys( $input ), array( 'before', 'packages', 'plan_sha256', 'request_id' ) ) );
 				$data = self::execute( $input );
 			} elseif ( 'read' === $operation ) {
 				self::keys( $input, array( 'protocol', 'operation', 'site_id', 'site_url', 'kind', 'slugs', 'plan_sha256', 'request_id' ) );
@@ -788,6 +790,121 @@ final class MRN_Updraft_MainWP_Maintenance {
 	}
 
 	/**
+	 * Keep the existing maintenance route bound to its qualified providers.
+	 *
+	 * A Dashboard-local deployment checkpoint has a separate authority and is
+	 * never a remote Updraft receipt. Kinsta remains its own native contract.
+	 *
+	 * @param string $nonce Incoming backup identity.
+	 * @param array  $input Signed mechanical operation.
+	 * @return array|WP_Error
+	 */
+	private static function verified_backup( $nonce, $input = array() ) {
+		if ( array_key_exists( 'native_checkpoint', $input ) ) {
+			return self::native_backup( $nonce, $input );
+		}
+		$backup = MRN_Updraft_MainWP_Policy::maintenance_backup( $nonce );
+		if ( is_wp_error( $backup ) ) {
+			return $backup;
+		}
+		if ( is_array( $backup ) && is_string( $nonce ) && ( $backup['nonce'] ?? null ) === $nonce ) {
+			if ( 'updraftplus' === ( $backup['provider'] ?? null ) && 1 === preg_match( '/^[a-f0-9]{12}$/D', $nonce ) &&
+				true === ( $backup['database_only'] ?? null ) && true === ( $backup['remote_verified'] ?? null ) ) {
+				return $backup;
+			}
+			if ( 'kinsta' === ( $backup['provider'] ?? null ) && 1 === preg_match( '/^6b696e73[a-f0-9]{32}$/D', $nonce ) &&
+				false === ( $backup['database_only'] ?? null ) && false === ( $backup['remote_verified'] ?? null ) &&
+				true === ( $backup['native_environment'] ?? null ) ) {
+				return $backup;
+			}
+		}
+		return new WP_Error( 'mrn_updraft_backup_unverified' );
+	}
+
+	/** Keep the legacy wire closed while admitting one explicit native proof field. */
+	private static function backup_keys( $input ) {
+		$keys = array( 'protocol', 'operation', 'site_id', 'site_url', 'kind', 'items', 'major_overrides', 'backup_nonce' );
+		if ( array_key_exists( 'native_checkpoint', $input ) ) {
+			$keys[] = 'native_checkpoint';
+		}
+		return $keys;
+	}
+
+	/**
+	 * Re-read an exact local Dashboard checkpoint through an enrolled protected verifier.
+	 *
+	 * The site operator supplies a named, read-only verifier in protected configuration.
+	 * The signed MainWP transport carries the claimed identity, not verification authority.
+	 *
+	 * @param string $nonce Once-only maintenance backup identity.
+	 * @param array  $input Signed mechanical operation.
+	 * @return array|WP_Error
+	 */
+	private static function native_backup( $nonce, $input ) {
+		$error      = new WP_Error( 'mrn_updraft_backup_unverified' );
+		$enrollment = defined( 'MRN_MAINWP_GUARDED_MAINTENANCE_CHILD' ) ? MRN_MAINWP_GUARDED_MAINTENANCE_CHILD : null;
+		$proof      = $input['native_checkpoint'];
+		$keys       = array( 'site_id', 'origin', 'request_id', 'challenge', 'purpose', 'plan_sha256', 'snapshot_id',
+			'issued_at', 'expires_at', 'database_only', 'dashboard_local_verified', 'remote_verified' );
+		if ( ! is_array( $enrollment ) || ( $enrollment['site_id'] ?? null ) !== $input['site_id'] ||
+			( $enrollment['origin'] ?? null ) !== $input['site_url'] || false !== ( $enrollment['hummingbird'] ?? null ) ||
+			true !== ( $enrollment['recovery_qualified'] ?? null ) ||
+			! is_string( $enrollment['verifier'] ?? null ) || ! function_exists( $enrollment['verifier'] ) ||
+			! is_array( $proof ) || count( $proof ) !== count( $keys ) || array_diff( array_keys( $proof ), $keys ) ) {
+			return $error;
+		}
+		$now = time();
+		if ( $proof['site_id'] !== $input['site_id'] || $proof['origin'] !== $input['site_url'] || 'maintenance' !== $proof['purpose'] ||
+			! self::is_uuid( $proof['request_id'] ) || ( isset( $input['request_id'] ) && $input['request_id'] !== $proof['request_id'] ) ||
+			! is_string( $proof['challenge'] ) || 1 !== preg_match( '/^[a-f0-9]{32}$/D', $proof['challenge'] ) ||
+			! is_string( $nonce ) || $nonce !== '6d726e6d' . $proof['challenge'] ||
+			! self::is_hash( $proof['plan_sha256'] ) || ! is_int( $proof['snapshot_id'] ) || $proof['snapshot_id'] < 1 ||
+			! is_int( $proof['issued_at'] ) || $proof['issued_at'] < 1 || $now < $proof['issued_at'] ||
+			! is_int( $proof['expires_at'] ) || $proof['expires_at'] - $proof['issued_at'] !== 900 || $now >= $proof['expires_at'] ||
+			true !== $proof['database_only'] || true !== $proof['dashboard_local_verified'] || false !== $proof['remote_verified'] ) {
+			return $error;
+		}
+		$plan = array(
+			'site_id'         => $input['site_id'],
+			'origin'          => $input['site_url'],
+			'request_id'      => $proof['request_id'],
+			'kind'            => $input['kind'],
+			'items'           => $input['items'],
+			'major_overrides' => $input['major_overrides'],
+		);
+		if ( self::digest( $plan ) !== $proof['plan_sha256'] ) {
+			return $error;
+		}
+		$query = array(
+			'action'        => 'inspect',
+			'site_id'       => $proof['site_id'],
+			'origin'        => $proof['origin'],
+			'deployment_id' => $proof['request_id'],
+			'challenge'     => $proof['challenge'],
+			'purpose'       => $proof['purpose'],
+			'plan_sha256'   => $proof['plan_sha256'],
+			'snapshot_id'   => $proof['snapshot_id'],
+		);
+		try {
+			$observed = ( $enrollment['verifier'] )( $query );
+		} catch ( Throwable $e ) {
+			unset( $e );
+			return $error;
+		}
+		unset( $query['action'] );
+		$expected = $query + array( 'status' => 'complete', 'issued_at' => $proof['issued_at'], 'expires_at' => $proof['expires_at'] );
+		if ( ! is_array( $observed ) || count( $observed ) !== count( $expected ) || time() >= $proof['expires_at'] ) {
+			return $error;
+		}
+		foreach ( $expected as $key => $value ) {
+			if ( ! array_key_exists( $key, $observed ) || $observed[ $key ] !== $value ) {
+				return $error;
+			}
+		}
+		return array( 'provider' => 'mainwp-private-db', 'nonce' => $nonce ) + $proof;
+	}
+
+	/**
 	 * Validate or execute the scoped maintenance contract.
 	 *
 	 * @param array $input Request.
@@ -801,7 +918,7 @@ final class MRN_Updraft_MainWP_Maintenance {
 		}
 		self::$stage = 'child_backup';
 		self::checkpoint( 'child_backup' );
-		$backup = MRN_Updraft_MainWP_Policy::maintenance_backup( $input['backup_nonce'] );
+		$backup = self::verified_backup( $input['backup_nonce'], $input );
 		if ( is_wp_error( $backup ) ) {
 			$raw  = $backup->get_error_code();
 			$code = is_string( $raw ) && 0 === strpos( $raw, 'mrn_updraft_' ) ? substr( $raw, strlen( 'mrn_updraft_' ) ) : '';
@@ -926,7 +1043,7 @@ final class MRN_Updraft_MainWP_Maintenance {
 			\MainWP\Child\MainWP_Child_Updates::enable_pre_auto_rollback_hooking();
 			$preinstall = static function ( $reply ) use ( $input, $expected ) {
 				self::$stage = 'child_preinstall';
-				if ( is_wp_error( $reply ) || is_wp_error( MRN_Updraft_MainWP_Policy::maintenance_backup( $input['backup_nonce'] ) ) || self::digest( self::state() ) !== self::digest( $expected ) ) {
+				if ( is_wp_error( $reply ) || is_wp_error( self::verified_backup( $input['backup_nonce'], $input ) ) || self::digest( self::state() ) !== self::digest( $expected ) ) {
 					return new WP_Error( 'mrn_maintenance_stale_preinstall', 'The approved state or backup changed before replacement.' );
 				}
 				return $reply;
@@ -1024,7 +1141,7 @@ final class MRN_Updraft_MainWP_Maintenance {
 			if ( null !== $existing ) {
 				throw new RuntimeException( 'request_already_reserved' );
 			}
-			$inspection = self::inspect( array_intersect_key( $input, array_flip( array( 'protocol', 'operation', 'site_id', 'site_url', 'kind', 'items', 'major_overrides', 'backup_nonce' ) ) ) );
+			$inspection = self::inspect( array_intersect_key( $input, array_flip( array_merge( self::backup_keys( $input ), array( 'request_id' ) ) ) ) );
 			if ( self::digest( $inspection['before'] ) !== self::digest( $input['before'] ) || $inspection['packages'] !== $input['packages'] ) {
 				throw new RuntimeException( 'stale_plan' );
 			}
@@ -1066,7 +1183,7 @@ final class MRN_Updraft_MainWP_Maintenance {
 					if ( self::digest( $current ) !== self::digest( $expected ) || ( $current[ $input['kind'] . 's' ][ $item['slug'] ]['version'] ?? null ) !== $item['from'] ) {
 						throw new RuntimeException( 'installed_version_changed' );
 					}
-					if ( is_wp_error( MRN_Updraft_MainWP_Policy::maintenance_backup( $input['backup_nonce'] ) ) ) {
+					if ( is_wp_error( self::verified_backup( $input['backup_nonce'], $input ) ) ) {
 						throw new RuntimeException( 'backup_expired_before_write' );
 					}
 					$ok                  = self::upgrade( $input, $item, $input['packages'][ $index ], $offers[ $item['slug'] ], $expected );

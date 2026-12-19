@@ -18,6 +18,9 @@ namespace MainWP\Dashboard {
 	class MainWP_Backup_Private_Root {
 		static function resolve() { return getenv('FIXTURE_ROOT') . '/'; }
 		static function site_path($id) { return self::resolve() . "sites/$id/"; }
+		static function storage_status() {
+			return ['path' => self::resolve(), 'status' => getenv('FIXTURE_EXPOSED') ? 'public' : 'confirmed'];
+		}
 	}
 	class MainWP_DB_Backup {
 		static function instance() { return new self(); }
@@ -51,9 +54,10 @@ namespace MainWP\Dashboard {
 			if ($task['destinations'] !== '[]' || $task['authorized_sites'] !== '42' || $task['delete_cloud_copies'] !== 0) throw new \RuntimeException('unexpected scope');
 			$path = MainWP_Backup_Private_Root::site_path(42) . 'deploy.sql.gz';
 			file_put_contents($path, 'local fixture');
-			$GLOBALS['state']['task']['last_run'] = $GLOBALS['state']['task']['completed'] = 100;
+			$now = time();
+			$GLOBALS['state']['task']['last_run'] = $GLOBALS['state']['task']['completed'] = $now;
 			$GLOBALS['state']['snapshot'] = ['id' => 101, 'site_id' => 42, 'task_id' => $id, 'type' => 'db',
-				'created' => 100, 'status' => 'complete', 'archives' => [['path' => $path,
+				'created' => $now, 'status' => 'complete', 'archives' => [['path' => $path,
 				'size' => filesize($path), 'sha256' => hash_file('sha256', $path)]]];
 			return ['status' => 'completed'];
 		}
@@ -111,9 +115,10 @@ class DashboardSnapshots(unittest.TestCase):
         self.bootstrap = self.root / 'bootstrap.php'
         self.bootstrap.write_text(BOOTSTRAP)
         self.request = dict(site_id=42, origin='https://fixture.example', deployment_id='run-1',
-                            challenge='a' * 32, purpose='deploy')
+                            challenge='a' * 32, plan_sha256='b' * 64, purpose='deploy')
         self.environment = {**os.environ, 'FIXTURE_ROOT': str(self.root), 'FIXTURE_HELPER': str(HELPER),
                             'MRN_MAINWP_DEPLOY_SITE_ID': '42', 'MRN_MAINWP_DEPLOY_ORIGIN': self.request['origin'],
+                            'MRN_MAINWP_DEPLOY_HUMMINGBIRD': '0',
                             'MRN_MAINWP_DEPLOY_ENCRYPTED_ROOT': str(self.root) + '/'}
 
     def call(self, action, snapshot_id=None, *, succeeds=True, **fields):
@@ -129,8 +134,11 @@ class DashboardSnapshots(unittest.TestCase):
     def test_local_snapshot_cleanup_is_exact_and_idempotent(self):
         other = self.site_path / 'scheduled.sql.gz'
         other.write_bytes(b'independent backup')
-        self.assertEqual(self.call('start')['snapshot_id'], 101)
-        self.assertEqual(self.call('start')['snapshot_id'], 101)
+        start = self.call('start')
+        self.assertEqual(start['snapshot_id'], 101)
+        self.assertEqual(start['plan_sha256'], self.request['plan_sha256'])
+        self.assertEqual(start['expires_at'] - start['issued_at'], 900)
+        self.assertEqual(self.call('start'), start)
         self.assertEqual(self.call('inspect', 101)['status'], 'complete')
         self.assertTrue(self.archive.exists())
         self.assertIn('does not match', self.call('delete', 77, succeeds=False))
@@ -146,3 +154,61 @@ class DashboardSnapshots(unittest.TestCase):
         self.call('start')
         self.archive.write_bytes(b'changed')
         self.assertIn('integrity', self.call('inspect', 101, succeeds=False))
+
+    def test_exact_plan_hummingbird_and_protected_root(self):
+        self.environment['MRN_MAINWP_DEPLOY_ENCRYPTED_ROOT'] = '/wrong/'
+        self.assertIn('encrypted-volume', self.call('start', succeeds=False))
+        self.environment['MRN_MAINWP_DEPLOY_ENCRYPTED_ROOT'] = str(self.root) + '/'
+        for value in ('1', ''):
+            self.environment['MRN_MAINWP_DEPLOY_HUMMINGBIRD'] = value
+            self.assertIn('restricted', self.call('start', succeeds=False))
+        self.environment['MRN_MAINWP_DEPLOY_HUMMINGBIRD'] = '0'
+        self.assertFalse(self.archive.exists())
+        self.call('start')
+        self.environment['FIXTURE_EXPOSED'] = '1'
+        self.assertIn('storage is private', self.call('inspect', 101, succeeds=False))
+        self.assertIn('storage is private', self.call('delete', 101, succeeds=False))
+        del self.environment['FIXTURE_EXPOSED']
+        self.assertIn('plan or expiry', self.call('start', succeeds=False, plan_sha256='c' * 64))
+        self.assertIn('plan or expiry', self.call('delete', 101, succeeds=False, plan_sha256='c' * 64))
+        self.assertEqual(self.call('inspect', challenge='d' * 32)['status'], 'missing')
+        self.assertTrue(self.archive.exists())
+
+    def test_expiry_preserves_local_recovery_and_does_not_renew(self):
+        start = self.call('start')
+        file = self.root / 'state.json'
+        state = json.loads(file.read_text())
+        key = next(name for name in state['options'] if name.startswith('mrn_deploy_binding_'))
+        state['options'][key]['issued_at'] = start['issued_at'] - 901
+        state['options'][key]['expires_at'] = start['issued_at'] - 1
+        file.write_text(json.dumps(state))
+        self.assertIn('expired', self.call('start', succeeds=False))
+        self.assertEqual(self.call('inspect', 101)['expires_at'], start['issued_at'] - 1)
+        self.assertTrue(self.archive.exists())
+        self.assertEqual(self.call('delete', 101)['status'], 'deleted')
+
+    def test_maintenance_uses_separate_enrollment_and_read_only_inspector(self):
+        self.request.update(deployment_id='10000000-0000-4000-8000-000000000001', purpose='maintenance')
+        self.assertIn('outside the authorized route', self.call('start', succeeds=False))
+        self.assertFalse(self.archive.exists())
+        self.environment.update({
+            'MRN_MAINWP_MAINTENANCE_ACCESS': 'manage',
+            'MRN_MAINWP_MAINTENANCE_SITE_ID': '42',
+            'MRN_MAINWP_MAINTENANCE_ORIGIN': self.request['origin'],
+            'MRN_MAINWP_MAINTENANCE_ENCRYPTED_ROOT': str(self.root) + '/',
+            'MRN_MAINWP_MAINTENANCE_HUMMINGBIRD': '0',
+        })
+        self.assertIn('outside the authorized route', self.call('start', deployment_id='release-id', succeeds=False))
+        self.assertFalse(self.archive.exists())
+        started = self.call('start')
+        self.assertEqual(started['purpose'], 'maintenance')
+        self.environment['MRN_MAINWP_MAINTENANCE_ACCESS'] = 'inspect'
+        self.assertIn('outside the authorized route', self.call('start', succeeds=False))
+        self.assertIn('outside the authorized route', self.call('delete', 101, succeeds=False))
+        self.assertIn('restricted', self.call('inspect', 101, site_id=43, succeeds=False))
+        self.assertIn('plan or expiry', self.call('inspect', 101, plan_sha256='f' * 64, succeeds=False))
+        self.assertEqual(self.call('inspect', 101), started)
+        self.assertEqual(self.call('inspect', purpose='deploy')['status'], 'missing')
+        self.environment['MRN_MAINWP_MAINTENANCE_HUMMINGBIRD'] = '1'
+        self.assertIn('restricted', self.call('inspect', 101, succeeds=False))
+        self.assertTrue(self.archive.exists())

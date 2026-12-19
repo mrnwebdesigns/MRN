@@ -29,6 +29,37 @@ destination credentials in a disabled state and does not delete historical
 S3 objects. Historical-object deletion requires its own reviewed site-owned
 manifest and approval.
 
+## Qualified manual-only enrollment
+
+For the dedicated transition and rollback, bind the exact enrolled MainWP
+site ID and canonical HTTPS origin in the protected child configuration
+through `MRN_UPDRAFT_MANUAL_ONLY_ENROLLMENT`. The closed record contains
+`site_id` (integer), `origin`, `pnp` (true), `hosting_provider`
+(`cloudpanel`, `siteground` or `wpengine`), `hummingbird` (false),
+`quality_db_only` (false) and `replacement_qualified` (true). Set
+`replacement_qualified` only after the exact site's scheduled B2 recovery,
+deployment and guarded-maintenance alternatives have been qualified.
+Each change also requires fresh Dashboard checkpoint evidence. An existing S3
+configuration must already use Updraft's native version-1 destination format
+with stable instance IDs. Resolve a legacy option conversion through Updraft
+before reviewing a new transition plan. An empty destination record is valid
+when no remote service is selected.
+
+Keep the rollback record with the site options. It stores schedule values,
+remote service selections, destination enable flags and the transition phase.
+Credentials stay in the existing destination settings. If a write fails or
+the checkpoint expires during a transition, reconcile from the recorded
+phase with a fresh preview, checkpoint and request. A failed activation
+leaves a recoverable transition without confirming manual-only mode. The
+service is disabled before routine cron is removed. A failed rollback keeps
+its saved settings available for another protected attempt. The authenticated success
+response binds the exact action, site ID, origin, plan checksum, request
+reference and verified snapshot ID. Routine legacy policy operations refuse
+manual-only sites. Emergency backup jobs and their resume events remain
+available for local backup, download and restore. See the
+[Stack backup policy](../../stack/BACKUP_POLICY.md#updraft-manual-only-transition)
+for transition and restore requirements.
+
 ## Temporary hostnames and staging
 
 An explicit WordPress `staging` environment keeps daily backups even on a
@@ -99,6 +130,13 @@ MRN_QA_CODE_ANALYSIS_SCOPE=all mrn-qa run --project-root /Users/khofmeyer/Develo
 Runtime browser, accessibility, API, and performance checks should be run separately against an explicit target site when this plugin change affects rendered output or live WordPress behavior.
 
 ## Guarded MainWP maintenance
+
+The child verifies the backup at inspection, immediately before each update,
+and again inside WordPress's native pre-install callback. The legacy Updraft
+route requires an authenticated remote DB-only proof at each boundary.
+Dashboard-local snapshots have a distinct deployment contract. A site that
+still relies on the guarded Updraft maintenance route requires a separately
+qualified maintenance replacement before manual-only enrollment.
 
 Kinsta-hosted sites use a native Kinsta snapshot instead of an Updraft backup.
 The Dashboard checks that snapshot with Kinsta and passes only its one-use nonce
@@ -292,3 +330,24 @@ Repeat with PHP 8.4 and a different evidence directory. The wrapper copies the
 provider's existing fixture into evidence, inserts this test at its one explicit
 anchor and refuses an incompatible harness. No existing worktree, database or
 site is modified. The provider fixture creates and removes its own database.
+
+### Guarded maintenance checkpoint verification
+
+The protected Dashboard connector creates and independently reads an exact
+temporary native database checkpoint with `purpose: maintenance`. Guarded
+maintenance is eligible only when the Dashboard and Child are separately
+enrolled and their recovery route is qualified. In protected Child
+configuration, set `MRN_MAINWP_GUARDED_MAINTENANCE_CHILD` with the exact
+`site_id` and `origin`, `hummingbird: false`, `recovery_qualified: true`,
+and `verifier` set to the name of the site operator's read-only verification
+function. That function accepts the exact helper request and returns its
+decoded response from the protected observer. Keep credentials and command
+selection in operator configuration. An unavailable or mismatching readback
+blocks inspection, per-item update and native pre-install.
+
+The signed MainWP request carries the checkpoint identity and its original
+expiry. The Child independently binds the approved request UUID, challenge,
+mechanical plan and immutable 15-minute lease, and repeats the same protected
+readback at each gate. Dashboard-local proof preserves `remote_verified:
+false`. Existing verified remote Updraft and native Kinsta gates continue to
+use their established paths. See the [protected helper contract](../../tools/site-deploy/release_v1/README.md#guarded-maintenance-envelope).
