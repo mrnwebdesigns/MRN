@@ -52,7 +52,9 @@ the checkpoint expires during a transition, reconcile from the recorded
 phase with a fresh preview, checkpoint and request. A failed activation
 leaves a recoverable transition without confirming manual-only mode. The
 service is disabled before routine cron is removed. A failed rollback keeps
-its saved settings available for another protected attempt. Routine legacy policy operations refuse
+its saved settings available for another protected attempt. The authenticated success
+response binds the exact action, site ID, origin, plan checksum, request
+reference and verified snapshot ID. Routine legacy policy operations refuse
 manual-only sites. Emergency backup jobs and their resume events remain
 available for local backup, download and restore. See the
 [Stack backup policy](../../stack/BACKUP_POLICY.md#updraft-manual-only-transition)

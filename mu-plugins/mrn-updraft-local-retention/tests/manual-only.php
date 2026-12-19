@@ -34,6 +34,8 @@ $filters = array();
 $changed = array();
 $clock = time();
 $deny_option = null;
+$deny_commit = false;
+$deny_cron = false;
 $delay_on_read = null;
 $delay_after_write = null;
 function current_time( $kind, $gmt ) { return $GLOBALS['clock']; }
@@ -57,7 +59,8 @@ function update_option( $key, $value, $autoload = null ) {
 	foreach ( $GLOBALS['filters'][ 'pre_update_option_' . $key ] ?? array() as $func ) {
 		$value = $func( $value, get_option( $key ) );
 	}
-	if ( $key === $GLOBALS['deny_option'] ) {
+	if ( $key === $GLOBALS['deny_option'] ||
+		( $GLOBALS['deny_commit'] && MRN_Updraft_Manual_Only::STATE === $key && 'active' === ( $value['phase'] ?? null ) ) ) {
 		return false;
 	}
 	$GLOBALS['options'][ $key ] = $value;
@@ -75,6 +78,9 @@ function add_option( $key, $value, $unused = '', $autoload = null ) {
 function delete_option( $key ) { unset( $GLOBALS['options'][ $key ] ); return true; }
 function _get_cron_array() { return $GLOBALS['events']; }
 function wp_unschedule_hook( $hook ) {
+	if ( $GLOBALS['deny_cron'] && 'updraft_backup' === $hook ) {
+		return false;
+	}
 	foreach ( $GLOBALS['events'] as &$event ) { unset( $event[ $hook ] ); }
 }
 function wp_next_scheduled( $hook ) {
@@ -189,6 +195,7 @@ $retry = request( 'preview_manual_only', $target );
 check( ! empty( $retry['ok'] ) && 'activating' === $retry['data']['phase_before'], 'Partial activation could not preview a fresh retry.' );
 $success = '00000000-0000-4000-8000-000000000003';
 $write = payload( $target, $retry['data'], $success, 'deploy' );
+$write['backup_checkpoint']['snapshot_id'] = 101;
 $result = request( 'enable_manual_only', $write, $success );
 check( ! empty( $result['ok'] ) && $result['data'] === array(
 	'status' => 'manual_only',
@@ -197,6 +204,8 @@ check( ! empty( $result['ok'] ) && $result['data'] === array(
 	'origin' => $target['origin'],
 	'plan_sha256' => $retry['data']['plan_sha256'],
 	'action' => 'enable_manual_only',
+	'request_ref' => $success,
+	'snapshot_id' => 101,
 ), 'Manual-only transition did not return an exact request-bound result.' );
 check( 'manual' === $options['updraft_interval'] && 'manual' === $options['updraft_interval_database'] && array() === $options['updraft_service'], 'Unexpected mode settings.' );
 check( '0' === $options['updraft_s3']['settings']['s-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa']['instance_enabled'] && 'fixture/path' === $options['updraft_s3']['settings']['s-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa']['path'], 'Destination evidence was changed or reenabled.' );
@@ -232,7 +241,9 @@ $fail_schedule = false;
 $preview = request( 'preview_manual_only_rollback', $target );
 check( ! empty( $preview['ok'] ), 'Failed rollback did not retain a retryable preview.' );
 $rollback = '00000000-0000-4000-8000-000000000004';
-$result = request( 'rollback_manual_only', payload( $target, $preview['data'], $rollback, 'rollback' ), $rollback );
+$write = payload( $target, $preview['data'], $rollback, 'rollback' );
+$write['backup_checkpoint']['snapshot_id'] = 102;
+$result = request( 'rollback_manual_only', $write, $rollback );
 check( ! empty( $result['ok'] ) && $result['data'] === array(
 	'status' => 'legacy_policy_restored',
 	'historical_objects_deleted' => false,
@@ -240,6 +251,8 @@ check( ! empty( $result['ok'] ) && $result['data'] === array(
 	'origin' => $target['origin'],
 	'plan_sha256' => $preview['data']['plan_sha256'],
 	'action' => 'rollback_manual_only',
+	'request_ref' => $rollback,
+	'snapshot_id' => 102,
 ), 'Rollback failed or returned an unbound result.' );
 check( ! MRN_Updraft_Manual_Only::active() && array_intersect_key( $options, $legacy ) === $legacy, 'Rollback failed to restore the original settings.' );
 $options['updraft_s3'] = array();
@@ -297,4 +310,64 @@ $preview = request( 'preview_manual_only_rollback', $target );
 $result = request( 'rollback_manual_only', payload( $target, $preview['data'], $partial_rollback, 'rollback' ), $partial_rollback );
 check( ! empty( $result['ok'] ) && ! MRN_Updraft_Manual_Only::suspends_policy() && array_intersect_key( $options, $legacy ) === $legacy,
 	'A new receipt could not recover an expired rollback attempt.' );
+$case_id = 100;
+$next_id = static function () use ( &$case_id ) { return sprintf( '00000000-0000-4000-8000-%012d', ++$case_id ); };
+foreach ( array_merge( array_keys( $legacy ), array( 'cron', 'commit' ) ) as $fault ) {
+	$hook_time = current_time( 'timestamp', true ) + 3600;
+	$events = array( $hook_time => array(
+		'updraft_backup' => array(),
+		'updraft_backup_database' => array(),
+		MRN_UPDRAFT_LOCAL_RETENTION_CRON_HOOK => array(),
+		'maintenance_nonbackup' => array(),
+	) );
+	$before = request( 'preview_manual_only', $target );
+	check( ! empty( $before['ok'] ), 'Missing transition preview before ' . $fault );
+	$attempt = $next_id();
+	$input = payload( $target, $before['data'], $attempt, 'deploy' );
+	$deny_option = $fault;
+	$deny_cron = 'cron' === $fault;
+	$deny_commit = 'commit' === $fault;
+	$failed = request( 'enable_manual_only', $input, $attempt );
+	$deny_option = null;
+	$deny_cron = $deny_commit = false;
+	check( empty( $failed['ok'] ) && ! MRN_Updraft_Manual_Only::active() &&
+		'activating' === $options[ MRN_Updraft_Manual_Only::STATE ]['phase'] &&
+		$legacy['updraft_service'] === $options[ MRN_Updraft_Manual_Only::STATE ]['settings']['updraft_service'],
+		'Failed ' . $fault . ' did not preserve a pending transition and original restoration values.' );
+	if ( 'updraft_service' === $fault ) {
+		check( $legacy === array_intersect_key( $options, $legacy ) && wp_next_scheduled( 'updraft_backup' ) === $hook_time,
+			'The service write failure changed legacy configuration or cron.' );
+	} else {
+		check( array() === $options['updraft_service'], 'A late failure left remote delivery selected.' );
+	}
+	$writes = count( $changed );
+	check( $failed === request( 'enable_manual_only', $input, $attempt ) && count( $changed ) === $writes,
+		'Replayed failed request wrote settings after ' . $fault );
+	$retry = request( 'preview_manual_only', $target );
+	$stale = $next_id();
+	check( ! empty( $retry['ok'] ) && ! empty( request( 'preview_manual_only_rollback', $target )['ok'] ) &&
+		empty( request( 'enable_manual_only', payload( $target, $before['data'], $stale, 'deploy' ), $stale )['ok'] ),
+		'Fresh recovery was unavailable or the stale original plan was accepted after ' . $fault );
+	if ( 'cron' !== $fault ) {
+		$next = $next_id();
+		$write = payload( $target, $retry['data'], $next, 'deploy' );
+		$write['backup_checkpoint']['snapshot_id'] = ++$case_id;
+		$done = request( 'enable_manual_only', $write, $next );
+		check( ! empty( $done['ok'] ) && $next === $done['data']['request_ref'] &&
+			$case_id === $done['data']['snapshot_id'] && MRN_Updraft_Manual_Only::active(),
+			'Fresh activation retry failed after ' . $fault );
+	}
+	$undo = request( 'preview_manual_only_rollback', $target );
+	$next = $next_id();
+	$write = payload( $target, $undo['data'], $next, 'rollback' );
+	$write['backup_checkpoint']['snapshot_id'] = ++$case_id;
+	$restored = request( 'rollback_manual_only', $write, $next );
+	check( ! empty( $restored['ok'] ) && $next === $restored['data']['request_ref'] &&
+		$case_id === $restored['data']['snapshot_id'] && ! MRN_Updraft_Manual_Only::suspends_policy() &&
+		array_intersect_key( $options, $legacy ) === $legacy && wp_next_scheduled( 'updraft_backup' ) &&
+		wp_next_scheduled( 'updraft_backup_database' ) && wp_next_scheduled( MRN_UPDRAFT_LOCAL_RETENTION_CRON_HOOK ) &&
+		isset( $events[ $hook_time ]['maintenance_nonbackup'] ),
+		'Protected rollback did not preserve the original settings and unrelated cron after ' . $fault );
+}
+echo "Seven partial-write recovery cases passed.\n";
 echo "Updraft manual-only opt-in, exclusion, checkpoint, schedule and rollback tests passed.\n";

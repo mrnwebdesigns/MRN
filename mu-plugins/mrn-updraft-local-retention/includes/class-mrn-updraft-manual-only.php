@@ -298,7 +298,7 @@ final class MRN_Updraft_Manual_Only {
 		return self::state() === $saved ? true : self::fail( 'rollback_state_unavailable' );
 	}
 
-	private static function success( $plan, $status ) {
+	private static function success( $plan, $status, $request_ref, $snapshot_id ) {
 		return array(
 			'status'                     => $status,
 			'historical_objects_deleted' => false,
@@ -306,10 +306,12 @@ final class MRN_Updraft_Manual_Only {
 			'origin'                     => $plan['origin'],
 			'plan_sha256'                => $plan['plan_sha256'],
 			'action'                     => $plan['action'],
+			'request_ref'                => $request_ref,
+			'snapshot_id'                => $snapshot_id,
 		);
 	}
 
-	private static function enable( $observed, $plan, $deadline ) {
+	private static function enable( $observed, $deadline ) {
 		$result = self::save_phase( $observed['saved'], 'activating', $observed['new_state'], $deadline );
 		if ( is_wp_error( $result ) ) {
 			return $result;
@@ -335,10 +337,10 @@ final class MRN_Updraft_Manual_Only {
 			}
 		}
 		$result = self::save_phase( $observed['saved'], 'active', false, $deadline );
-		return is_wp_error( $result ) ? $result : self::success( $plan, 'manual_only' );
+		return is_wp_error( $result ) ? $result : 'manual_only';
 	}
 
-	private static function rollback( $observed, $plan, $deadline ) {
+	private static function rollback( $observed, $deadline ) {
 		$result = self::save_phase( $observed['saved'], 'rolling_back', false, $deadline );
 		if ( is_wp_error( $result ) ) {
 			return $result;
@@ -380,7 +382,7 @@ final class MRN_Updraft_Manual_Only {
 				return self::fail( 'lease_expired_before_write' );
 			}
 			return delete_option( self::STATE ) && null === self::state()
-				? self::success( $plan, 'legacy_policy_restored' )
+				? 'legacy_policy_restored'
 				: self::fail( 'rollback_verification_failed' );
 		} finally {
 			self::$restoring = false;
@@ -428,6 +430,7 @@ final class MRN_Updraft_Manual_Only {
 			return self::fail( 'checkpoint_or_plan_mismatch' );
 		}
 		$deadline = min( $plan['expires_at'], $payload['backup_checkpoint']['expires_at'] );
-		return $rollback ? self::rollback( $observed, $plan, $deadline ) : self::enable( $observed, $plan, $deadline );
+		$result   = $rollback ? self::rollback( $observed, $deadline ) : self::enable( $observed, $deadline );
+		return is_wp_error( $result ) ? $result : self::success( $plan, $result, $request_ref, $payload['backup_checkpoint']['snapshot_id'] );
 	}
 }
