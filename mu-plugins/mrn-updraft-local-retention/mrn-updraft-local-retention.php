@@ -3,27 +3,24 @@
  * Plugin Name: MRN Updraft Backup Policy
  * Description: Enforces the MRN Updraft backup policy, limits local backup sets, and repairs missing scheduled events.
  * Author: MRN Web Designs
- * Version: 0.8.15
+ * Version: 0.8.16
  */
 
 defined('ABSPATH') || exit;
 
-const MRN_UPDRAFT_LOCAL_RETENTION_VERSION = '0.8.15';
+const MRN_UPDRAFT_LOCAL_RETENTION_VERSION = '0.8.16';
 
 require_once __DIR__ . '/includes/class-mrn-updraft-mainwp-policy.php';
 MRN_Updraft_MainWP_Policy::init();
 
-require_once __DIR__ . '/includes/class-mrn-updraft-mainwp-maintenance.php';
-MRN_Updraft_MainWP_Maintenance::init();
-
-// Off by default; changes nothing for ordinary visitor submissions.
-require_once __DIR__ . '/includes/class-mrn-form-test.php';
-MRN_Form_Test::init();
+require_once __DIR__ . '/includes/maintenance-bootstrap.php';
 
 /**
  * Cron hook used for scheduled local backup cleanup.
  */
 const MRN_UPDRAFT_LOCAL_RETENTION_CRON_HOOK = 'mrn_updraft_local_retention_cleanup';
+
+MRN_Updraft_Manual_Only::init();
 
 /**
  * Default number of local backup sets to retain.
@@ -191,7 +188,7 @@ function mrn_updraft_backup_policy_setting_matches($current, $desired): bool {
 
 /** Determine whether MainWP has explicitly excluded this site from the policy. */
 function mrn_updraft_backup_policy_is_excluded(): bool {
-	return '1' === (string) get_option(MRN_UPDRAFT_BACKUP_POLICY_EXCLUDED_OPTION, '0');
+	return MRN_Updraft_Manual_Only::suspends_policy() || '1' === (string) get_option(MRN_UPDRAFT_BACKUP_POLICY_EXCLUDED_OPTION, '0');
 }
 
 /**
@@ -381,6 +378,16 @@ function mrn_updraft_backup_policy_get_remote_status(): array {
  * @return array<string,mixed>
  */
 function mrn_updraft_backup_policy_get_retention_status(): array {
+	if (MRN_Updraft_Manual_Only::active()) {
+		return array(
+			'policy_version'  => '2026.12',
+			'plugin_version'  => MRN_UPDRAFT_LOCAL_RETENTION_VERSION,
+			'management_mode' => 'manual_only',
+			'excluded'        => false,
+			'compliant'       => false,
+			'checks'          => array(),
+		);
+	}
 	if (mrn_updraft_backup_policy_is_excluded()) {
 		return array(
 			'policy_version'   => '2026.09',

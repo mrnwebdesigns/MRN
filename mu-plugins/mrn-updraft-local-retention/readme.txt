@@ -1,6 +1,6 @@
 === MRN Updraft Backup Policy ===
 Contributors: mrnwebdesigns
-Stable tag: 0.8.15
+Stable tag: 0.8.16
 Tested up to: 7.1
 Requires PHP: 7.4
 
@@ -14,6 +14,10 @@ Supports the shared Stack loader or the standalone MU bootstrap. See README.md
 for configuration, prerequisites, domain cutover, and verification details.
 
 == Changelog ==
+
+= 0.8.16 =
+* Add a checkpoint-gated, exact-site manual-only transition with protected rollback and local emergency Updraft recovery.
+* Load backup labels, version-pinned maintenance and form testing through the maintenance bootstrap.
 
 = 0.8.15 =
 * Let guarded MainWP maintenance accept a Dashboard-verified native Kinsta snapshot receipt on Kinsta-hosted sites only. Updraft sites still require their own verified Updraft backup, and each receipt nonce is still spent once.

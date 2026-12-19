@@ -7,6 +7,7 @@
 defined( 'ABSPATH' ) || exit;
 
 require_once __DIR__ . '/class-mrn-maintenance-package-cache.php';
+require_once __DIR__ . '/class-mrn-mainwp-backup-label.php';
 
 /**
  * No public endpoint, arbitrary paths, code execution, core, or install operation.
@@ -216,6 +217,7 @@ final class MRN_Updraft_MainWP_Maintenance {
 	 */
 	public static function init() {
 		add_filter( 'mainwp_child_extra_execution', array( __CLASS__, 'dispatch' ), 25, 2 );
+		add_filter( 'updraft_backupnow_options', array( 'MRN_MainWP_Backup_Label', 'options' ), 9, 2 );
 		add_action( MRN_Maintenance_Package_Cache::CLEANUP_HOOK, array( 'MRN_Maintenance_Package_Cache', 'cleanup' ) );
 	}
 

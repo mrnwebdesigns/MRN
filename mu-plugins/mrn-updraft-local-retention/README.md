@@ -29,6 +29,26 @@ destination credentials in a disabled state and does not delete historical
 S3 objects. Historical-object deletion requires its own reviewed site-owned
 manifest and approval.
 
+## Qualified manual-only enrollment
+
+For the dedicated transition and rollback, bind the exact enrolled MainWP
+site ID and canonical HTTPS origin in the protected child configuration
+through `MRN_UPDRAFT_MANUAL_ONLY_ENROLLMENT`. The closed record contains
+`site_id` (integer), `origin`, `pnp` (true), `hosting_provider`
+(`cloudpanel`, `siteground` or `wpengine`), `hummingbird` (false),
+`quality_db_only` (false) and `replacement_qualified` (true). Set
+`replacement_qualified` only after the exact site's scheduled B2 recovery,
+deployment and guarded-maintenance alternatives have been qualified.
+Each change also requires fresh Dashboard checkpoint evidence.
+
+Keep the rollback record with the site options. It stores schedule values,
+remote service selections and destination enable flags. Credentials stay in
+the existing destination settings. Routine legacy policy operations refuse
+manual-only sites. Emergency backup jobs and their resume events remain
+available for local backup, download and restore. See the
+[Stack backup policy](../../stack/BACKUP_POLICY.md#updraft-manual-only-transition)
+for transition and restore requirements.
+
 ## Temporary hostnames and staging
 
 An explicit WordPress `staging` environment keeps daily backups even on a

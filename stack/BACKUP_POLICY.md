@@ -100,6 +100,36 @@ workflow qualifies for its replacement.
   credentials. Disabled instances are excluded from validation; every active
   S3 destination must match the site's isolated prefix.
 
+## Updraft manual-only transition
+
+The manual-only transition is an explicit per-site action for an enrolled P&P
+site with qualified replacement protection. Hummingbird, Kinsta, Quality
+DB-only, and non-P&P sites are outside this route. Keep the current P&P
+designation and MainWP B2 schedules in effect while qualifying the transition.
+
+Use the dedicated authenticated MainWP manual-only operation. Its preview
+binds the exact site and current Updraft configuration. The mutation requires
+a fresh, verified Dashboard-only DB checkpoint for that exact approved
+operation and plan. Require qualified native B2 recovery and a qualified
+replacement for every active pre-write deployment or maintenance gate.
+Use the existing qualified routes until those prerequisites have passed.
+
+On cutover UpdraftPlus remains active for emergency Backup Now, download and
+restore. The site disables both routine schedules, the legacy retention
+cleanup, automatic pre-update Updraft backups and Updraft remote delivery.
+It preserves local emergency archives, existing destination credentials in
+their disabled settings, backup history and historical remote objects.
+Maintenance, form testing, package verification and backup labels load
+through the maintenance bootstrap. Keep the legacy policy available for
+unenrolled sites and for protected rollback.
+
+Use the dedicated rollback preview and a fresh rollback checkpoint to restore
+the recorded schedule and destination activation state. Preserve the managed
+environment and historical storage hold throughout rollback. An incomplete
+transition retains its state for reconciliation. When restoring a database
+that predates the transition, reconcile the site's policy enrollment and
+backup state before returning it to service.
+
 ## Local Development Exception
 
 - LOCAL means a site managed by Local Hub and served from a local runtime, such
