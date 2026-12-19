@@ -165,6 +165,9 @@ class Delivery(unittest.TestCase):
                 self.assertFalse(case['log'].exists())
                 self.assertEqual(case['output'].read_text(), '')
 
+    def test_amended_lease_is_one_fixed_authorized_deadline_not_a_rolling_budget(self):
+        self.assertEqual(delivery.LEASE_EXPIRES.isoformat(), '2026-12-19T23:11:54.727390+00:00')
+
     def test_expired_lease_refuses_before_any_private_lookup(self):
         with fixture() as case:
             with self.assertRaises(ValueError):

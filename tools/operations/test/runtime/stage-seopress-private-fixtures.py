@@ -20,7 +20,7 @@ REPOSITORY = 'mrnwebdesigns/mrn-mainwp-operations-api'
 REPOSITORY_ID = 1333363897
 RELEASE_ID = 489188192
 RELEASE_TAG = 'phase3-seopress-10.3-20261219'
-LEASE_EXPIRES = datetime.datetime.fromisoformat('2026-12-19T21:11:54.727390+00:00')
+LEASE_EXPIRES = datetime.datetime.fromisoformat('2026-12-19T23:11:54.727390+00:00')
 ASSETS = {
     'free': {'variable': 'MRN_PHASE3_SEOPRESS_FREE_ASSET_ID', 'id': 906464524,
              'name': 'wp-seopress.10.3.zip', 'size': 2896155,
