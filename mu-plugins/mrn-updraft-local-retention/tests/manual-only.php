@@ -108,7 +108,7 @@ $options = array(
 	'updraft_interval_database' => 'daily',
 	'updraft_delete_local' => '1',
 	'updraft_service' => 's3',
-	'updraft_s3' => array( 'settings' => array( 's-sample' => array( 'instance_enabled' => '1', 'path' => 'fixture/path' ) ) ),
+	'updraft_s3' => array( 'version' => 1, 'settings' => array( 's-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' => array( 'instance_enabled' => '1', 'path' => 'fixture/path' ) ) ),
 );
 $legacy = $options;
 $target = array( 'site_id' => 90, 'origin' => $origin );
@@ -124,6 +124,13 @@ $events = array( time() + 3600 => array( 'updraft_backup_resume' => array() ) );
 check( empty( request( 'preview_manual_only', $target )['ok'] ), 'Running backup was admitted.' );
 $when = time() + 3600;
 $events = array( $when => array( 'updraft_backup' => array(), 'updraft_backup_database' => array(), MRN_UPDRAFT_LOCAL_RETENTION_CRON_HOOK => array(), 'maintenance_nonbackup' => array() ) );
+$options['updraft_s3'] = array( 'settings' => $legacy['updraft_s3']['settings'] );
+check( empty( request( 'preview_manual_only', $target )['ok'] ), 'Native unversioned option migration was admitted.' );
+$options['updraft_s3'] = array( 'version' => 1, 'settings' => array( 'fixture' => array( 'instance_enabled' => '1' ) ) );
+check( empty( request( 'preview_manual_only', $target )['ok'] ), 'An unstable storage instance ID was admitted.' );
+$options['updraft_s3'] = array();
+check( empty( request( 'preview_manual_only', $target )['ok'] ), 'S3 was selected without a destination.' );
+$options['updraft_s3'] = $legacy['updraft_s3'];
 $preview = request( 'preview_manual_only', $target );
 check( ! empty( $preview['ok'] ), 'Protected preview failed.' );
 $plan = $preview['data'];
@@ -149,7 +156,7 @@ $write = payload( $target, $plan, $success, 'deploy' );
 $result = request( 'enable_manual_only', $write, $success );
 check( ! empty( $result['ok'] ) && 'manual_only' === $result['data']['status'], 'Manual-only transition failed.' );
 check( 'manual' === $options['updraft_interval'] && 'manual' === $options['updraft_interval_database'] && array() === $options['updraft_service'], 'Unexpected mode settings.' );
-check( '0' === $options['updraft_s3']['settings']['s-sample']['instance_enabled'] && 'fixture/path' === $options['updraft_s3']['settings']['s-sample']['path'], 'Destination evidence was changed or reenabled.' );
+check( '0' === $options['updraft_s3']['settings']['s-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa']['instance_enabled'] && 'fixture/path' === $options['updraft_s3']['settings']['s-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa']['path'], 'Destination evidence was changed or reenabled.' );
 check( array( 'maintenance_nonbackup' => array() ) === $events[ $when ], 'Transition did not target only routine events.' );
 check( $result === request( 'enable_manual_only', $write, $success ), 'Verified response was not idempotent.' );
 check( empty( request( 'preview_policy', array( 'migrate_prefix' => false ) )['ok'] ), 'Old policy writer could re-enable the mode.' );
@@ -162,6 +169,9 @@ check( false === MRN_Updraft_Manual_Only::schedule( null, (object) array( 'hook'
 check( null === MRN_Updraft_Manual_Only::schedule( null, (object) array( 'hook' => 'updraft_backup_resume' ) ), 'A manual resume was blocked.' );
 update_option( 'updraft_service', 's3' );
 check( array() === $options['updraft_service'], 'A stale settings update re-enabled remote storage.' );
+$disabled_storage = $options['updraft_s3'];
+update_option( 'updraft_s3', array( 'version' => 1, 'settings' => array( 's-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' => array( 'instance_enabled' => '1' ) ) ) );
+check( $disabled_storage === $options['updraft_s3'], 'A manual-mode write changed enrolled provider identities.' );
 MRN_Updraft_Manual_Only::init();
 check( defined( 'UPDRAFTPLUS_NOAUTOBACKUPS' ) && true === UPDRAFTPLUS_NOAUTOBACKUPS, 'Automatic pre-update Updraft protection was not toggled.' );
 $preview = request( 'preview_manual_only_rollback', $target );
@@ -170,7 +180,7 @@ $failed_rollback = '00000000-0000-4000-8000-000000000007';
 $fail_schedule = true;
 $failed = request( 'rollback_manual_only', payload( $target, $preview['data'], $failed_rollback, 'rollback' ), $failed_rollback );
 check( empty( $failed['ok'] ) && MRN_Updraft_Manual_Only::active() && array() === $options['updraft_service'] &&
-	'0' === $options['updraft_s3']['settings']['s-sample']['instance_enabled'], 'Failed rollback did not retain local-only state.' );
+	'0' === $options['updraft_s3']['settings']['s-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa']['instance_enabled'], 'Failed rollback did not retain local-only state.' );
 $fail_schedule = false;
 $preview = request( 'preview_manual_only_rollback', $target );
 check( ! empty( $preview['ok'] ), 'Failed rollback did not retain a retryable preview.' );
@@ -178,4 +188,16 @@ $rollback = '00000000-0000-4000-8000-000000000004';
 $result = request( 'rollback_manual_only', payload( $target, $preview['data'], $rollback, 'rollback' ), $rollback );
 check( ! empty( $result['ok'] ) && 'legacy_policy_restored' === $result['data']['status'], 'Rollback failed.' );
 check( ! MRN_Updraft_Manual_Only::active() && array_intersect_key( $options, $legacy ) === $legacy, 'Rollback failed to restore the original settings.' );
+$options['updraft_s3'] = array();
+$options['updraft_service'] = array();
+$empty_enable = '00000000-0000-4000-8000-000000000008';
+$preview = request( 'preview_manual_only', $target );
+check( ! empty( $preview['ok'] ), 'No-destination preview failed.' );
+$result = request( 'enable_manual_only', payload( $target, $preview['data'], $empty_enable, 'deploy' ), $empty_enable );
+check( ! empty( $result['ok'] ) && array( 'version' => 1, 'settings' => array() ) === $options['updraft_s3'], 'No-destination transition let Updraft generate an instance.' );
+$empty_rollback = '00000000-0000-4000-8000-000000000009';
+$preview = request( 'preview_manual_only_rollback', $target );
+check( ! empty( $preview['ok'] ), 'No-destination rollback preview failed.' );
+$result = request( 'rollback_manual_only', payload( $target, $preview['data'], $empty_rollback, 'rollback' ), $empty_rollback );
+check( ! empty( $result['ok'] ) && array() === $options['updraft_s3'] && array() === $options['updraft_service'], 'No-destination rollback did not restore the empty state.' );
 echo "Updraft manual-only opt-in, exclusion, checkpoint, schedule and rollback tests passed.\n";

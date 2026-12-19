@@ -65,7 +65,8 @@ final class MRN_Updraft_Manual_Only {
 		if ( ! self::active() || self::$restoring ) {
 			return $value;
 		}
-		return self::s3_flags( $value ) !== null ? self::disabled_s3( $value ) : $previous;
+		$stored = false === $previous ? array() : $previous;
+		return self::s3_flags( $stored ) !== null ? self::disabled_s3( $stored ) : $previous;
 	}
 
 	private static function manual_settings() {
@@ -99,64 +100,66 @@ final class MRN_Updraft_Manual_Only {
 		return ! is_multisite() && ( ! defined( 'UPDRAFTPLUS_NOAUTOBACKUPS' ) || true === UPDRAFTPLUS_NOAUTOBACKUPS );
 	}
 
-	/** Capture only activation flags, never backed-up destination settings. */
+	/** Native Updraft v1 settings IDs stay stable while their activation flags change. */
 	private static function s3_flags( $raw ) {
-		if ( ! is_array( $raw ) ) {
-			return null;
+		if ( array() === $raw ) {
+			return array( 'present' => false, 'flags' => array() );
 		}
-		$nested = array_key_exists( 'settings', $raw );
-		$rows = $nested ? $raw['settings'] : ( empty( $raw ) ? array() : array( 'legacy' => $raw ) );
-		if ( ! is_array( $rows ) ) {
+		if ( ! is_array( $raw ) || 1 !== ( $raw['version'] ?? null ) || ! is_array( $raw['settings'] ?? null ) ) {
 			return null;
 		}
 		$flags = array();
-		foreach ( $rows as $id => $row ) {
-			if ( ! is_array( $row ) || ! is_string( $id ) || ! preg_match( '/^[A-Za-z0-9_-]{1,80}$/D', $id ) ) {
+		foreach ( $raw['settings'] as $id => $row ) {
+			if ( ! is_array( $row ) || ! is_string( $id ) || ! preg_match( '/^s-[a-f0-9]{32}$/D', $id ) ) {
 				return null;
 			}
-			$flag = $row['instance_enabled'] ?? null;
-			if ( ! in_array( $flag, array( null, true, false, 0, 1, '0', '1' ), true ) ) {
+			if ( ! array_key_exists( 'instance_enabled', $row ) ) {
+				$flags[ $id ] = null;
+				continue;
+			}
+			$flag = $row['instance_enabled'];
+			if ( ! in_array( $flag, array( true, false, 0, 1, '0', '1' ), true ) ) {
 				return null;
 			}
 			$flags[ $id ] = $flag;
 		}
 		ksort( $flags );
-		return array( 'nested' => $nested, 'flags' => $flags );
+		return array( 'present' => true, 'flags' => $flags );
 	}
 
 	private static function disabled_s3( $raw ) {
-		if ( array_key_exists( 'settings', $raw ) ) {
-			foreach ( $raw['settings'] as &$row ) {
-				$row['instance_enabled'] = '0';
-			}
-			unset( $row );
-		} elseif ( ! empty( $raw ) ) {
-			$raw['instance_enabled'] = '0';
+		if ( array() === $raw ) {
+			return array( 'version' => 1, 'settings' => array() );
 		}
+		foreach ( $raw['settings'] as &$row ) {
+			$row['instance_enabled'] = '0';
+		}
+		unset( $row );
 		return $raw;
 	}
 
 	private static function restore_s3( $raw, $saved ) {
 		$current = self::s3_flags( $raw );
-		if ( null === $current || ! self::keys( $saved, array( 'nested', 'flags' ) ) ||
-			! is_array( $saved['flags'] ) || $current['nested'] !== $saved['nested'] ||
+		if ( null === $current || ! self::keys( $saved, array( 'present', 'flags' ) ) ||
+			! is_bool( $saved['present'] ) || ! is_array( $saved['flags'] ) ||
 			array_keys( $current['flags'] ) !== array_keys( $saved['flags'] ) ) {
+			return null;
+		}
+		if ( ! $saved['present'] ) {
+			// The empty versioned record prevents Updraft from generating a new instance.
+			return array() === $current['flags'] ? array() : null;
+		}
+		if ( ! $current['present'] ) {
 			return null;
 		}
 		foreach ( $saved['flags'] as $id => $flag ) {
 			if ( ! in_array( $flag, array( null, true, false, 0, 1, '0', '1' ), true ) ) {
 				return null;
 			}
-			if ( $saved['nested'] ) {
-				if ( null === $flag ) {
-					unset( $raw['settings'][ $id ]['instance_enabled'] );
-				} else {
-					$raw['settings'][ $id ]['instance_enabled'] = $flag;
-				}
-			} elseif ( null === $flag ) {
-				unset( $raw['instance_enabled'] );
+			if ( null === $flag ) {
+				unset( $raw['settings'][ $id ]['instance_enabled'] );
 			} else {
-				$raw['instance_enabled'] = $flag;
+				$raw['settings'][ $id ]['instance_enabled'] = $flag;
 			}
 		}
 		return $raw;
@@ -197,7 +200,7 @@ final class MRN_Updraft_Manual_Only {
 		}
 		$options = self::current_settings();
 		$storage = self::s3_flags( mrn_updraft_backup_policy_get_option( 'updraft_s3', array() ) );
-		if ( null === $options || null === $storage ) {
+		if ( null === $options || null === $storage || ( ! empty( $options['updraft_service'] ) && empty( $storage['flags'] ) ) ) {
 			return self::fail( 'policy_state_unavailable' );
 		}
 		$plan = array(

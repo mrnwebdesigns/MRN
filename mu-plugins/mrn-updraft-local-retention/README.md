@@ -39,7 +39,11 @@ through `MRN_UPDRAFT_MANUAL_ONLY_ENROLLMENT`. The closed record contains
 `quality_db_only` (false) and `replacement_qualified` (true). Set
 `replacement_qualified` only after the exact site's scheduled B2 recovery,
 deployment and guarded-maintenance alternatives have been qualified.
-Each change also requires fresh Dashboard checkpoint evidence.
+Each change also requires fresh Dashboard checkpoint evidence. An existing S3
+configuration must already use Updraft's native version-1 destination format
+with stable instance IDs. Resolve a legacy option conversion through Updraft
+before reviewing a new transition plan. An empty destination record is valid
+when no remote service is selected.
 
 Keep the rollback record with the site options. It stores schedule values,
 remote service selections and destination enable flags. Credentials stay in
