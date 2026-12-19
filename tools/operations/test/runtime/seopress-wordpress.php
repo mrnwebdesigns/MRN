@@ -8,6 +8,9 @@ if ( PHP_SAPI !== 'cli' || getenv( 'MRN_DISPOSABLE_API_FIXTURE' ) !== '1' || ! i
 	exit( 1 );
 }
 $mode = $argv[1];
+// Explicit fixture inputs; this is a direct adapter probe, not a signed HTTP claim.
+$fixture_post_inputs = array();
+$_POST = $fixture_post_inputs;
 $_SERVER['REQUEST_METHOD'] = 'POST';
 $_SERVER['HTTP_HOST']      = 'child.fixture.example.invalid';
 $_SERVER['SERVER_NAME']    = 'child.fixture.example.invalid';
@@ -155,7 +158,7 @@ try {
 			if ( ! preg_match( '/^mrnseo_[A-Za-z0-9_]+$/D', $table ) ) {
 				throw new RuntimeException( 'Fixture table outside namespace' );
 			}
-			$rows = $wpdb->get_results( "SELECT * FROM `$table`", ARRAY_A );
+			$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i', $table ), ARRAY_A );
 			if ( ! is_array( $rows ) || $wpdb->last_error ) {
 				throw new RuntimeException( 'Fixture table read failed' );
 			}
@@ -198,7 +201,7 @@ try {
 	echo wp_json_encode( array(
 		'result' => $before === $after ? 'OBSERVED' : 'FAIL', 'scope' => 'current-seopress-core-subset-original-adapter',
 		'wordpress' => $wp_version, 'php' => PHP_VERSION, 'is_admin' => is_admin(), 'wp_admin_constant' => defined( 'WP_ADMIN' ) ? WP_ADMIN : null, 'wp_cli_defined' => defined( 'WP_CLI' ),
-		'request_method' => $_SERVER['REQUEST_METHOD'], 'post_input_keys' => array_keys( $_POST ?? array() ), 'rest_request' => defined( 'REST_REQUEST' ) ? REST_REQUEST : null, 'doing_ajax' => wp_doing_ajax(), 'provider_commit' => '68f606d47edd69fc638bbbaf2122836d726f1d59',
+		'declared_fixture_request_method' => 'POST', 'declared_fixture_post_fields' => array_keys( $fixture_post_inputs ), 'rest_request' => defined( 'REST_REQUEST' ) ? REST_REQUEST : null, 'doing_ajax' => wp_doing_ajax(), 'provider_commit' => '68f606d47edd69fc638bbbaf2122836d726f1d59',
 		'plugins' => $active, 'callbacks' => $callbacks, 'raw_evidence' => $raw_evidence,
 		'inspection_success' => $inspection['success'], 'measurement_success' => $measurement['success'] ?? false,
 		'measurement_stage' => $measurement['stage'] ?? null, 'normalize_success' => $normalize['success'] ?? null,
