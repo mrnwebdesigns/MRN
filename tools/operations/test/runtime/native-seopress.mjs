@@ -228,7 +228,7 @@ export function captureSeopressEnrollment({ profiles, profile, profileBytes, pro
 export function recordSeopressForward(capture, request, evidence) {
   assert.equal(capture.executionAuthority, false); assert.equal(capture.execute, false); assert.equal(capture.protectedSigning, false);
   assert.equal(request.kind, 'content'); assert.equal(request.site_url, 'https://child.fixture.example.invalid');
-  assert.equal(request.rollback_operation_id, null);
+  assert.equal(request.rollback_operation_id, '');
   assert.ok(['post_title','post_content'].includes(request.target.field));
   assert.ok(!capture.forwardVectors.some(x => x.target.field === request.target.field));
   const vector = { schema: request.schema, kind: request.kind, target: request.target, site_id: request.site_id,

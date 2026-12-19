@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { contentQaInput } from '../src/content-qa.mjs';
+import { makePlan, original as coreOriginal } from './fixtures/content.mjs';
 import { seopressProviderCommit, seopressPublicToggleKeys, seopressPublicToggle, seopressRuntimeSources,
   nativeSeopressPreflightPhp, qualifySeopressPreflight, seopressRecoveryBinding, seopressRestoreReceipt, captureSeopressEnrollment, recordSeopressForward } from './runtime/native-seopress.mjs';
 
@@ -128,11 +130,12 @@ test('fresh enrollment capture excludes vendor bytes and creates data-only inver
   assert.equal(report.execute,false);assert.equal(report.protectedSigning,false);assert.equal(report.executionAuthority,false);
   assert.equal(report.inversesExecuted,false);assert.equal(report.backups,0);
   assert.ok(!JSON.stringify(report).includes(privateMarker));assert.ok(!JSON.stringify(report).includes('content_base64'));
-  const request={schema:1,kind:'content',rollback_operation_id:null,target:profiles[0].target,site_id:1,
-    site_url:'https://child.fixture.example.invalid',before_snapshot:{post_title:'Original'},new_value:'Reviewed',before_sha256:hash,
-    candidate_sha256:'b'.repeat(64),profile:{sha256:hash},runtime_url:'https://mrn-qa.internal:9443',
-    affected_paths:['/native-child-fixture/'],stable_selector:{post_type:'page',post_path:'native-child-fixture'},
-    migration_artifact:{sha256:hash,content_base64:'synthetic-private-executable-field-not-exported'}};
+  const before={...coreOriginal,site_url:'https://child.fixture.example.invalid',post_name:'native-child-fixture',
+    post_title:'Original',target:{kind:'post',post_type:'page',post_id:5,field:'post_title'}};
+  const request=contentQaInput(makePlan(before,'Reviewed').plan,'1'.repeat(32));
+  assert.equal(request.rollback_operation_id,'');
+  assert.throws(()=>recordSeopressForward(structuredClone(report),{...request,rollback_operation_id:null},
+    {parentRunId:123,reportSha256:hash,qualificationSha256:hash,lifecycleSha256:hash}));
   recordSeopressForward(report,request,{parentRunId:123,reportSha256:hash,qualificationSha256:hash,lifecycleSha256:hash});
   assert.equal(report.forwardVectors.length,1);assert.equal(report.inverseExpectations[0].scope,'DATA-ONLY-NOT-EXECUTED');
   assert.equal(report.inverseExpectations[0].expected_new_value,'Original');
