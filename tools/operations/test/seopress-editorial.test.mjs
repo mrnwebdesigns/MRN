@@ -46,7 +46,7 @@ test('runtime selection preserves original provider/runner/transport provenance'
   const selected = seopressRuntimeSources(original, runtime);
   assert.deepEqual(original, frozen); assert.deepEqual(selected.transport, original.transport);
   assert.equal(selected.provider.commit, seopressProviderCommit);
-  assert.equal(selected.runner.commit, 'f0cb7971269468d753555ff70d33bf61c05f549d');
+  assert.equal(selected.runner.commit, '8123d83fa9c8e0bcdabccac26637aea7e94798c2');
   for (const key of ['provider','providerFixture','runner']) {
     const bad = structuredClone(runtime); bad[key].repository = 'other/private';
     assert.throws(() => seopressRuntimeSources(original, bad));
@@ -128,7 +128,7 @@ test('fresh enrollment capture excludes vendor bytes and creates data-only inver
   const profiles=['post_title','post_content'].map(field=>({target:{kind:'post',post_type:'page',post_id:5,field},descriptor:{sha256:hash}}));
   const providerSource=Object.fromEntries(Array.from({length:73},(_,i)=>['file-'+i+'.php',hash]));providerSource['release-source.json']=hash;
   const report=captureSeopressEnrollment({profiles,profile,profileBytes:Buffer.from(JSON.stringify(profile)),providerSource,
-    runtimeRunner:{commit:'f0cb7971269468d753555ff70d33bf61c05f549d'},gatewayCommit:'a'.repeat(40),
+    runtimeRunner:{commit:'8123d83fa9c8e0bcdabccac26637aea7e94798c2'},gatewayCommit:'a'.repeat(40),
     sourceProof:{result:'PASS',runtimeFiles:73,sourceCommit:seopressProviderCommit,releaseStampSha256:hash}});
   assert.equal(report.execute,false);assert.equal(report.protectedSigning,false);assert.equal(report.executionAuthority,false);
   assert.equal(report.inversesExecuted,false);assert.equal(report.backups,0);
@@ -205,42 +205,51 @@ test('supervisor observer preserves original arguments, result identity and fail
   const marker='private-credential-must-not-escape';
   const result=Object.freeze({status:255,signal:null,error:null,stdout:marker,stderr:'PHP Fatal error: '+marker});
   const args=['exec','--env','SECRET='+marker],settings={env:{PRIVATE_KEY:marker},maxBuffer:8388608};let calls=0;
-  const observer=seopressSupervisor.observeSpawn(function(name,actualArgs,actualSettings){calls++;assert.equal(name,'docker');assert.equal(actualArgs,args);assert.equal(actualSettings,settings);return result;},()=>219);
+  const observer=seopressSupervisor.observeSpawn(function(name,actualArgs,actualSettings){calls++;assert.equal(name,'docker');assert.equal(actualArgs,args);assert.equal(actualSettings,settings);return result;},()=>258);
   assert.equal(observer.spawnSync('docker',args,settings),result);assert.equal(calls,1);
   const diagnostic=observer.diagnostic();assert.equal(diagnostic.stage,'fixture-seed');assert.equal(diagnostic.exitCode,255);assert.equal(diagnostic.reason,'php-fatal');
   assert.match(diagnostic.stdoutSha256,/^[a-f0-9]{64}$/);assert.equal(diagnostic.stdoutBytes,Buffer.byteLength(marker));
   assert.ok(!JSON.stringify(diagnostic).includes(marker));assert.ok(!/PRIVATE_KEY|SECRET=|docker/.test(JSON.stringify(diagnostic)));
   assert.equal(seopressSupervisor.sanitizeDiagnostic({...diagnostic,args}),null);
   const error=new Error(marker);error.code='EACCES';
-  const rejected=seopressSupervisor.observeSpawn(()=>{throw error;},()=>145);
+  const rejected=seopressSupervisor.observeSpawn(()=>{throw error;},()=>184);
   assert.throws(()=>rejected.spawnSync('docker',args,settings),actual=>actual===error);
   assert.equal(rejected.diagnostic().stage,'browser-image-build');assert.equal(rejected.diagnostic().processCode,'EACCES');
   assert.ok(!JSON.stringify(rejected.diagnostic()).includes(marker));
 });
 
 test('expected probes and cleanup cannot replace the first pinned mandatory supervisor failure', () => {
-  let line=218,status=1;
+  let line=257,status=1;
   const observer=seopressSupervisor.observeSpawn(()=>({status,stdout:'',stderr:'unclassified synthetic failure'}),()=>line);
-  observer.spawnSync('docker',[]);assert.equal(observer.diagnostic(),null);
-  line=252;observer.spawnSync('docker',[]);assert.equal(observer.diagnostic(),null);
-  line=204;observer.spawnSync('fixed-adapter',[]);assert.equal(observer.diagnostic(),null);
-  line=219;status=73;observer.spawnSync('docker',[]);const first=observer.diagnostic();
-  assert.equal(first.reason,'seed-parity-input');assert.equal(first.callsiteLine,219);
-  for(line of [415,416,417,418,419,253])observer.spawnSync('docker',[]);
+  for(line of [243,257,265,291,325,343,369,382,400,454,455,456,458]){
+    observer.spawnSync('docker',[]);assert.equal(observer.diagnostic(),null);
+  }
+  line=258;status=73;observer.spawnSync('docker',[]);const first=observer.diagnostic();
+  assert.equal(first.reason,'seed-parity-input');assert.equal(first.callsiteLine,258);
+  for(line of [454,455,456,457,458,292])observer.spawnSync('docker',[]);
   assert.deepEqual(observer.diagnostic(),first);
-  const wrongStage=seopressSupervisor.observeSpawn(()=>({status:73,stdout:'',stderr:''}),()=>145);wrongStage.spawnSync('docker',[]);
+  const wrongStage=seopressSupervisor.observeSpawn(()=>({status:73,stdout:'',stderr:''}),()=>184);wrongStage.spawnSync('docker',[]);
   assert.equal(wrongStage.diagnostic().reason,'withheld');
 });
 
 
 test('supervisor diagnostic failures cannot change delegation and fixed Docker classifications expose no text', () => {
   const result=Object.freeze({status:1,get stdout(){throw new Error('private-getter');},stderr:''});
-  const original=seopressSupervisor.observeSpawn(()=>result,()=>219);assert.equal(original.spawnSync('docker',[]),result);assert.equal(original.diagnostic(),null);
+  const original=seopressSupervisor.observeSpawn(()=>result,()=>258);assert.equal(original.spawnSync('docker',[]),result);assert.equal(original.diagnostic(),null);
   for(const [text,reason]of [['Pool overlaps with other one on this address space','network-pool-overlap'],
     ['could not find an available, non-overlapping IPv4 address pool','network-pool-overlap'],['bind: address already in use','port-in-use'],
     ['no matching manifest for linux/amd64','image-platform-unavailable'],['Permission denied private-path','permission-denied'],
     ['Allowed memory size exhausted private-value','memory-limit']]){
-    const observed=seopressSupervisor.observeSpawn(()=>({status:1,stdout:'',stderr:text}),()=>210);observed.spawnSync('docker',[]);
+    const observed=seopressSupervisor.observeSpawn(()=>({status:1,stdout:'',stderr:text}),()=>249);observed.spawnSync('docker',[]);
     assert.equal(observed.diagnostic().reason,reason);assert.ok(!JSON.stringify(observed.diagnostic()).includes(text));
   }
+});
+
+
+test('supervisor observer rejects the frozen old runner instead of falling back to an earlier source', () => {
+  const authority={runnerRoot:'/unavailable-fixture-only',runnerCommit:'f0cb7971269468d753555ff70d33bf61c05f549d',
+    providerCommit:'32cd685e1d50ae7edce98d553446499e9138e08c',mode:'preview-only',scenario:'seopress-10.3-no-external-indexing'};
+  assert.throws(()=>seopressSupervisor.install(authority),/SEOPRESS_SUPERVISOR_OBSERVER_REFUSED/);
+  const oldLine=seopressSupervisor.observeSpawn(()=>({status:70,stdout:'',stderr:''}),()=>219);oldLine.spawnSync('docker',[]);
+  assert.equal(oldLine.diagnostic(),null);
 });

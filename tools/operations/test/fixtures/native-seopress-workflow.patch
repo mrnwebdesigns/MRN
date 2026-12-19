@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/operations-ci.yml b/.github/workflows/operations-ci.yml
-index a31880b5..c3cf7d3a 100644
+index a31880b5..a6439122 100644
 --- a/.github/workflows/operations-ci.yml
 +++ b/.github/workflows/operations-ci.yml
 @@ -24,6 +24,10 @@ on:
@@ -40,7 +40,7 @@ index a31880b5..c3cf7d3a 100644
 +              assert.equal(runtime[name].repository, repository); assert.match(runtime[name].commit, /^[a-f0-9]{40}$/);
 +            }
 +            assert.equal(runtime.provider.commit, '32cd685e1d50ae7edce98d553446499e9138e08c');
-+            assert.equal(runtime.runner.commit, 'f0cb7971269468d753555ff70d33bf61c05f549d');
++            assert.equal(runtime.runner.commit, '8123d83fa9c8e0bcdabccac26637aea7e94798c2');
 +            assert.equal(runtime.providerFixture.commit, '5e5e621759bd4bb596f1c9903ab77936fe087969');
 +            appendFileSync(process.env.GITHUB_OUTPUT, `runtimeProvider=${runtime.provider.commit}\nruntimeRunner=${runtime.runner.commit}\n`);
 +            if (a.providerFixture === undefined) appendFileSync(process.env.GITHUB_OUTPUT, `providerFixture=${runtime.providerFixture.commit}\n`);

@@ -6,15 +6,15 @@ const {readFileSync,lstatSync}=require('node:fs');
 const {resolve}=require('node:path');
 const {fileURLToPath}=require('node:url');
 const {syncBuiltinESMExports}=require('node:module');
-const RUNNER='f0cb7971269468d753555ff70d33bf61c05f549d';
+const RUNNER='8123d83fa9c8e0bcdabccac26637aea7e94798c2';
 const PROVIDER='32cd685e1d50ae7edce98d553446499e9138e08c';
-const ISOLATE_SHA='a5d453a21dfb6aa59fe5b55f27f9ec9608d22d13dcfa073352871f0eb74f9157';
-const stages=new Map([[137,'image-pull'],[141,'image-version-probe'],[145,'browser-image-build'],[147,'proxy-image-build'],
-  [150,'core-container-create'],[151,'core-copy-or-remove'],[200,'source-git'],[210,'internal-network-create'],
-  [211,'internal-network-inspect'],[214,'host-input-block'],[215,'database-start'],[217,'wordpress-start'],
-  [219,'fixture-seed'],[221,'owner-fixture-init'],[247,'tls-proxy-start'],[248,'tls-network-connect'],
-  [249,'hosts-alias-add'],[253,'public-ca-install-or-refresh'],[319,'runtime-home-read'],[320,'isolation-inspect'],
-  [339,'isolation-canary'],[381,'runtime-home-reread']]);
+const ISOLATE_SHA='735cb6f0853d1aa347a064e3af4e5999298adecfee12bb95f7507cecdd475e8c';
+const stages=new Map([[176,'image-pull'],[178,'owner-image-inspect'],[180,'image-version-probe'],[184,'browser-image-build'],[186,'proxy-image-build'],
+  [189,'core-container-create'],[190,'core-copy-or-remove'],[239,'source-git'],[249,'internal-network-create'],
+  [250,'internal-network-inspect'],[253,'host-input-block'],[254,'database-start'],[256,'wordpress-start'],
+  [258,'fixture-seed'],[260,'owner-fixture-init'],[286,'tls-proxy-start'],[287,'tls-network-connect'],
+  [288,'hosts-alias-add'],[292,'public-ca-install-or-refresh'],[358,'runtime-home-read'],[359,'isolation-inspect'],
+  [378,'isolation-canary'],[420,'runtime-home-reread']]);
 const reasons=['withheld','php-fatal','php-parse','php-type-error','undefined-function','missing-class','permission-denied',
   'read-only-filesystem','memory-limit','disk-full','port-in-use','network-pool-overlap','docker-daemon','image-not-found','image-platform-unavailable','timeout',
   'seed-profile-schema','seed-record-create','seed-draft-count','seed-parity-input','seed-parity-options','seed-parity-record',
