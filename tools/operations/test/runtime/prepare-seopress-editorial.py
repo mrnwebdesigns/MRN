@@ -89,6 +89,69 @@ def registration_diagnostics(source):
     return source.replace(REGISTRATION_FAILURE_ECHO, REGISTRATION_DIAGNOSTIC)
 
 
+ORIGINAL_ROUTER_SHA256 = '26f24ee04f3abbdb7e9b247b65a806df7c72c1ccedca10a99d5f82f618fe5203'
+REGISTRATION_ROUTER_SHA256 = 'a4ec318acae97cdced00ab6a5d452a53aa2f1f896f380f92ea41556ccccbde9b'
+DIAGNOSTIC_REGISTER_SHA256 = '8e3b3254ee083f43c8e7e0890e1bf04b7896998ad8e4fba07cb5c97ddb7786cb'
+REGISTRATION_CONTROL = '/fixture-control/mrn-seopress-registration'
+REGISTRATION_BOOTSTRAP = '$d=\'/fixture-control/mrn-seopress-registration\';if(file_exists($d)||is_link($d)||!mkdir($d,0700)||!chown($d,(int)$argv[1])||!chgrp($d,(int)$argv[2]))throw new RuntimeException(\'Registration observer directory\');foreach([\'phase\'=>"registration\\n",\'journal.jsonl\'=>\'\']as$n=>$v){$p=$d.\'/\'.$n;$f=fopen($p,\'x+b\');if(!$f||!chmod($p,0600)||!chown($p,(int)$argv[1])||!chgrp($p,(int)$argv[2])||fwrite($f,$v)!==strlen($v))throw new RuntimeException(\'Registration observer file\');fclose($f);}'
+
+
+def registration_observer_consumer(source, observer_sha256):
+    import re
+    need(hashlib.sha256(source.encode()).hexdigest() == DIAGNOSTIC_REGISTER_SHA256
+         and re.fullmatch('[a-f0-9]{64}', observer_sha256))
+    original = '$output=array();\n'
+    prefix = "$registration_observer='/fixture-source/seopress-registration-observer.php';if(!is_file($registration_observer)||is_link($registration_observer)||hash_file('sha256',$registration_observer)!=='" + observer_sha256 + "')throw new RuntimeException('Exact registration observer required');require_once $registration_observer;\n"
+    need(source.count(original) == 1)
+    source = source.replace(original, prefix + original)
+    original = "        $transport=array();\n"
+    extra = "        try{$registration_events=MRN_Seopress_Registration_Observer::snapshot();}catch(Throwable $ignored){$registration_events=array('result'=>'observer-refused');}\n"
+    need(source.count(original) == 1)
+    source = source.replace(original, extra + original)
+    original = "'native_transport_fields'=>$transport);"
+    need(source.count(original) == 1)
+    source = source.replace(original, "'native_transport_fields'=>$transport,'native_registration_source_events'=>$registration_events);")
+    original = '$site=MRN_MainWP_Operations_API::get_website('
+    need(source.count(original) == 1)
+    source = source.replace(original, 'MRN_Seopress_Registration_Observer::close();\n' + original)
+    return source
+
+
+def registration_observer_router(source):
+    need(hashlib.sha256(source).hexdigest() == ORIGINAL_ROUTER_SHA256)
+    anchor = b"$root = realpath( $_SERVER['DOCUMENT_ROOT'] ?? '' );"
+    need(source.count(anchor) == 1)
+    result = source.replace(anchor, b"require '/tmp/mrn-seopress-registration.php';\n" + anchor)
+    need(hashlib.sha256(result).hexdigest() == REGISTRATION_ROUTER_SHA256)
+    return result
+
+
+def stage_registration_observer(source, destination, observer):
+    import shlex
+    router = destination / 'tests/runtime/native-editorial-router.php'
+    router.write_bytes(registration_observer_router(router.read_bytes()))
+    helper = destination / 'tests/runtime/seopress-registration-observer.php'
+    helper.write_bytes(observer.read_bytes())
+    helper.chmod(0o644)
+    helper_sha = hashlib.sha256(helper.read_bytes()).hexdigest()
+    registration = destination / 'tests/runtime/native-register.php'
+    registration.write_text(registration_observer_consumer(registration.read_text(), helper_sha))
+    subprocess.run(['php', '-l', str(registration)], check=True, capture_output=True)
+    subprocess.run(['php', '-l', str(helper)], check=True, capture_output=True)
+    launch = '    docker exec --detach --user "$child_web_uid:$child_web_gid" --env PHP_CLI_SERVER_WORKERS=2 "$fixture_child_wp" php -S 0.0.0.0:8081 -t /var/www/html /tmp/mrn-editorial-router.php\n'
+    need(source.count(launch) == 1)
+    commands = ('    docker cp "$fixture_source_root/tests/runtime/seopress-registration-observer.php" "$fixture_child_wp:/tmp/mrn-seopress-registration.php"\n'
+                '    docker exec "$fixture_child_wp" chmod 644 /tmp/mrn-seopress-registration.php\n'
+                '    docker exec "$fixture_child_wp" php -r ' + shlex.quote("if(hash_file('sha256','/tmp/mrn-seopress-registration.php')!==$argv[1])exit(64);") + ' ' + shlex.quote(helper_sha) + '\n'
+                '    docker exec "$fixture_child_wp" php -r ' + shlex.quote(REGISTRATION_BOOTSTRAP) + ' "$child_web_uid" "$child_web_gid"\n')
+    return source.replace(launch, commands + launch), {'observer_sha256': helper_sha,
+        'control_path': REGISTRATION_CONTROL, 'original_router_sha256': ORIGINAL_ROUTER_SHA256,
+        'consumed_router_sha256': REGISTRATION_ROUTER_SHA256,
+        'prior_registration_sha256': DIAGNOSTIC_REGISTER_SHA256,
+        'consumed_registration_sha256': hashlib.sha256(registration.read_bytes()).hexdigest(),
+        'profile_files_modified': False, 'source_phase_only': True}
+
+
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == '--verify-package':
         verify_package(Path(sys.argv[2]).resolve(strict=True), Path(sys.argv[3]).resolve(strict=True))
@@ -126,6 +189,7 @@ def main():
         harness = destination / 'tests/runtime/run-dashboard-api.sh'
         text = harness.read_text()
         text = disable_fixture_cron(text)
+        text, registration_observer_proof = stage_registration_observer(text, destination, base / 'seopress-registration-observer.php')
         anchor = '    docker exec -e MRN_DISPOSABLE_NATIVE_WEB_UID="$child_web_uid" -e MRN_DISPOSABLE_NATIVE_WEB_GID="$child_web_gid" "$fixture_child_cli" wp --allow-root eval-file /fixture-source/native-editorial-child.php\n'
         setup = '    python3 ' + __import__('shlex').quote(str(base / 'setup-seopress-editorial.py')) + ' "$fixture_dir" "$fixture_child_wp" "$fixture_child_cli" ' + __import__('shlex').quote(str(candidate)) + '\n'
         text = module.replace_once(text, anchor, anchor + setup)
@@ -142,6 +206,7 @@ def main():
                                         'native_response_classifier_source_sha256': REGISTRATION_UX_SOURCE_SHA256,
                                         'native_register_consumed_sha256': hashlib.sha256(registration.read_bytes()).hexdigest(),
                                         'registration_failure_metadata_only': True,
+                                        'registration_observer': registration_observer_proof,
                                         'source_pins_unchanged': True, 'production_modified': False}
         print(json.dumps(receipt), flush=True)
         env = dict(os.environ, MRN_DISPOSABLE_NATIVE_DB_HOOK=str(destination / 'tests/runtime/native-db-hook.sh'))

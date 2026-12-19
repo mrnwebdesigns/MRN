@@ -321,3 +321,63 @@ print(json.dumps({'result':'PASS','closed_metadata':True,'canaries_withheld':Tru
   assert.equal(result.status,0,result.stderr);
   assert.deepEqual(JSON.parse(result.stdout),{result:'PASS',closed_metadata:true,canaries_withheld:true,original_refusal:true,no_registration_replay:true});
 });
+
+test('registration observer composition preserves exact native source and stages before the first Child listener',()=>{
+ const composer=fileURLToPath(new URL('./runtime/prepare-seopress-editorial.py',import.meta.url));
+ const helper=fileURLToPath(new URL('./runtime/seopress-registration-observer.php',import.meta.url));
+ const setup=fileURLToPath(new URL('./runtime/setup-seopress-editorial.py',import.meta.url));
+ const result=spawnSync('python3',['-B','-c',String.raw`
+import importlib.util,hashlib,pathlib,subprocess,tempfile,sys,os,json
+def module(name,path):
+ spec=importlib.util.spec_from_file_location(name,path);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
+m=module('composer',sys.argv[1]);setup=module('setup',sys.argv[3])
+original='<?php\n/** Use normal MainWP registration and actual signing; never hand-set peer keys. */\nif(getenv(\'MRN_DISPOSABLE_API_FIXTURE\')!==\'1\'||!defined(\'WP_CLI\')||!WP_CLI||!is_dir(\'/fixture-private\'))throw new RuntimeException(\'Disposable fixture only\');\nif(!function_exists(\'posix_geteuid\')||!ctype_digit((string)getenv(\'MRN_DISPOSABLE_NATIVE_WEB_UID\'))||(int)getenv(\'MRN_DISPOSABLE_NATIVE_WEB_UID\')<1||posix_geteuid()!==(int)getenv(\'MRN_DISPOSABLE_NATIVE_WEB_UID\'))throw new RuntimeException(\'Native fixture keys must be created by the actual HTTP user\');\n// The native saver relies on process umask for newly generated private files.\numask(0077);\nwp_set_current_user(1);\n$child=json_decode(file_get_contents(\'/fixture-private/child-info.json\'),true);\nif(($child[\'url\']??\'\')!==\'https://child.fixture.example.invalid\')throw new RuntimeException(\'Unexpected disposable child\');\n// Bounded unauthenticated probe classifies the endpoint without logging any body.\n$probe=wp_remote_post($child[\'url\'].\'/\',array(\'timeout\'=>15,\'redirection\'=>0,\'sslverify\'=>true,\'body\'=>array(\'function\'=>\'register\',\'user\'=>\'fixture_child\',\'pubkey\'=>\'invalid-probe-key\')));\n$body=is_wp_error($probe)?\'\':wp_remote_retrieve_body($probe);\n$probe_code=\'none\';\nif(preg_match(\'#<mainwp>([A-Za-z0-9+/=]+)</mainwp>#\',$body,$match)) {\n    $decoded=json_decode(base64_decode($match[1],true),true);\n    if(preg_match(\'/^REG_ERROR[0-9]+$/D\',$decoded[\'error_code\']??\'\'))$probe_code=$decoded[\'error_code\'];\n}\necho wp_json_encode(array(\'child_probe_http\'=>is_wp_error($probe)?0:wp_remote_retrieve_response_code($probe),\'child_probe_kind\'=>strpos($body,\'<html\')!==false?\'html\':(strpos($body,\'<mainwp>\')!==false?\'mainwp\':\'other\'),\'child_probe_bytes\'=>strlen($body),\'child_probe_code\'=>$probe_code,\'child_probe_correct_site\'=>strpos($body,\'Disposable actual Child\')!==false,\'child_probe_dashboard_html\'=>strpos($body,\'Disposable API fixture\')!==false))."\\n";\nif($probe_code!==\'REG_ERROR3\')throw new RuntimeException(\'Native child did not reject credential-free registration probe at the unique-ID gate\');\n$output=array();\n$result=\\MainWP\\Dashboard\\MainWP_Manage_Sites_Handler::rest_api_add_site(array(\'url\'=>$child[\'url\'],\'name\'=>\'Disposable native Child\',\'admin\'=>$child[\'admin\'],\'adminpassword\'=>$child[\'adminpassword\'],\'uniqueid\'=>$child[\'uniqueid\'],\'ssl_verify\'=>1),$output);\nif(!is_array($result)||!empty($result[\'error\'])||empty($result[\'siteid\'])) {\n    echo wp_json_encode(array(\'native_response_http\'=>$output[\'http_status\']??0,\'native_child_error_code\'=>preg_match(\'/^REG_ERROR[0-9]+$/D\',$output[\'child_error_code\']??\'\')?$output[\'child_error_code\']:\'none\'))."\\n";\n    throw new RuntimeException(\'Native registration failed; body and error details withheld\');\n}\n$site=MRN_MainWP_Operations_API::get_website((int)$result[\'siteid\']);if(is_wp_error($site)||untrailingslashit($site->url)!==$child[\'url\'])throw new RuntimeException(\'Registered site identity mismatch\');\nfile_put_contents(\'/fixture-private/native-site.json\',wp_json_encode(array(\'site_id\'=>(int)$site->id,\'site_url\'=>untrailingslashit($site->url))));chmod(\'/fixture-private/native-site.json\',0600);\necho wp_json_encode(array(\'native_registration\'=>\'PASS\',\'child_plugin\'=>$child[\'child_plugin_version\'],\'production_credentials\'=>false))."\\n";\n'
+router=b"<?php\n/** Fixed router for the expressly opted-in owned editorial fixture. */\nif ( PHP_SAPI !== 'cli-server' || getenv( 'MRN_DISPOSABLE_API_FIXTURE' ) !== '1' || ( $_SERVER['HTTP_HOST'] ?? '' ) !== 'child.fixture.example.invalid' ) {\n\thttp_response_code( 403 );\n\texit;\n}\n$root = realpath( $_SERVER['DOCUMENT_ROOT'] ?? '' );\n$path = parse_url( $_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH );\nif ( ! is_string( $root ) || ! is_file( $root . '/index.php' ) || ! is_string( $path ) || ! preg_match( '#^/[A-Za-z0-9_./-]*$#D', $path ) || strpos( $path, '..' ) !== false ) {\n\thttp_response_code( 400 );\n\texit;\n}\n$file = realpath( $root . $path );\nif ( is_string( $file ) && $file !== $root && strpos( $file, $root . '/' ) !== 0 ) {\n\thttp_response_code( 403 );\n\texit;\n}\nif ( $path !== '/' && is_string( $file ) && strpos( $file, $root . '/' ) === 0 && is_file( $file ) ) {\n\treturn false;\n}\nrequire $root . '/index.php';\n"
+assert hashlib.sha256(original.encode()).hexdigest()==m.NATIVE_REGISTER_SHA256
+before=m.registration_diagnostics(original);assert hashlib.sha256(before.encode()).hexdigest()==m.DIAGNOSTIC_REGISTER_SHA256
+with tempfile.TemporaryDirectory() as tmp:
+ root=pathlib.Path(tmp);runtime=root/'tests/runtime';runtime.mkdir(parents=True)
+ (runtime/'native-register.php').write_text(before);(runtime/'native-editorial-router.php').write_bytes(router)
+ launch='    docker exec --detach --user "$child_web_uid:$child_web_gid" --env PHP_CLI_SERVER_WORKERS=2 "$fixture_child_wp" php -S 0.0.0.0:8081 -t /var/www/html /tmp/mrn-editorial-router.php\n'
+ amended,proof=m.stage_registration_observer('before\n'+launch+'after\n',root,pathlib.Path(sys.argv[2]))
+ assert amended.count(launch)==1 and amended.index('Registration observer directory')<amended.index(launch)
+ assert amended.count('sha256')==1 and proof['profile_files_modified'] is False
+ consumed=(runtime/'native-register.php').read_text()
+ assert consumed.count('::rest_api_add_site(')==original.count('::rest_api_add_site(')==1
+ assert consumed.count(m.REGISTRATION_REFUSAL)==original.count(m.REGISTRATION_REFUSAL)==1
+ assert consumed.index('::snapshot()')<consumed.index(m.REGISTRATION_REFUSAL)
+ assert consumed.index('::close();')>consumed.index(m.REGISTRATION_REFUSAL)
+ assert consumed.index('::close();')<consumed.index('$site=MRN_MainWP_Operations_API')
+ assert original.split('$output=array();')[0] in consumed
+ assert proof['consumed_registration_sha256']==hashlib.sha256(consumed.encode()).hexdigest()
+ assert proof['observer_sha256']==hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).hexdigest()
+ changed=(runtime/'native-editorial-router.php').read_bytes()
+ assert hashlib.sha256(changed).hexdigest()==m.REGISTRATION_ROUTER_SHA256
+ combined=setup.operational_router(changed)
+ assert combined.count(b"require '/tmp/mrn-seopress-registration.php';\n")==1
+ assert combined.count(b"require '/tmp/mrn-seopress-operational.php';\n")==1
+ assert combined.replace(b"require '/tmp/mrn-seopress-registration.php';\n",b'').replace(b"require '/tmp/mrn-seopress-operational.php';\n",b'')==router
+ try:setup.operational_router(router);raise AssertionError('Old router accepted after early observer composition')
+ except ValueError:pass
+ for value in [b'',router+router,changed]:
+  try:m.registration_observer_router(value);raise AssertionError('Unreviewed router accepted')
+  except ValueError:pass
+ for value,key in [('', 'a'*64),(before+'x','a'*64),(before,'bad'),(before,'A'*64)]:
+  try:m.registration_observer_consumer(value,key);raise AssertionError('Unreviewed registration source accepted')
+  except ValueError:pass
+ control=root/'registration-private';unrelated=root/'unrelated';unrelated.write_bytes(b'unchanged')
+ bootstrap=m.REGISTRATION_BOOTSTRAP.replace(m.REGISTRATION_CONTROL,str(control))
+ actual=subprocess.run(['php','-r',bootstrap,str(os.getuid()),str(os.getgid())],capture_output=True)
+ assert actual.returncode==0,actual.stderr
+ assert control.stat().st_mode&0o777==0o700
+ for name in ['phase','journal.jsonl']:
+  item=control/name;assert item.stat().st_mode&0o777==0o600 and item.stat().st_nlink==1
+ assert (control/'phase').read_bytes()==b'registration\n' and (control/'journal.jsonl').read_bytes()==b''
+ repeated=subprocess.run(['php','-r',bootstrap,str(os.getuid()),str(os.getgid())],capture_output=True)
+ assert repeated.returncode!=0 and (control/'phase').read_bytes()==b'registration\n'
+ assert unrelated.read_bytes()==b'unchanged'
+print(json.dumps({'result':'PASS','original_registration_and_refusal':True,'early_private_custody':True,'exact_router_chain':True,'native_requests':0}))
+`,composer,helper,setup],{encoding:'utf8',timeout:10000,maxBuffer:1048576});
+ assert.equal(result.status,0,result.stderr);
+ assert.deepEqual(JSON.parse(result.stdout),{result:'PASS',original_registration_and_refusal:true,early_private_custody:true,exact_router_chain:true,native_requests:0});
+});

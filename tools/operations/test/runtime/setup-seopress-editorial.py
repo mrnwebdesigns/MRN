@@ -25,9 +25,10 @@ def command(args, timeout=120):
 
 def operational_router(router):
     """Extend only the exact frozen nonproduct router; never WordPress/profile bytes."""
-    need(hashlib.sha256(router).hexdigest() == '26f24ee04f3abbdb7e9b247b65a806df7c72c1ccedca10a99d5f82f618fe5203')
+    need(hashlib.sha256(router).hexdigest() == 'a4ec318acae97cdced00ab6a5d452a53aa2f1f896f380f92ea41556ccccbde9b')
     anchor = b"$root = realpath( $_SERVER['DOCUMENT_ROOT'] ?? '' );"
     need(router.count(anchor) == 1)
+    need(router.count(b"require '/tmp/mrn-seopress-registration.php';\n") == 1)
     return router.replace(anchor, b"require '/tmp/mrn-seopress-operational.php';\n" + anchor)
 
 def main():
