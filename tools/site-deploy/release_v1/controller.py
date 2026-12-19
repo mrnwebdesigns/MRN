@@ -388,6 +388,8 @@ class Controller:
         if self.observed() != state['baseline']:
             raise Blocked('Release changed before activation')
         if current != state['desired']:
+            if not self.fresh(state['backup']):
+                raise Blocked('Backup expired before activate write')
             self.adapter.activate(request, root / 'code.tar', manifest, current, state['backup'], fence)
         if self.observed() != state['desired']:
             raise Blocked('The immutable release could not be read back after activation')
@@ -529,6 +531,8 @@ class Controller:
             self.require_backup(request, backup, fresh=True)
             self.event(state, 'rollback', 'running', rollback_backup=backup)
             if current == state['desired']:
+                if not self.fresh(backup):
+                    raise Blocked('Backup expired before rollback write')
                 self.adapter.rollback(request, state['baseline'], current, backup, fence)
             if self.observed() != state['baseline']:
                 raise Blocked('Previous release was not read back')

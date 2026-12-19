@@ -352,6 +352,50 @@ class Phases(Project):
         self.assertEqual(original['plan_sha256'], fresh['plan_sha256'])
         self.assertEqual(self.run_phase('activate')['phases']['activate']['result'], 'passed')
 
+    def test_dashboard_lease_expires_during_activation_observation(self):
+        self.use_dashboard_backup()
+        self.controller.backup_seconds = 1200
+        self.controller.stale_seconds = 1400
+        self.run_phase('preflight')
+        receipt = self.run_phase('backup')['backup']
+        observed = self.controller.observed
+
+        def slow_observation():
+            current = observed()
+            if self.adapter.calls[-1:] == ['mainwp:inspect']:
+                self.advance(receipt['expires_at'] - self.now)
+            return current
+
+        with patch.object(self.controller, 'observed', side_effect=slow_observation):
+            with self.assertRaisesRegex(Blocked, 'activate did not pass'):
+                self.run_phase('activate')
+        self.assertEqual(self.now, receipt['expires_at'])
+        self.assertNotIn('activate', self.adapter.calls)
+        self.assertEqual(self.adapter.release, BASELINE)
+        self.assertEqual([row['status'] for row in self.snapshots.values()], ['complete'])
+
+    def test_dashboard_lease_expires_during_rollback_journal_write(self):
+        self.use_dashboard_backup()
+        self.controller.backup_seconds = 1200
+        self.controller.stale_seconds = 1400
+        self.activate()
+        current = self.adapter.release
+        event = self.controller.event
+        deadline = self.now + 900
+
+        def slow_event(state, phase, result, **details):
+            event(state, phase, result, **details)
+            if phase == 'rollback' and result == 'running' and 'rollback_backup' in details:
+                self.advance(details['rollback_backup']['expires_at'] - self.now)
+
+        with patch.object(self.controller, 'event', side_effect=slow_event):
+            with self.assertRaisesRegex(Blocked, 'Rollback requires recovery'):
+                self.run_phase('rollback', confirmed=self.target.origin)
+        self.assertEqual(self.now, deadline)
+        self.assertNotIn('rollback', self.adapter.calls)
+        self.assertEqual(self.adapter.release, current)
+        self.assertEqual([row['status'] for row in self.snapshots.values()], ['complete', 'complete'])
+
     def test_dashboard_refuses_hummingbird_or_unclassified_target(self):
         from release_v1.mainwp_backup import MainWPDeploymentBackups
         for classification in (True, None):
