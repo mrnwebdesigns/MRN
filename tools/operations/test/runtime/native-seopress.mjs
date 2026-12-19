@@ -26,7 +26,7 @@ export function seopressRuntimeSources(original, runtime) {
   assert.equal(runtime.provider.commit, seopressProviderCommit);
   assert.equal(runtime.providerFixture.repository, original.provider.repository);
   assert.equal(runtime.providerFixture.commit, '5e5e621759bd4bb596f1c9903ab77936fe087969');
-  assert.equal(runtime.runner.commit, 'b90814c057ac5d36ba7fbb7a4886861bd9f52733');
+  assert.equal(runtime.runner.commit, 'f0cb7971269468d753555ff70d33bf61c05f549d');
   return { ...original, provider: runtime.provider, runner: runtime.runner, providerFixture: runtime.providerFixture };
 }
 
@@ -182,7 +182,7 @@ export function createSeopressRecoveryObserver({ site, baseline, privateDirector
 
 export function captureSeopressEnrollment({ profiles, profile, profileBytes, providerSource, runtimeRunner, gatewayCommit, sourceProof }) {
   assert.equal(profiles.length, 2); assert.deepEqual(profiles.map(p => p.target.field), ['post_title','post_content']);
-  assert.match(gatewayCommit, /^[a-f0-9]{40}$/); assert.equal(runtimeRunner.commit, 'b90814c057ac5d36ba7fbb7a4886861bd9f52733');
+  assert.match(gatewayCommit, /^[a-f0-9]{40}$/); assert.equal(runtimeRunner.commit, 'f0cb7971269468d753555ff70d33bf61c05f549d');
   assert.equal(sourceProof.result, 'PASS'); assert.equal(sourceProof.runtimeFiles, 73);
   assert.equal(sourceProof.sourceCommit, seopressProviderCommit);
   assert.equal(Object.keys(providerSource).filter(path => path !== 'release-source.json').length, 73);

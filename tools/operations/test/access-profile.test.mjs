@@ -56,7 +56,7 @@ test('bounded profile parser, redaction and cleanup failure tests', () => {
 
 test('ordinary integration workflow matches its reviewed checksum and profile stop precedes capture', () => {
   const candidate = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
-  assert.equal(createHash('sha256').update(candidate).digest('hex'), '39b61aa053e7592b2a5505c9c56954fa98c6e34062c79a45b8184e2d16b5d5ad');
+  assert.equal(createHash('sha256').update(candidate).digest('hex'), '4d7edfeb557748bf1f8386c33e3481709f1d1ecc78a38532cd015fb899557aa1');
   // Reverse only the exact protected-editorial/ACF fixture delta in a disposable directory.
   // Both original provenance checks below remain byte-for-byte enforced.
   const directory=mkdtempSync(join(tmpdir(),'mrn-workflow-baseline-'));
@@ -66,7 +66,7 @@ test('ordinary integration workflow matches its reviewed checksum and profile st
     writeFileSync(join(directory,'.github/workflows/operations-ci.yml'),candidate);
     // Remove only the reviewed optional current-SEOPress fixture delta first.
     const seopressPatch=fileURLToPath(new URL('./fixtures/native-seopress-workflow.patch',import.meta.url));
-    assert.equal(createHash('sha256').update(readFileSync(seopressPatch)).digest('hex'), '8607dfc20b207e462633ac0512fa91674314c25f2cda0becf4652d6bf16be20e');
+    assert.equal(createHash('sha256').update(readFileSync(seopressPatch)).digest('hex'), '6a18e3a07e789ca993c6b6f08685c4532804ccad9e8570ce0fb3862a8c220bd4');
     execFileSync('git',['apply','--reverse','--check',seopressPatch],{cwd:directory,stdio:'pipe'});
     execFileSync('git',['apply','--reverse',seopressPatch],{cwd:directory,stdio:'pipe'});
     assert.equal(createHash('sha256').update(readFileSync(join(directory,'.github/workflows/operations-ci.yml'))).digest('hex'), '88029810c1846878aad87070f0e4d1b9fae6de9c33b20a16521f0ec3379f3ae8');

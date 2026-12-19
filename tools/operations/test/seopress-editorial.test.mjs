@@ -43,7 +43,7 @@ test('runtime selection preserves original provider/runner/transport provenance'
   const selected = seopressRuntimeSources(original, runtime);
   assert.deepEqual(original, frozen); assert.deepEqual(selected.transport, original.transport);
   assert.equal(selected.provider.commit, seopressProviderCommit);
-  assert.equal(selected.runner.commit, 'b90814c057ac5d36ba7fbb7a4886861bd9f52733');
+  assert.equal(selected.runner.commit, 'f0cb7971269468d753555ff70d33bf61c05f549d');
   for (const key of ['provider','providerFixture','runner']) {
     const bad = structuredClone(runtime); bad[key].repository = 'other/private';
     assert.throws(() => seopressRuntimeSources(original, bad));
@@ -125,7 +125,7 @@ test('fresh enrollment capture excludes vendor bytes and creates data-only inver
   const profiles=['post_title','post_content'].map(field=>({target:{kind:'post',post_type:'page',post_id:5,field},descriptor:{sha256:hash}}));
   const providerSource=Object.fromEntries(Array.from({length:73},(_,i)=>['file-'+i+'.php',hash]));providerSource['release-source.json']=hash;
   const report=captureSeopressEnrollment({profiles,profile,profileBytes:Buffer.from(JSON.stringify(profile)),providerSource,
-    runtimeRunner:{commit:'b90814c057ac5d36ba7fbb7a4886861bd9f52733'},gatewayCommit:'a'.repeat(40),
+    runtimeRunner:{commit:'f0cb7971269468d753555ff70d33bf61c05f549d'},gatewayCommit:'a'.repeat(40),
     sourceProof:{result:'PASS',runtimeFiles:73,sourceCommit:seopressProviderCommit,releaseStampSha256:hash}});
   assert.equal(report.execute,false);assert.equal(report.protectedSigning,false);assert.equal(report.executionAuthority,false);
   assert.equal(report.inversesExecuted,false);assert.equal(report.backups,0);
