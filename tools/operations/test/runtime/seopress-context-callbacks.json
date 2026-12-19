@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "scope": "expected-exact-recovery-pin-callbacks",
+  "dashboard_commit": "a3f43bdbd3183ae046f9959bb60a6e7aeeb6e160",
+  "child_commit": "68015d3b1fd0ecbbe3122bb076f91ed4590fe56f",
+  "callbacks": [
+    {
+      "hook": "pre_post_update",
+      "priority": 10,
+      "accepted_args": 2,
+      "class": "SEOPress\\Actions\\Admin\\FreezeModifiedDate",
+      "method": "capturePreUpdateDate",
+      "file": "wp-seopress/src/Actions/Admin/FreezeModifiedDate.php",
+      "source_sha256": "8974bda7cff554e5e94d1b52190d7e6bdb04e027d006306a30780b4809ffbfd6"
+    },
+    {
+      "hook": "wp_insert_post_data",
+      "priority": 99,
+      "accepted_args": 2,
+      "class": null,
+      "method": "seopress_filter_post_title",
+      "file": "wp-seopress-pro/inc/admin/redirections/redirections.php",
+      "source_sha256": "7a3bb4d368efe7392a2531a7136a9f24de72dd37f870982db66bb30d923de79e"
+    },
+    {
+      "hook": "wp_insert_post_data",
+      "priority": 9999,
+      "accepted_args": 4,
+      "class": "SEOPress\\Actions\\Admin\\FreezeModifiedDate",
+      "method": "maybePreserveModifiedDate",
+      "file": "wp-seopress/src/Actions/Admin/FreezeModifiedDate.php",
+      "source_sha256": "8974bda7cff554e5e94d1b52190d7e6bdb04e027d006306a30780b4809ffbfd6"
+    },
+    {
+      "hook": "save_post",
+      "priority": 10,
+      "accepted_args": 2,
+      "class": "SEOPress\\Actions\\Admin\\ModuleMetabox",
+      "method": "saveClassicEditorMetaFallback",
+      "file": "wp-seopress/src/Actions/Admin/ModuleMetabox.php",
+      "source_sha256": "0ba06df7309f9824e3301b99b1d468bc3f09c3151053ba67fc41bc5a3f29ff2b"
+    },
+    {
+      "hook": "save_post",
+      "priority": 10,
+      "accepted_args": 2,
+      "class": "SEOPressPro\\Actions\\Admin\\SaveSignificantKeywords",
+      "method": "save",
+      "file": "wp-seopress-pro/src/Actions/Admin/SaveSignificantKeywords.php",
+      "source_sha256": "ecb17317546bea64f6bfaa2c97324e259d696b660865297c1f8c3d14fd49aa6e"
+    },
+    {
+      "hook": "save_post",
+      "priority": 10,
+      "accepted_args": 2,
+      "class": null,
+      "method": "seopress_bulk_quick_edit_301_save_post",
+      "file": "wp-seopress-pro/inc/admin/redirections/redirections.php",
+      "source_sha256": "7a3bb4d368efe7392a2531a7136a9f24de72dd37f870982db66bb30d923de79e"
+    },
+    {
+      "hook": "save_post",
+      "priority": 10,
+      "accepted_args": 2,
+      "class": null,
+      "method": "seopress_schemas_save_metabox",
+      "file": "wp-seopress-pro/inc/admin/schemas/schemas.php",
+      "source_sha256": "6b9ee250662caedad4d0049a96c448b2c4a04ef076de113e2ca5d91d011d7c0e"
+    },
+    {
+      "hook": "save_post",
+      "priority": 10,
+      "accepted_args": 2,
+      "class": null,
+      "method": "seopress_bulk_quick_edit_save_post",
+      "file": "wp-seopress/inc/functions/options-advanced-admin.php",
+      "source_sha256": "d989bc9de5d61f5473ff4cfac641656b036daaf6a60fe5342ef489e357e16d3d"
+    },
+    {
+      "hook": "save_post",
+      "priority": 10,
+      "accepted_args": 1,
+      "class": "MainWP\\Child\\MainWP_Custom_Post_Type",
+      "method": "invalidate_recent_custom_posts_cache_safe",
+      "file": "mainwp-child/class/class-mainwp-custom-post-type.php",
+      "source_sha256": "baecfb10ca6624ef75bc6470819444d2182e295baad2e5c29b62ca2bc4c6bbcc"
+    },
+    {
+      "hook": "save_post",
+      "priority": 20,
+      "accepted_args": 2,
+      "class": null,
+      "method": "seopress_pro_youtube_video_data_save_post",
+      "file": "wp-seopress-pro/inc/functions/helpers-youtube-video.php",
+      "source_sha256": "b1a1ca6410f0dbfc19fb2cf2e33d77deb7b8bc4bbfd87321927ece9e9a93acaf"
+    },
+    {
+      "hook": "wp_after_insert_post",
+      "priority": 20,
+      "accepted_args": 4,
+      "class": null,
+      "method": "seopress_ai_auto_generate_metas",
+      "file": "wp-seopress-pro/inc/functions/options-ai.php",
+      "source_sha256": "a247211c067071e1cde76fd94c7e7dbfb4d8e12b7d41114f77d5bd77cfdebf86"
+    },
+    {
+      "hook": "wp_after_insert_post",
+      "priority": 9999,
+      "accepted_args": 4,
+      "class": "SEOPress\\Actions\\Admin\\FreezeModifiedDate",
+      "method": "maybeRestoreDate",
+      "file": "wp-seopress/src/Actions/Admin/FreezeModifiedDate.php",
+      "source_sha256": "8974bda7cff554e5e94d1b52190d7e6bdb04e027d006306a30780b4809ffbfd6"
+    },
+    {
+      "hook": "transition_post_status",
+      "priority": 10,
+      "accepted_args": 3,
+      "class": null,
+      "method": "seopress_instant_indexing_on_post_publish",
+      "file": "wp-seopress/inc/functions/options-instant-indexing.php",
+      "source_sha256": "a26f9499439460c0b473c3886c3513baf48eb7a7b56a7fa471440f2deec72b7b"
+    },
+    {
+      "hook": "post_updated",
+      "priority": 12,
+      "accepted_args": 3,
+      "class": null,
+      "method": "seopress_watcher_slug_change",
+      "file": "wp-seopress-pro/inc/admin/watchers/post-watcher.php",
+      "source_sha256": "bb4ac7afb669feee0ac22c988492418f6e4f1296d2a25523bc76a4c493d844a1"
+    },
+    {
+      "hook": "seopress_pro_video_sitemap_content",
+      "priority": 5,
+      "accepted_args": 2,
+      "class": null,
+      "method": "seopress_pro_append_page_builders_content",
+      "file": "wp-seopress-pro/inc/functions/helpers-youtube-video.php",
+      "source_sha256": "b1a1ca6410f0dbfc19fb2cf2e33d77deb7b8bc4bbfd87321927ece9e9a93acaf"
+    }
+  ]
+}

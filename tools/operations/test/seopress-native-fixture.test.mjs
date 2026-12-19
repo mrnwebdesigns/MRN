@@ -33,3 +33,102 @@ test('current SEOPress driver rejects missing or substituted configuration befor
     assert.ok(!result.stderr.includes('foreign-private-value'));
   }
 });
+
+const observerGuard = String.raw`declare(strict_types=1);
+$case=$argv[1]??'capture';
+define('ABSPATH',__DIR__.'/');
+define('ARRAY_A','ARRAY_A');
+function wp_json_encode($v,$flags=0){return json_encode($v,$flags);}
+function wp_get_environment_type(){global $case;return $case==='wrong-environment'?'production':'local';}
+function wp_parse_url($v,$part=-1){return parse_url($v,$part);}
+function wp_unslash($v){return stripslashes($v);}
+function is_admin(){global $case;return $case!=='frontend';}
+function wp_doing_ajax(){global $case;return $case!=='not-ajax';}
+function did_action($v){global $case;return $v==='admin_init'?($case==='admin-init'?1:0):($case==='missing-init'&&$v==='init'?0:1);}
+function home_url(){global $case;return str_starts_with($case,'restore-')?'https://wpcontrol.mrndev.io':($case==='wrong-home'?'https://other.example.invalid':'https://child.fixture.example.invalid');}
+function is_wp_error($v){return false;}
+function untrailingslashit($v){return rtrim($v,'/');}
+putenv('MRN_DISPOSABLE_API_FIXTURE='.($case==='not-fixture'?'0':'1'));
+if(str_starts_with($case,'restore-')){define('WP_CLI',true);}else{
+ define('WP_ADMIN',$case!=='admin-false');define('DOING_AJAX',true);
+ if($case==='cli-context'){define('WP_CLI',true);}
+ if($case==='rest-context'){define('REST_REQUEST',true);}
+}
+$_SERVER['REQUEST_METHOD']=$case==='wrong-method'?'GET':'POST';
+$_SERVER['REQUEST_URI']=$case==='wrong-path'?'/':'/wp-admin/admin-ajax.php';
+final class StubFixtureDB {
+ public string $prefix='wp_';
+ public string $last_error='';
+ public array $transactions=[];
+ public function get_var($sql){return '0';}
+ public function query($sql){$this->transactions[]=$sql;return 0;}
+ public function get_results($sql,$mode){
+  global $case;
+  if($sql==='SHOW TABLES'){
+   $names=explode(' ','commentmeta comments links mainwp_child_changes_logs mainwp_child_changes_meta options postmeta posts seopress_ai_conversations seopress_content_analysis seopress_seo_issues seopress_significant_keywords seopress_site_audit_history term_relationships term_taxonomy termmeta terms usermeta users');
+   if($case==='missing-table'){array_pop($names);}
+   if($case==='extra-table'){$names[]='unexpected';}
+   return array_map(fn($x)=>['Tables_in_fixture'=>'wp_'.$x],$names);
+  }
+  if(str_contains($sql,'seopress_significant_keywords')){if(!str_contains($sql,'tf+0e0 AS tf')||!str_contains($sql,'ORDER BY id LIMIT 50001')){throw new RuntimeException('Full precision bounded index query required');}
+   $rows=[['id'=>'1','post_id'=>'1','word'=>'alpha','count'=>'2','tf'=>'0.10000000149011612'],['id'=>'2','post_id'=>'2','word'=>'sentinel','count'=>'3','tf'=>'0.15000000596046448']];
+   return $case==='missing-sentinel-keywords'?array_slice($rows,0,1):$rows;
+  }
+  $id=str_contains($sql,'=1 ')?'1':'2';
+  if(str_contains($sql,'SELECT *')){
+   return [['ID'=>$id,'post_type'=>'page','post_status'=>$case==='draft-sentinel'&&$id==='2'?'draft':'publish','post_password'=>'','post_content'=>'synthetic body','post_title'=>'synthetic '.$id]];
+  }
+  return $case==='missing-sentinel-meta'&&$id==='2'?[]:[['meta_id'=>$id,'post_id'=>$id,'meta_key'=>'synthetic','meta_value'=>"\0\xff untouched"]];
+ }
+}
+$wpdb=new StubFixtureDB;
+$request=['mode'=>'capture','site_id'=>42,'site_url'=>'https://child.fixture.example.invalid','operation_id'=>'11111111-2222-4333-8444-555555555555','digest'=>str_repeat('a',64),'target_id'=>1,'sentinel_id'=>2,'oauth_subject_sha256'=>str_repeat('b',64),'google_subject_sha256'=>str_repeat('c',64)];
+switch($case){
+ case 'not-array':$request=null;break;
+ case 'extra-key':$request['extra']=true;break;
+ case 'missing-key':unset($request['digest']);break;
+ case 'wrong-site':$request['site_url']='https://other.example.invalid';break;
+ case 'bad-uuid':$request['operation_id']='not-uuid';break;
+ case 'bad-hash':$request['digest']=str_repeat('z',64);break;
+ case 'string-id':$request['site_id']='42';break;
+ case 'same-record':$request['sentinel_id']=1;break;
+ case 'negative-id':$request['target_id']=-1;break;
+ case 'huge-id':$request['target_id']=9007199254740992;break;
+ case 'restore-path':
+ case 'restore-nonce':
+ case 'restore-hash':
+ case 'restore-missing':
+  $request['mode']='restore';$request['nonce']='abcdef012345';
+  $request['snapshot_path']='/fixture-private/seopress-preimage-'.$request['operation_id'].'.json';
+  $request['snapshot_sha256']=str_repeat('d',64);
+  if($case==='restore-path'){$request['snapshot_path']='/tmp/unapproved.json';}
+  if($case==='restore-nonce'){$request['nonce']='wrong';}
+  if($case==='restore-hash'){$request['snapshot_sha256']='wrong';}
+}
+$observer=require $argv[2];
+$out=$observer($request);
+if($case==='capture'){
+ assert(($out['schema']??0)===1);assert($out['summary']['counts']['keyword_rows']===2);
+ assert($out['summary']['counts']['sentinel_keywords']===1);assert($out['summary']['counts']['target_keywords']===1);
+ assert(base64_decode($out['data']['target_meta'][0]['meta_value'],true)==="\0\xff untouched");
+ assert(count($out['table_names'])===19);assert(end($wpdb->transactions)==='ROLLBACK');
+ echo json_encode(['case'=>$case,'result'=>'PASS','assertions'=>6,'scope'=>'offline observer serialization guards only'])."\n";
+}else{
+ if(($out['result']??null)!=='FAIL'){throw new RuntimeException('Guard did not reject');}
+ if(in_array($case,['missing-table','extra-table','missing-sentinel-keywords','draft-sentinel','missing-sentinel-meta'],true)&&end($wpdb->transactions)!=='ROLLBACK'){throw new RuntimeException('Read transaction not cleaned');}
+ echo json_encode(['case'=>$case,'result'=>'PASS','rejected_at'=>$out['stage'],'scope'=>'offline observer refusal only'])."\n";
+}
+`;
+const observerCases = [{"case": "capture", "stage": null}, {"case": "not-array", "stage": "input"}, {"case": "extra-key", "stage": "input"}, {"case": "missing-key", "stage": "input"}, {"case": "wrong-site", "stage": "input"}, {"case": "bad-uuid", "stage": "input"}, {"case": "bad-hash", "stage": "input"}, {"case": "string-id", "stage": "input"}, {"case": "same-record", "stage": "input"}, {"case": "negative-id", "stage": "input"}, {"case": "huge-id", "stage": "input"}, {"case": "wrong-environment", "stage": "environment"}, {"case": "not-fixture", "stage": "environment"}, {"case": "wrong-home", "stage": "environment"}, {"case": "frontend", "stage": "environment"}, {"case": "not-ajax", "stage": "environment"}, {"case": "admin-false", "stage": "environment"}, {"case": "cli-context", "stage": "environment"}, {"case": "rest-context", "stage": "environment"}, {"case": "admin-init", "stage": "environment"}, {"case": "missing-init", "stage": "environment"}, {"case": "wrong-method", "stage": "environment"}, {"case": "wrong-path", "stage": "environment"}, {"case": "missing-table", "stage": "capture"}, {"case": "extra-table", "stage": "capture"}, {"case": "missing-sentinel-keywords", "stage": "capture"}, {"case": "draft-sentinel", "stage": "capture"}, {"case": "missing-sentinel-meta", "stage": "capture"}, {"case": "restore-path", "stage": "snapshot"}, {"case": "restore-nonce", "stage": "snapshot"}, {"case": "restore-hash", "stage": "snapshot"}, {"case": "restore-missing", "stage": "snapshot"}];
+
+test('permanent exact recovery observer guards retain private bytes, nineteen tables and fail-closed boundaries', () => {
+  const observer = fileURLToPath(new URL('./runtime/seopress-recovery-observer.php', import.meta.url));
+  for (const item of observerCases) {
+    const result = spawnSync('php', ['-d', 'zend.assertions=1', '-d', 'assert.exception=1', '-r', observerGuard, item.case, observer],
+      { encoding: 'utf8', timeout: 10000, maxBuffer: 1048576, env: { PATH: process.env.PATH } });
+    assert.equal(result.status, 0, item.case + ':' + result.stderr);
+    const report = JSON.parse(result.stdout); assert.equal(report.result, 'PASS'); assert.equal(report.case, item.case);
+    if (item.stage) assert.equal(report.rejected_at, item.stage); else assert.equal(report.assertions, 6);
+    assert.ok(!Object.hasOwn(report, 'data')); assert.match(report.scope, /^offline observer /);
+  }
+});

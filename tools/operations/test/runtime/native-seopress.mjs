@@ -1,0 +1,251 @@
+// Optional existing-fixture qualification only; never an owner-site admission.
+import assert from 'node:assert/strict';
+import { readFileSync, lstatSync, writeFileSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { digest } from '../../src/contracts.mjs';
+
+export const seopressProviderCommit = '32cd685e1d50ae7edce98d553446499e9138e08c';
+export const seopressPublicToggleKeys = Object.freeze(['toggle-titles', 'toggle-xml-sitemap', 'toggle-social',
+  'toggle-google-analytics', 'toggle-instant-indexing', 'toggle-advanced', 'toggle-dublin-core',
+  'toggle-local-business', 'toggle-rich-snippets', 'toggle-breadcrumbs', 'toggle-robots', 'toggle-llms',
+  'toggle-404', 'toggle-bot', 'toggle-inspect-url', 'toggle-ai', 'toggle-ai-assistant']);
+
+export function seopressPublicToggle(value) {
+  assert.ok(value && typeof value === 'object' && !Array.isArray(value), 'SEOPRESS_PUBLIC_TOGGLE_SHAPE');
+  assert.deepEqual(Object.keys(value).sort(), [...seopressPublicToggleKeys].sort(), 'SEOPRESS_PUBLIC_TOGGLE_KEYS');
+  for (const key of seopressPublicToggleKeys) assert.equal(value[key], key === 'toggle-instant-indexing' ? '0' : '1', 'SEOPRESS_PUBLIC_TOGGLE_VALUE');
+  return value;
+}
+
+export function seopressRuntimeSources(original, runtime) {
+  assert.equal(runtime.schema, 1);
+  assert.deepEqual(Object.keys(runtime).sort(), ['provider', 'providerFixture', 'runner', 'schema']);
+  for (const key of ["provider", "runner", "providerFixture"]) assert.deepEqual(Object.keys(runtime[key]).sort(), ["commit", "repository"]);
+  assert.equal(original.provider.repository, runtime.provider.repository);
+  assert.equal(original.runner.repository, runtime.runner.repository);
+  assert.equal(runtime.provider.commit, seopressProviderCommit);
+  assert.equal(runtime.providerFixture.repository, original.provider.repository);
+  assert.equal(runtime.providerFixture.commit, '5e5e621759bd4bb596f1c9903ab77936fe087969');
+  assert.equal(runtime.runner.commit, 'b90814c057ac5d36ba7fbb7a4886861bd9f52733');
+  return { ...original, provider: runtime.provider, runner: runtime.runner, providerFixture: runtime.providerFixture };
+}
+
+export function nativeSeopressPreflightPhp({ siteId, postId, preflightSha256, renderOptions }) {
+  assert.ok(Number.isSafeInteger(siteId) && siteId > 0 && Number.isSafeInteger(postId) && postId > 0);
+  assert.match(preflightSha256, /^[a-f0-9]{64}$/);
+  assert.ok(Array.isArray(renderOptions) && renderOptions.length <= 20
+    && renderOptions.includes('seopress_toggle') && renderOptions.every(x => /^[A-Za-z0-9_]{1,100}$/.test(x) && !/secret|password|credential|token|auth|salt|cron|transient|api_?key|license|cookie|session/i.test(x)));
+  const input = Buffer.from(JSON.stringify({ siteId, postId, renderOptions })).toString('base64');
+  // Only this fixed, checksum-bound fixture function crosses normal MainWP signing.
+  const child = `$p='/tmp/mrn-seopress-preflight.php';if(!is_file($p)||is_link($p)||hash_file('sha256',$p)!=='${preflightSha256}')throw new RuntimeException('Exact read-only fixture preflight required');$f=require $p;$i=json_decode(base64_decode('${input}',true),true);echo wp_json_encode($f($i['siteId'],$i['postId'],$i['renderOptions']));`;
+  return `$s=MRN_MainWP_Operations_API::get_website(${siteId});if(is_wp_error($s)||untrailingslashit($s->url)!=='https://child.fixture.example.invalid')throw new RuntimeException('Exact registered Child required');$ref=wp_generate_uuid4();$r=MRN_MainWP_Code_Transport::fetch_content($s,array('action'=>'run_snippet_v2','request'=>wp_json_encode(array('protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_seopress_preflight','type'=>'R','code'=>base64_decode('${Buffer.from(child).toString('base64')}',true)))));if(is_wp_error($r)||($r['success']??false)!==true||($r['request_ref']??null)!==$ref||($r['status']??null)!=='succeeded'||!empty($r['output_truncated'])||!is_string($r['output']??null))throw new RuntimeException('Signed factory preflight refused');echo $r['output'];`;
+}
+
+export function qualifySeopressPreflight(value, baseline, source) {
+  assert.equal(value.result, 'PASS', 'SEOPRESS_FACTORY_REFUSED');
+  assert.equal(value.sourceCommit, seopressProviderCommit);
+  assert.equal(value.scope, 'signed-native-seopress-factory-preflight-only');
+  assert.equal(value.compatible, true); assert.equal(value.realInspection, true); assert.equal(value.realParity, true);
+  assert.equal(value.closuresInvoked, false); assert.equal(value.protectedEditingQualified, false);
+  assert.equal(value.allTablesUnchanged, true);
+  assert.deepEqual(value.fingerprintsBefore, value.fingerprintsAfter, 'SEOPRESS_PREFLIGHT_MUTATION');
+  const tables = Object.keys(value.fingerprintsBefore).sort();
+  assert.ok(tables.length >= 19 && tables.length <= 120);
+  for (const row of Object.values(value.fingerprintsBefore)) {
+    assert.ok(Number.isSafeInteger(row.rows) && row.rows >= 0 && row.rows <= 50000);
+    assert.match(row.schema_sha256, /^[a-f0-9]{64}$/); assert.match(row.data_sha256, /^[a-f0-9]{64}$/);
+  }
+  for (const suffix of ['seopress_ai_conversations', 'seopress_content_analysis', 'seopress_seo_issues',
+    'seopress_significant_keywords', 'seopress_site_audit_history']) assert.equal(tables.filter(name => name.endsWith(suffix)).length, 1);
+  assert.equal(value.context.requestPath, '/wp-admin/admin-ajax.php');
+  assert.equal(value.context.is_admin, true); assert.equal(value.context.doing_ajax, true);
+  assert.equal(value.context.wp_cli, null); assert.equal(value.context.rest_request, null);
+  assert.equal(value.context.plugins_loaded, 1); assert.equal(value.context.init, 1); assert.equal(value.context.admin_init, 0);
+  const expected = JSON.parse(readFileSync(new URL('./seopress-context-callbacks.json', import.meta.url)));
+  assert.equal(expected.dashboard_commit, 'a3f43bdbd3183ae046f9959bb60a6e7aeeb6e160');
+  assert.equal(expected.child_commit, '68015d3b1fd0ecbbe3122bb076f91ed4590fe56f');
+  const ordered = rows => [...rows].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b), 'en'));
+  assert.deepEqual(ordered(value.context.callbacks), ordered(expected.callbacks), 'SEOPRESS_NATIVE_CALLBACK_DRIFT');
+  assert.equal(baseline.schema, 1); assert.equal(baseline.scenario, 'seopress-10.3-no-external-indexing');
+  assert.equal(baseline.target_id, value.prepared.record_id);
+  assert.ok(baseline.target_keyword_rows > 0 && baseline.unrelated_keyword_rows > 0);
+  assert.equal(baseline.target_keyword_rows, value.prepared.target_count);
+  assert.equal(baseline.unrelated_keyword_rows, value.prepared.row_count - value.prepared.target_count);
+  assert.ok(value.prepared.target_count > 0 && value.prepared.row_count > value.prepared.target_count,
+    'SEOPRESS_NON_TARGET_INDEX_REQUIRED');
+  assert.equal(baseline.public_indexing_toggle, '0'); assert.equal(baseline.mainwp_logging, '0');
+  assert.equal(baseline.production_modified, false); assert.equal(baseline.default_on_scenario_changed, false);
+  assert.equal(source['child/content-seopress-compat.php'], 'f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872');
+  return { result: 'PASS', providerCommit: seopressProviderCommit, protectedEditingQualified: false,
+    exactNativeRecoveryPins: true, actualContext: value.context, tableNames: tables,
+    tableFingerprints: value.fingerprintsAfter, baselineSha256: digest(baseline),
+    targetKeywordRows: value.prepared.target_count, unrelatedKeywordRows: value.prepared.row_count - value.prepared.target_count,
+    readOnlyFactoryPreflight: true, allTablesUnchanged: true, providerSourceMapSha256: digest(source) };
+}
+
+
+export function seopressRecoveryBinding(site, baseline, operation, actor) {
+  assert.equal(site.site_url, 'https://child.fixture.example.invalid');
+  assert.ok(Number.isSafeInteger(site.site_id) && site.site_id > 0);
+  assert.match(operation?.id ?? '', /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+  assert.match(operation?.digest ?? '', /^[a-f0-9]{64}$/);
+  assert.match(actor?.subject ?? '', /^google-oauth2\|[0-9]{1,64}$/);
+  assert.match(actor?.googleSubject ?? '', /^[0-9]{1,64}$/);
+  assert.equal(actor.subject, 'google-oauth2|' + actor.googleSubject);
+  assert.ok(Number.isSafeInteger(baseline.target_id) && baseline.target_id > 0
+    && Number.isSafeInteger(baseline.unrelated_id) && baseline.unrelated_id > 0 && baseline.unrelated_id !== baseline.target_id);
+  return { site_id: site.site_id, site_url: site.site_url, operation_id: operation.id, digest: operation.digest,
+    target_id: baseline.target_id, sentinel_id: baseline.unrelated_id,
+    oauth_subject_sha256: digest(actor.subject), google_subject_sha256: digest(actor.googleSubject) };
+}
+
+export function seopressRestoreReceipt(value, binding, nonce, snapshotSha256, tableCount) {
+  assert.match(nonce, /^[a-f0-9]{12}$/); assert.match(snapshotSha256, /^[a-f0-9]{64}$/);
+  assert.ok(Number.isSafeInteger(tableCount) && tableCount >= 19 && tableCount <= 120);
+  assert.equal(value?.result, 'PASS', 'SEOPRESS_EXACT_RESTORE_REFUSED');
+  assert.equal(value.stage, 'verified'); assert.equal(value.cleanup_verified, true);
+  assert.equal(value.operation_id, binding.operation_id); assert.equal(value.digest, binding.digest);
+  assert.equal(value.site_id, binding.site_id); assert.equal(value.nonce, nonce);
+  assert.equal(value.snapshot_sha256, snapshotSha256); assert.equal(value.restored_tables, tableCount);
+  assert.deepEqual(value.mismatches, []); assert.deepEqual(value.expected, value.observed);
+  assert.match(value.archive_sha256, /^[a-f0-9]{64}$/); assert.match(value.claim_evidence_sha256, /^[a-f0-9]{64}$/);
+  const counts = ['keyword_rows','target_post','target_meta','sentinel_post','sentinel_meta','target_keywords','sentinel_keywords','unrelated_keywords'];
+  const groups = ['keyword_rows','target_post','target_meta','sentinel_post','sentinel_meta'];
+  const columns = ['id','post_id','word','count','tf'];
+  assert.deepEqual(Object.keys(value.observed).sort(), ['counts','hashes','keyword_column_hashes']);
+  assert.deepEqual(Object.keys(value.observed.counts).sort(), counts.sort());
+  assert.deepEqual(Object.keys(value.observed.hashes).sort(), groups.sort());
+  assert.deepEqual(Object.keys(value.observed.keyword_column_hashes).sort(), columns.sort());
+  for (const count of Object.values(value.observed.counts)) assert.ok(Number.isSafeInteger(count) && count >= 0 && count <= 50000);
+  assert.ok(value.observed.counts.sentinel_keywords > 0 && value.observed.counts.unrelated_keywords > 0);
+  for (const hash of [...Object.values(value.observed.hashes), ...Object.values(value.observed.keyword_column_hashes)])
+    assert.match(hash, /^[a-f0-9]{64}$/);
+  // Project only closed metadata. The source snapshot/raw values never enter artifacts.
+  return { result: 'PASS', operationId: binding.operation_id, operationDigest: binding.digest, siteId: binding.site_id,
+    nonceSha256: digest(nonce), archiveSha256: value.archive_sha256, claimEvidenceSha256: value.claim_evidence_sha256,
+    snapshotSha256, restoredTables: value.restored_tables, summary: value.observed, cleanupVerified: true,
+    exactKeywordIdsAndValuesRestored: true, targetAndSentinelPostMetadataRestored: true };
+}
+
+export function createSeopressRecoveryObserver({ site, baseline, privateDirectory, runtimeCli, cli, privateExec, tableCount }) {
+  const parent = lstatSync(privateDirectory);
+  assert.ok(parent.isDirectory() && !parent.isSymbolicLink() && (parent.mode & 0o077) === 0 && parent.uid === process.getuid());
+  const wrapper = readFileSync(runtimeCli, 'utf8');
+  const dashboard = /exec docker exec "(mrn-api-[0-9]+-[0-9]+-cli)" wp /.exec(wrapper)?.[1];
+  assert.ok(dashboard, 'SEOPRESS_OWNED_DASHBOARD_CLI_REQUIRED');
+  const sha = digest(readFileSync(new URL('./seopress-recovery-observer.php', import.meta.url)));
+  const pending = new Map();
+  const invoke = (input, signed) => {
+    const code = `$p='/tmp/mrn-seopress-recovery-observer.php';if(!is_file($p)||is_link($p)||hash_file('sha256',$p)!=='${sha}')throw new RuntimeException('Exact fixture recovery witness required');$f=require $p;echo wp_json_encode($f(json_decode(base64_decode('${Buffer.from(JSON.stringify(input)).toString('base64')}',true),true)));`;
+    if (!signed) return cli(code);
+    return cli(`$s=MRN_MainWP_Operations_API::get_website(${site.site_id});if(is_wp_error($s)||untrailingslashit($s->url)!=='${site.site_url}')throw new RuntimeException('Exact fixture required');$ref=wp_generate_uuid4();$r=MRN_MainWP_Code_Transport::fetch_content($s,array('action'=>'run_snippet_v2','request'=>wp_json_encode(array('protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_seopress_preimage','type'=>'R','code'=>base64_decode('${Buffer.from(code).toString('base64')}',true)))));if(is_wp_error($r)||($r['success']??false)!==true||($r['request_ref']??null)!==$ref||($r['status']??null)!=='succeeded'||!empty($r['output_truncated'])||!is_string($r['output']??null))throw new RuntimeException('Signed preimage capture refused');echo $r['output'];`);
+  };
+  return {
+    capture(operation, actor) {
+      const binding = seopressRecoveryBinding(site, baseline, operation, actor);
+      assert.ok(!pending.has(operation.id), 'SEOPRESS_DUPLICATE_PREIMAGE');
+      const raw = Buffer.from(invoke({ mode: 'capture', ...binding }, true));
+      assert.ok(raw.length > 0 && raw.length <= 1048576);
+      const parsed = JSON.parse(raw);
+      assert.equal(parsed.schema, 1); assert.deepEqual(parsed.binding, binding);
+      const path = join(privateDirectory, `seopress-preimage-${operation.id}.json`);
+      const remote = `/fixture-private/seopress-preimage-${operation.id}.json`;
+      writeFileSync(path, raw, { mode: 0o600, flag: 'wx' });
+      const snapshotSha256 = digest(raw);
+      cli(`if(file_exists('${remote}')||is_link('${remote}'))throw new RuntimeException('Exclusive private snapshot required');`);
+      privateExec('docker', ['cp', path, `${dashboard}:${remote}`], { encoding: 'utf8', stdio: ['ignore','pipe','pipe'], timeout: 30000 });
+      pending.set(operation.id, { binding, path, remote, snapshotSha256 });
+      return { snapshotSha256 };
+    },
+    restore(operation, nonce, actor) {
+      const record = pending.get(operation.id);
+      assert.ok(record, 'SEOPRESS_PREIMAGE_MISSING');
+      assert.match(nonce, /^[a-f0-9]{12}$/);
+      assert.deepEqual(seopressRecoveryBinding(site, baseline, operation, actor), record.binding);
+      const stat = lstatSync(record.path);
+      assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1 && (stat.mode & 0o777) === 0o600 && stat.uid === process.getuid());
+      assert.equal(digest(readFileSync(record.path)), record.snapshotSha256);
+      const proof = JSON.parse(invoke({ mode: 'restore', ...record.binding, nonce,
+        snapshot_path: record.remote, snapshot_sha256: record.snapshotSha256 }, false));
+      return seopressRestoreReceipt(proof, record.binding, nonce, record.snapshotSha256, tableCount);
+    },
+    close() {
+      for (const record of pending.values()) {
+        assert.equal(digest(readFileSync(record.path)), record.snapshotSha256);
+        cli(`$p='${record.remote}';if(!is_file($p)||is_link($p)||hash_file('sha256',$p)!=='${record.snapshotSha256}'||!unlink($p))throw new RuntimeException('Private fixture snapshot cleanup refused');`);
+        unlinkSync(record.path);
+      }
+    },
+  };
+}
+
+
+export function captureSeopressEnrollment({ profiles, profile, profileBytes, providerSource, runtimeRunner, gatewayCommit, sourceProof }) {
+  assert.equal(profiles.length, 2); assert.deepEqual(profiles.map(p => p.target.field), ['post_title','post_content']);
+  assert.match(gatewayCommit, /^[a-f0-9]{40}$/); assert.equal(runtimeRunner.commit, 'b90814c057ac5d36ba7fbb7a4886861bd9f52733');
+  assert.equal(sourceProof.result, 'PASS'); assert.equal(sourceProof.runtimeFiles, 73);
+  assert.equal(sourceProof.sourceCommit, seopressProviderCommit);
+  assert.equal(Object.keys(providerSource).filter(path => path !== 'release-source.json').length, 73);
+  for (const sha of Object.values(providerSource)) assert.match(sha, /^[a-f0-9]{64}$/);
+  assert.equal(providerSource['release-source.json'], sourceProof.releaseStampSha256);
+  const template = structuredClone(profile), files = template.files;
+  delete template.files;
+  seopressPublicToggle(template.fixtures.options.seopress_toggle);
+  let decoded = 0;
+  const manifest = files.map(entry => {
+    assert.deepEqual(Object.keys(entry).sort(), ['content_base64','path']);
+    const bytes = Buffer.from(entry.content_base64, 'base64'); assert.equal(bytes.toString('base64'), entry.content_base64);
+    assert.ok(bytes.length <= 8 * 1048576); decoded += bytes.length;
+    let origin;
+    if (entry.path.startsWith('wp-content/plugins/wp-seopress/')) origin = 'verified-free-10.3-zip';
+    else if (entry.path.startsWith('wp-content/plugins/wp-seopress-pro/')) origin = 'verified-pro-10.3-zip';
+    else if (entry.path.startsWith('wp-content/plugins/mainwp-child/')) origin = 'pinned-mainwp-child-68015d3';
+    else origin = 'pinned-fixture-bootstrap-and-renderer';
+    return { path: entry.path, sha256: digest(bytes), decodedBytes: bytes.length, origin };
+  });
+  assert.ok(decoded <= 44 * 1048576 && profileBytes.length <= 64 * 1048576 && files.length <= 5000);
+  const capture = { schema: 1, scope: 'fresh-seopress-protected-enrollment-candidate-only',
+    executionAuthority: false, execute: false, protectedSigning: false, backups: 0, inversesExecuted: false,
+    gatewayCommit, providerRuntimeCommit: seopressProviderCommit, runnerRuntime: runtimeRunner,
+    sourceProof, providerSourceHashes: providerSource, profiles: structuredClone(profiles),
+    privateProfileSha256: digest(profileBytes), profileTemplate: template, profileFileManifest: manifest,
+    resourceUsage: { decodedBytes: decoded, serializedBytes: profileBytes.length, files: files.length,
+      decodedLimitBytes: 44 * 1048576, serializedLimitBytes: 64 * 1048576, perFileLimitBytes: 8 * 1048576 },
+    reconstruction: { fixtureCommit: '5e5e621759bd4bb596f1c9903ab77936fe087969',
+      gatewaySetup: 'tools/operations/test/runtime/setup-seopress-editorial.py',
+      gatewaySeed: 'tools/operations/test/runtime/seopress-editorial-child.php',
+      fixtureComposerSha256: '5621be1a086b26be3816c988d784071a14db171a2142cb89c6e4ed67f52eda19',
+      nativeImagePatchSha256: 'c00107fdbefaa4cd72e58c0e41de1ac1ecc43635d674c1eb61a51dc2a962a1b2',
+      dashboardCommit: 'a3f43bdbd3183ae046f9959bb60a6e7aeeb6e160', childCommit: '68015d3b1fd0ecbbe3122bb076f91ed4590fe56f',
+      archives: [{ name: 'wp-seopress.10.3.zip', sha256: '6000bd2e1f1c6092414b2b1d6045c425a9b5fd0ec05c558c8b876e6b2e4d03c8' },
+        { name: 'wp-seopress-pro-10-3.zip', sha256: '809e10586aa13de117bdc049fb8e0c7beabe66caab13c69c766b644f3db239e3' }] },
+    forwardVectors: [], inverseExpectations: [], actualQaReferences: [] };
+  assert.ok(Buffer.byteLength(JSON.stringify(capture)) <= 4 * 1048576);
+  assert.ok(!/(?:content|context|source)_base64/.test(JSON.stringify(capture)));
+  return capture;
+}
+
+export function recordSeopressForward(capture, request, evidence) {
+  assert.equal(capture.executionAuthority, false); assert.equal(capture.execute, false); assert.equal(capture.protectedSigning, false);
+  assert.equal(request.kind, 'content'); assert.equal(request.site_url, 'https://child.fixture.example.invalid');
+  assert.equal(request.rollback_operation_id, null);
+  assert.ok(['post_title','post_content'].includes(request.target.field));
+  assert.ok(!capture.forwardVectors.some(x => x.target.field === request.target.field));
+  const vector = { schema: request.schema, kind: request.kind, target: request.target, site_id: request.site_id,
+    site_url: request.site_url, before_snapshot: request.before_snapshot, new_value: request.new_value,
+    before_sha256: request.before_sha256, candidate_sha256: request.candidate_sha256,
+    profile: request.profile, runtime_url: request.runtime_url, affected_paths: request.affected_paths,
+    stable_selector: request.stable_selector, migration_artifact_sha256: request.migration_artifact.sha256 };
+  const candidate = { ...structuredClone(request.before_snapshot), [request.target.field]: request.new_value };
+  capture.forwardVectors.push(vector);
+  capture.inverseExpectations.push({ scope: 'DATA-ONLY-NOT-EXECUTED', requiresFreshProtectedForwardOperation: true,
+    target: request.target, expected_before_snapshot: candidate, expected_new_value: request.before_snapshot[request.target.field],
+    expected_before_sha256: request.candidate_sha256, expected_candidate_sha256: request.before_sha256,
+    profile: request.profile, runtime_url: request.runtime_url, affected_paths: request.affected_paths, stable_selector: request.stable_selector });
+  assert.match(evidence.reportSha256, /^[a-f0-9]{64}$/); assert.match(evidence.qualificationSha256, /^[a-f0-9]{64}$/);
+  assert.match(evidence.lifecycleSha256, /^[a-f0-9]{64}$/);
+  assert.ok(Number.isSafeInteger(evidence.parentRunId) && evidence.parentRunId > 0);
+  capture.actualQaReferences.push({ field: request.target.field, ...evidence });
+  assert.ok(!/(?:content|context|source)_base64/.test(JSON.stringify(capture)));
+  assert.ok(Buffer.byteLength(JSON.stringify(capture)) <= 4 * 1048576);
+}

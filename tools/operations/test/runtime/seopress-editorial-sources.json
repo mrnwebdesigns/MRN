@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "provider": {
+    "repository": "mrnwebdesigns/mrn-mainwp-operations-api",
+    "commit": "32cd685e1d50ae7edce98d553446499e9138e08c"
+  },
+  "runner": {
+    "repository": "mrnwebdesigns/mrn-code-qa-runner",
+    "commit": "b90814c057ac5d36ba7fbb7a4886861bd9f52733"
+  },
+  "providerFixture": {
+    "repository": "mrnwebdesigns/mrn-mainwp-operations-api",
+    "commit": "5e5e621759bd4bb596f1c9903ab77936fe087969"
+  }
+}

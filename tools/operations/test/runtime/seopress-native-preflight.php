@@ -1,0 +1,199 @@
+<?php
+/**
+ * Fixed read-only factory/context gate for the actual signed recovery fixture.
+ *
+ * @package MRN_MainWP_Fixture
+ */
+
+return static function ( $site_id, $post_id, $render_options ) {
+	if ( getenv( 'MRN_DISPOSABLE_API_FIXTURE' ) !== '1' || wp_get_environment_type() !== 'local' || untrailingslashit( home_url() ) !== 'https://child.fixture.example.invalid' || DB_NAME !== 'wordpress_child' || ! is_int( $site_id ) || $site_id < 1 || ! is_int( $post_id ) || $post_id < 1 || ! is_array( $render_options ) ) {
+		throw new RuntimeException( 'Owned native recovery fixture required.' ); }
+	global $wpdb;
+	// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only a parsed request path is observed, never forwarded.
+	$request_uri = isset( $_SERVER['REQUEST_URI'] ) && is_string( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
+	$stage       = 'source-integrity';
+	$pins        = array(
+		'mrn-seopress-helper.php' => 'f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872',
+		'mrn-seopress-posts.php'  => '4336234f588fa7192a46429c775daa75b7b99776f70df1274419b93920cab6b3',
+		'mrn-content-parity.php'  => '0edd7d26728a8215d65a4f4c259e50c7c1899b914e6bc11e0d63b01106a2b4e7',
+	);
+	foreach ( $pins as$name => $sha ) {
+		$p = '/tmp/' . $name;
+		if ( ! is_file( $p ) || is_link( $p ) || hash_file( 'sha256', $p ) !== $sha ) {
+			throw new RuntimeException( 'Pinned source required' );
+		}
+	}
+	$fingerprint = static function () use ( $wpdb ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Independent complete table inventory must not use cached data.
+		$tables = $wpdb->get_col( 'SHOW TABLES' );
+		if ( ! is_array( $tables ) || count( $tables ) > 120 ) {
+			throw new RuntimeException( 'Table budget' );
+		}
+		sort( $tables, SORT_STRING );
+		$out = array();
+		foreach ( $tables as$t ) {
+			if ( ( ! preg_match( '/^[A-Za-z0-9_]+$/D', $t ) || strpos( $t, $wpdb->prefix ) !== 0 ) ) {
+				throw new RuntimeException( 'Table namespace' );
+			}
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- SHOW CREATE reads the existing schema without DDL.
+			$create = $wpdb->get_row( $wpdb->prepare( 'SHOW CREATE TABLE %i', $t ), ARRAY_N );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Exact uncached rows establish the no-mutation baseline.
+			$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i', $t ), ARRAY_A );
+			if ( ! is_array( $rows ) || count( $rows ) > 50000 || $wpdb->last_error ) {
+				throw new RuntimeException( 'Table fingerprint' );
+			}
+			$hashes = array_map(
+				static function ( $r ) {
+					return hash( 'sha256', wp_json_encode( $r, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) );
+				},
+				$rows
+			);
+			sort( $hashes, SORT_STRING );
+			$out[ $t ] = array(
+				'rows'          => count( $rows ),
+				'schema_sha256' => hash( 'sha256', $create[1] ),
+				'data_sha256'   => hash( 'sha256', implode( '\n', $hashes ) ),
+			);
+		}
+		return $out;
+	};
+	$before      = $fingerprint();
+	$started     = microtime( true );
+	try {
+		$stage               = 'real-inspection';
+		$mrn_content_measure = require '/tmp/raw-content-parity-68.php';
+		$runner              = ( static function () use ( $mrn_content_measure ) {
+			return require '/tmp/raw-content-posts-68.php';
+		} )();
+		$request             = array(
+			'mode'     => 'inspect',
+			'site_id'  => $site_id,
+			'site_url' => 'https://child.fixture.example.invalid',
+			'target'   => array(
+				'kind'      => 'post',
+				'post_type' => 'page',
+				'post_id'   => $post_id,
+				'field'     => 'post_title',
+			),
+		);
+		$inspection          = $runner( $request );
+		if ( ( $inspection['success'] ?? false ) !== true ) {
+			throw new RuntimeException( 'Real inspect refused' );
+		}
+		$stage    = 'real-parity';
+		$measured = $mrn_content_measure( $post_id, $render_options );
+		if ( ( $measured['success'] ?? false ) !== true ) {
+			throw new RuntimeException( 'Real parity refused' );
+		}
+		$request['mode']           = 'normalize';
+		$request['new_value']      = 'Reviewed current SEOPress title';
+		$request['parity_sha256']  = $measured['sha256'];
+		$request['parity_options'] = $render_options;
+		$stage                     = 'read-only-helper-factory';
+		$factory                   = require '/tmp/signed-compat-32cd.php';
+		$compat                    = $factory( $request, $inspection );
+		$result                    = array(
+			'result'          => is_array( $compat ) ? 'PASS' : 'FAIL',
+			'stage'           => $stage,
+			'compatible'      => is_array( $compat ),
+			'prepared'        => is_array( $compat ) ? $compat['prepared'] : null,
+			'realInspection'  => true,
+			'realParity'      => true,
+			'elapsedSeconds'  => microtime( true ) - $started,
+			'closuresInvoked' => false,
+		);
+	} catch ( Throwable $e ) {
+		$result = array(
+			'result'             => 'FAIL',
+			'stage'              => $stage,
+			'errorClass'         => get_class( $e ),
+			'errorMessageSha256' => hash( 'sha256', $e->getMessage() ),
+			'sourceLine'         => $e->getLine(),
+			'sourceBasename'     => basename( $e->getFile() ),
+		);
+	}
+	$after                        = $fingerprint();
+	$result['fingerprintsBefore'] = $before;
+	$result['fingerprintsAfter']  = $after;
+	$result['allTablesUnchanged'] = $before === $after;
+	if ( ! $result['allTablesUnchanged'] ) {
+		$result['result'] = 'FAIL';
+	}
+	$result['scope']        = 'signed-native-seopress-factory-preflight-only';
+	$result['sourceCommit'] = '32cd685e1d50ae7edce98d553446499e9138e08c';
+	$result['requestPath']  = wp_parse_url( $request_uri, PHP_URL_PATH );
+	$result['isAdmin']      = is_admin();
+	$result['doingAjax']    = wp_doing_ajax();
+	$tags                   = array( 'pre_post_update', 'wp_insert_post_data', 'save_post', 'save_post_page', 'wp_after_insert_post', 'transition_post_status', 'post_updated', 'edit_post', 'edit_post_page', 'wp_insert_post', 'publish_page', 'publish_post', 'seopress_pro_significant_kw_render_content', 'seopress_pro_significant_kw_disable_shortcode', 'seopress_pro_significant_kw_content', 'seopress_pro_minimum_length_content_linking', 'seopress_pro_stop_words_languages_supported_keywords', 'seopress_pro_significant_keyword_min_length', 'seopress_pro_video_sitemap_content', 'seopress_pro_youtube_video_autofill', 'seopress_watcher_slug_change_can_create_notification', 'seopress_automatic_redirect_cpt', 'the_post', 'sanitize_text_field' );
+	foreach ( array( 'post_title', 'post_content', 'post_excerpt', 'post_name' ) as $f ) {
+		$tags[] = $f . '_save_pre';
+		$tags[] = 'pre_' . $f;
+	} $tags    = array_unique( $tags );
+	$callbacks = array();
+	$core      = 0;
+	global $wp_filter;
+	foreach ( $tags as $tag ) {
+		if ( ! isset( $wp_filter[ $tag ] ) ) {
+			continue;
+		}
+		foreach ( $wp_filter[ $tag ]->callbacks as $priority => $entries ) {
+			foreach ( $entries as $entry ) {
+				$f          = $entry['function'];
+					$class  = null;
+					$method = null;
+				try {
+					if ( is_array( $f ) ) {
+								$class = is_object( $f[0] ) ? get_class( $f[0] ) : $f[0];
+						$method        = $f[1];
+						$r             = new ReflectionMethod( $class, $method );
+					} elseif ( is_string( $f ) && strpos( $f, '::' ) !== false ) {
+						list($class, $method) = explode( '::', $f, 2 );
+						$r                    = new ReflectionMethod( $class, $method );
+					} elseif ( is_object( $f ) && ! ( $f instanceof Closure ) ) {
+						$class  = get_class( $f );
+						$method = '__invoke';
+						$r      = new ReflectionMethod( $class, $method );
+					} else {
+						$r      = new ReflectionFunction( $f );
+						$method = is_string( $f ) ? $f : 'closure';
+					}
+					$file = $r->getFileName();
+					if ( ! $file || strpos( $file, WP_PLUGIN_DIR . '/' ) !== 0 ) {
+						++$core;
+						continue;
+					}
+					$callbacks[] = array(
+						'hook'          => $tag,
+						'priority'      => (int) $priority,
+						'accepted_args' => (int) $entry['accepted_args'],
+						'class'         => $class,
+						'method'        => $method,
+						'file'          => substr( $file, strlen( WP_PLUGIN_DIR ) + 1 ),
+						'source_sha256' => hash_file( 'sha256', $file ),
+					);
+					if ( count( $callbacks ) > 100 ) {
+						throw new RuntimeException( 'Context callback budget exceeded' );
+					}
+				} catch ( ReflectionException $e ) {
+					throw new RuntimeException( 'Context reflection unavailable' );
+				}
+			}
+		}
+	}
+	$result['context']                   = array(
+		'requestPath'    => wp_parse_url( $request_uri, PHP_URL_PATH ),
+		'is_admin'       => is_admin(),
+		'doing_ajax'     => wp_doing_ajax(),
+		'wp_cli'         => defined( 'WP_CLI' ) ? WP_CLI : null,
+		'rest_request'   => defined( 'REST_REQUEST' ) ? REST_REQUEST : null,
+		'sapi'           => PHP_SAPI,
+		'php'            => PHP_VERSION,
+		'wordpress'      => get_bloginfo( 'version' ),
+		'plugins_loaded' => did_action( 'plugins_loaded' ),
+		'init'           => did_action( 'init' ),
+		'admin_init'     => did_action( 'admin_init' ),
+		'callbacks'      => $callbacks,
+	);
+	$result['protectedEditingQualified'] = false;
+	return $result;
+};

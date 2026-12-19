@@ -1,0 +1,152 @@
+diff --git a/.github/workflows/operations-ci.yml b/.github/workflows/operations-ci.yml
+index a31880b5..421613f8 100644
+--- a/.github/workflows/operations-ci.yml
++++ b/.github/workflows/operations-ci.yml
+@@ -24,6 +24,10 @@ on:
+         description: Use the approved licensed Flexible Content fixture instead of core title/body
+         type: boolean
+         default: false
++      editorial_seopress:
++        description: Use the exact private SEOPress 10.3 supported no-external-indexing disposable fixture
++        type: boolean
++        default: false
+       editorial_ssh:
+         description: Use the private owned SSH content transport; existing execution review still applies
+         type: boolean
+@@ -808,6 +812,8 @@ jobs:
+         id: sources
+         env:
+           EDITORIAL_PROTECTED_QA: ${{ inputs.editorial_protected_qa }}
++          EDITORIAL_SEOPRESS: ${{ inputs.editorial_seopress }}
++          EDITORIAL_EXECUTE: ${{ inputs.editorial_execute }}
+         run: |
+           node --input-type=module <<'JS'
+           import { readFileSync, appendFileSync } from 'node:fs';
+@@ -832,6 +838,25 @@ jobs:
+             assert.equal(entry.repository, repository); assert.match(entry.commit, /^[a-f0-9]{40}$/);
+             appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${entry.commit}\n`);
+           }
++          const seo = process.env.EDITORIAL_SEOPRESS ?? 'false';
++          assert.ok(['true','false'].includes(seo));
++          const execute = process.env.EDITORIAL_EXECUTE ?? 'false';
++          assert.ok(['true','false'].includes(execute));
++          if (seo === 'true' && execute === 'true') assert.equal(process.env.EDITORIAL_PROTECTED_QA, 'true');
++          if (seo === 'true') {
++            const runtime = JSON.parse(readFileSync('tools/operations/test/runtime/seopress-editorial-sources.json'));
++            assert.equal(runtime.schema, 1);
++            assert.deepEqual(Object.keys(runtime).sort(), ['provider','providerFixture','runner','schema']);
++            for (const [name, repository] of [['provider','mrnwebdesigns/mrn-mainwp-operations-api'], ['runner','mrnwebdesigns/mrn-code-qa-runner'], ['providerFixture','mrnwebdesigns/mrn-mainwp-operations-api']]) {
++              assert.deepEqual(Object.keys(runtime[name]).sort(), ['commit','repository']);
++              assert.equal(runtime[name].repository, repository); assert.match(runtime[name].commit, /^[a-f0-9]{40}$/);
++            }
++            assert.equal(runtime.provider.commit, '32cd685e1d50ae7edce98d553446499e9138e08c');
++            assert.equal(runtime.runner.commit, 'b90814c057ac5d36ba7fbb7a4886861bd9f52733');
++            assert.equal(runtime.providerFixture.commit, '5e5e621759bd4bb596f1c9903ab77936fe087969');
++            appendFileSync(process.env.GITHUB_OUTPUT, `runtimeProvider=${runtime.provider.commit}\nruntimeRunner=${runtime.runner.commit}\n`);
++            if (a.providerFixture === undefined) appendFileSync(process.env.GITHUB_OUTPUT, `providerFixture=${runtime.providerFixture.commit}\n`);
++          }
+           if (a.providerFixture !== undefined) {
+             assert.equal(process.env.EDITORIAL_PROTECTED_QA, 'true');
+             assert.deepEqual(Object.keys(a.providerFixture).sort(), ['commit','repository']);
+@@ -851,10 +876,23 @@ jobs:
+             mrn-mainwp-operations-api
+             mrn-code-qa-runner
+           permission-contents: read
++      - name: Retrieve only the approved job-private SEOPress fixtures
++        id: seopress-fixture
++        if: inputs.editorial_seopress
++        env:
++          GH_TOKEN: ${{ steps.source-token.outputs.token }}
++          GH_DEBUG: ''
++          MRN_DISPOSABLE_EDITORIAL_SEOPRESS: '1'
++          MRN_DISPOSABLE_PROTECTED_QA: ${{ inputs.editorial_protected_qa && '1' || '0' }}
++          MRN_EDITORIAL_PREVIEW_ONLY: ${{ inputs.editorial_execute && '0' || '1' }}
++          MRN_DISPOSABLE_CONTENT_SSH: ${{ inputs.editorial_ssh && '1' || '0' }}
++          MRN_PHASE3_SEOPRESS_FREE_ASSET_ID: ${{ vars.MRN_PHASE3_SEOPRESS_FREE_ASSET_ID }}
++          MRN_PHASE3_SEOPRESS_PRO_ASSET_ID: ${{ vars.MRN_PHASE3_SEOPRESS_PRO_ASSET_ID }}
++        run: python3 tools/operations/test/runtime/stage-seopress-private-fixtures.py
+       - uses: actions/checkout@v4
+         with:
+           repository: mrnwebdesigns/mrn-mainwp-operations-api
+-          ref: ${{ steps.sources.outputs.provider }}
++          ref: ${{ steps.sources.outputs.runtimeProvider || steps.sources.outputs.provider }}
+           token: ${{ steps.source-token.outputs.token }}
+           path: .runtime/editorial-provider
+           persist-credentials: false
+@@ -869,7 +907,7 @@ jobs:
+       - uses: actions/checkout@v4
+         with:
+           repository: mrnwebdesigns/mrn-code-qa-runner
+-          ref: ${{ steps.sources.outputs.runner }}
++          ref: ${{ steps.sources.outputs.runtimeRunner || steps.sources.outputs.runner }}
+           token: ${{ steps.source-token.outputs.token }}
+           path: .runtime/runner
+           persist-credentials: false
+@@ -905,13 +943,16 @@ jobs:
+       - name: Exercise MCP previews or independently approved disposable edits
+         env:
+           EDITORIAL_PROVIDER_FIXTURE: ${{ steps.sources.outputs.providerFixture }}
+-          EDITORIAL_PROVIDER_COMMIT: ${{ steps.sources.outputs.provider }}
++          EDITORIAL_PROVIDER_COMMIT: ${{ steps.sources.outputs.runtimeProvider || steps.sources.outputs.provider }}
+           EDITORIAL_EXECUTE: ${{ inputs.editorial_execute }}
+           EDITORIAL_PROTECTED_QA: ${{ inputs.editorial_protected_qa }}
+           MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY: ${{ inputs.editorial_protected_qa && secrets.MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY || '' }}
+           EDITORIAL_ACF: ${{ inputs.editorial_acf }}
++          EDITORIAL_SEOPRESS: ${{ inputs.editorial_seopress }}
+           EDITORIAL_SSH: ${{ inputs.editorial_ssh }}
+           MRN_DISPOSABLE_ACF_PRO_ARCHIVE: ${{ steps.acf-fixture.outputs.archive }}
++          MRN_DISPOSABLE_SEOPRESS_FREE_ARCHIVE: ${{ steps.seopress-fixture.outputs.free_archive }}
++          MRN_DISPOSABLE_SEOPRESS_PRO_ARCHIVE: ${{ steps.seopress-fixture.outputs.pro_archive }}
+         run: |
+           set -euo pipefail
+           umask 077
+@@ -932,6 +973,14 @@ jobs:
+           JS_NATIVE_IMAGE
+           fi
+           [[ "$EDITORIAL_ACF" == true || "$EDITORIAL_ACF" == false ]]
++          [[ "$EDITORIAL_SEOPRESS" == true || "$EDITORIAL_SEOPRESS" == false ]]
++          if [[ "$EDITORIAL_SEOPRESS" == true ]]; then
++            [[ "$EDITORIAL_ACF" == false && "$EDITORIAL_SSH" == false && -n "$EDITORIAL_PROVIDER_FIXTURE" ]]
++            [[ -n "$MRN_DISPOSABLE_SEOPRESS_FREE_ARCHIVE" && -n "$MRN_DISPOSABLE_SEOPRESS_PRO_ARCHIVE" ]]
++            export MRN_DISPOSABLE_EDITORIAL_SEOPRESS=1
++          else
++            [[ -z "$MRN_DISPOSABLE_SEOPRESS_FREE_ARCHIVE" && -z "$MRN_DISPOSABLE_SEOPRESS_PRO_ARCHIVE" ]]
++          fi
+           [[ "$EDITORIAL_SSH" == true || "$EDITORIAL_SSH" == false ]]
+           if [[ "$EDITORIAL_SSH" == true ]]; then export MRN_DISPOSABLE_CONTENT_SSH=1; fi
+           if [[ "$EDITORIAL_ACF" == true ]]; then
+@@ -956,7 +1005,9 @@ jobs:
+           export MRN_GATEWAY_NATIVE_QA_EVIDENCE="$RUNNER_TEMP/native-editorial-qa"
+           export MRN_EDITORIAL_PREVIEW_ONLY=1
+           if [[ "$EDITORIAL_EXECUTE" == true ]]; then export MRN_EDITORIAL_PREVIEW_ONLY=0; fi
+-          if [[ -n "$EDITORIAL_PROVIDER_FIXTURE" ]]; then
++          if [[ "$EDITORIAL_SEOPRESS" == true ]]; then
++            python3 tools/operations/test/runtime/prepare-seopress-editorial.py --provider-root "$PWD/.runtime/editorial-provider" --fixture-root "$PWD/.runtime/editorial-provider-fixture" --runner-root "$PWD/.runtime/runner" --candidate-commit "$EDITORIAL_PROVIDER_COMMIT"
++          elif [[ -n "$EDITORIAL_PROVIDER_FIXTURE" ]]; then
+             [[ "$EDITORIAL_PROTECTED_QA" == true && "$EDITORIAL_SSH" == false ]]
+             python3 .runtime/editorial-provider/tests/runtime/prepare-editorial-compat.py --fixture-root "$PWD/.runtime/editorial-provider-fixture" --runner-root "$PWD/.runtime/runner" --candidate-commit "$EDITORIAL_PROVIDER_COMMIT"
+           else
+@@ -1002,3 +1053,23 @@ jobs:
+           assert p.is_dir() and not p.is_symlink()
+           shutil.rmtree(p)
+           PY_CLEAN
++      - name: Remove this job's private SEOPress archives
++        if: always() && steps.seopress-fixture.outputs.private_dir != ''
++        env:
++          MRN_PRIVATE_FIXTURE_DIR: ${{ steps.seopress-fixture.outputs.private_dir }}
++        run: |
++          python3 - <<'PY_CLEAN'
++          import os, pathlib, re, stat
++          root = pathlib.Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
++          p = pathlib.Path(os.environ['MRN_PRIVATE_FIXTURE_DIR'])
++          assert p.parent == root and re.fullmatch(r'mrn-private-fixtures\.[A-Za-z0-9_]{8}', p.name)
++          info = p.lstat()
++          assert stat.S_ISDIR(info.st_mode) and not p.is_symlink() and info.st_uid == os.getuid() and (info.st_mode & 0o777) == 0o700
++          for entry in p.iterdir():
++              info = entry.lstat()
++              assert entry.name in ['wp-seopress.10.3.zip','wp-seopress-pro-10-3.zip']
++              assert stat.S_ISREG(info.st_mode) and not entry.is_symlink() and info.st_nlink == 1
++              assert info.st_uid == os.getuid() and (info.st_mode & 0o777) == 0o600
++              entry.unlink()
++          p.rmdir()
++          PY_CLEAN
