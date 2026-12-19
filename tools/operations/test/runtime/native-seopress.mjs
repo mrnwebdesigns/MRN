@@ -100,6 +100,92 @@ export function seopressOptionsObservation(baseline,afterReads,afterInterval,ela
     differences:{afterSevenReads:difference(afterReads),afterObservation:difference(afterInterval)}};
 }
 
+export const seopressCoreSources = Object.freeze({
+  'theme.php':'b32dd01a7df72ad34fd6770ace7db730759fc0e5bd06b9ed82a3c7c92da428e9',
+  'global-styles-and-settings.php':'45b501595e73a72b29719b141ff27b8c8b926409052f3e6ec6c5e957bdbaddfb'
+});
+const cacheWriters = {
+  'theme_mods_mrn-qa-fixture':{function:'wp_get_custom_css_post',source:'theme.php',sourceSha256:seopressCoreSources['theme.php']},
+  '_transient_wp_styles_for_blocks':{function:'wp_add_global_styles_for_blocks',source:'global-styles-and-settings.php',sourceSha256:seopressCoreSources['global-styles-and-settings.php']}
+};
+function frameCheck(frame) {
+  seopressOptionSnapshot(frame.optionSnapshot);
+  const tables=Object.keys(frame.tableFingerprints).sort();assert.equal(tables.length,19);
+  const options=tables.filter(x=>x.endsWith('_options'));assert.equal(options.length,1);
+  assert.equal(frame.tableFingerprints[options[0]].rows,Object.keys(frame.optionSnapshot).length);
+  assert.match(frame.optionSchema.templateSha256,/^[a-f0-9]{64}$/);
+  assert.ok(Number.isSafeInteger(frame.optionSchema.autoIncrement)&&frame.optionSchema.autoIncrement>Math.max(...Object.values(frame.optionSnapshot).map(x=>x[0])));
+  for(const role of ['child','dashboard'])assert.ok(Array.isArray(frame.operationalJournal[role])&&frame.operationalJournal[role].length<=512);
+  return options[0];
+}
+export function qualifySeopressWarmup(before,after) {
+  const options=frameCheck(before);assert.equal(frameCheck(after),options);
+  assert.deepEqual(Object.keys(before.tableFingerprints).sort(),Object.keys(after.tableFingerprints).sort());
+  for(const table of Object.keys(before.tableFingerprints))if(table!==options)assert.deepEqual(after.tableFingerprints[table],before.tableFingerprints[table],'SEOPRESS_WARMUP_PROTECTED_TABLE');
+  assert.deepEqual(after.optionSchema,before.optionSchema);
+  assert.equal(after.tableFingerprints[options].schema_sha256,before.tableFingerprints[options].schema_sha256);
+  const difference=seopressOptionDifference(before.optionSnapshot,after.optionSnapshot);
+  assert.deepEqual(difference.added,[]);assert.deepEqual(difference.removed,[]);
+  assert.deepEqual(difference.changed.map(x=>x.name).sort(),Object.keys(cacheWriters).sort());
+  assert.deepEqual(after.operationalJournal.dashboard,before.operationalJournal.dashboard);
+  assert.deepEqual(after.operationalJournal.child.slice(0,before.operationalJournal.child.length),before.operationalJournal.child);
+  const events=after.operationalJournal.child.slice(before.operationalJournal.child.length);
+  assert.equal(events.length,2);
+  for(const change of difference.changed){
+    const matches=events.filter(x=>x.cacheName===change.name);assert.equal(matches.length,1);
+    const event=matches[0];assert.deepEqual(Object.keys(event).sort(),['after','before','cacheName','kind','optionNameSha256','writer']);
+    assert.equal(event.kind,'updated');assert.equal(event.optionNameSha256,digest(change.name));
+    assert.deepEqual(event.before,change.before);assert.deepEqual(event.after,change.after);assert.deepEqual(event.writer,cacheWriters[change.name]);
+    assert.equal(change.before[0],change.after[0]);assert.equal(change.before[4],change.after[4]);
+  }
+  const mods=difference.changed.find(x=>x.name==='theme_mods_mrn-qa-fixture');
+  assert.equal(mods.before[1],38);assert.equal(mods.before[2],digest('a:1:{s:18:"nav_menu_locations";a:0:{}}'));
+  assert.equal(mods.after[1],69);assert.equal(mods.after[2],digest('a:2:{s:18:"nav_menu_locations";a:0:{}s:18:"custom_css_post_id";i:-1;}'));
+  return {result:'PASS',scope:'prebaseline-genuine-frontend-cache-initialization',httpGetCount:1,
+    sourceBytes:seopressCoreSources,before,after,changes:difference,onlyTwoLazyCacheRowsChanged:true};
+}
+export function qualifySeopressOperationalChanges(before,after,siteId) {
+  const options=frameCheck(before);assert.equal(frameCheck(after),options);
+  assert.deepEqual(Object.keys(after.tableFingerprints).sort(),Object.keys(before.tableFingerprints).sort());
+  for(const table of Object.keys(before.tableFingerprints))if(table!==options)assert.deepEqual(after.tableFingerprints[table],before.tableFingerprints[table],'SEOPRESS_PROTECTED_TABLE_MUTATION');
+  assert.deepEqual(after.optionSchema.templateSha256,before.optionSchema.templateSha256,'SEOPRESS_OPTIONS_SCHEMA_CHANGED');
+  const difference=seopressOptionDifference(before.optionSnapshot,after.optionSnapshot);
+  assert.deepEqual(difference.removed,[],'SEOPRESS_OPTIONS_DELETED');assert.deepEqual(difference.changed,[],'SEOPRESS_OLD_OPTIONS_CHANGED');
+  for(const role of ['child','dashboard'])assert.deepEqual(after.operationalJournal[role].slice(0,before.operationalJournal[role].length),before.operationalJournal[role]);
+  const added=after.operationalJournal.child.slice(before.operationalJournal.child.length);
+  const returned=after.operationalJournal.dashboard.slice(before.operationalJournal.dashboard.length);
+  assert.equal(added.length,difference.added.length);assert.equal(returned.length,added.length);
+  const nonces=new Set(),requests=new Set(),refs=new Set(),names=new Set();
+  for(const record of after.operationalJournal.child.filter(x=>x.kind==='replay')){
+    for(const [key,set]of [['nonceSha256',nonces],['signatureBytesSha256',requests],['requestRefSha256',refs]]){assert.match(record[key],/^[a-f0-9]{64}$/);assert.ok(!set.has(record[key]),'SEOPRESS_REPLAY_DUPLICATE');set.add(record[key]);}
+  }
+  const dashboardNonces=new Set();for(const record of after.operationalJournal.dashboard){assert.equal(record.kind,'native-return');assert.match(record.nonceSha256,/^[a-f0-9]{64}$/);assert.ok(!dashboardNonces.has(record.nonceSha256));dashboardNonces.add(record.nonceSha256);}
+  const sorted=[...added].sort((a,b)=>a.row[0]-b.row[0]);
+  for(const [index,record]of sorted.entries()){
+    assert.deepEqual(Object.keys(record).sort(),['createdAt','function','kind','nonceSha256','optionNameSha256','requestRefSha256','requestStartedAt','row','signatureBytesSha256','signatureMode','verifiedCoreSourceSha256']);
+    assert.equal(record.kind,'replay');assert.equal(record.function,'code_snippet');
+    assert.equal(record.verifiedCoreSourceSha256,'b5f011fd4fbf367dda72ad793a8885475551112248b7494d93667a7bba9e8656');
+    assert.equal(record.signatureMode,'native-legacy');
+    assert.equal(record.optionNameSha256,digest('mainwp_child_request_id_'+record.signatureBytesSha256));
+    assert.ok(!names.has(record.optionNameSha256));names.add(record.optionNameSha256);
+    const option=difference.added.filter(x=>x.name==='redacted:'+record.optionNameSha256);assert.equal(option.length,1);assert.deepEqual(option[0].after,record.row);
+    assert.equal(record.row[0],before.optionSchema.autoIncrement+index,'SEOPRESS_REPLAY_ID_ACCOUNTING');
+    assert.equal(record.row[1],10);assert.equal(record.row[2],digest(String(record.createdAt)));assert.equal(record.row[4],'off');
+    assert.ok(Number.isSafeInteger(record.createdAt)&&Number.isSafeInteger(record.requestStartedAt)&&record.createdAt>=record.requestStartedAt&&record.createdAt<=record.requestStartedAt+60);
+    const match=returned.filter(x=>x.nonceSha256===record.nonceSha256);assert.equal(match.length,1);
+    assert.deepEqual(Object.keys(match[0]).sort(),['function','kind','nonceSha256','requestRefSha256','siteId','status','transportSuccess']);
+    assert.equal(match[0].siteId,siteId);assert.equal(match[0].function,'code_snippet');assert.equal(match[0].requestRefSha256,record.requestRefSha256);
+    assert.ok(['succeeded','failed'].includes(match[0].status));assert.equal(typeof match[0].transportSuccess,'boolean');
+  }
+  assert.equal(after.optionSchema.autoIncrement,before.optionSchema.autoIncrement+added.length,'SEOPRESS_AUTO_INCREMENT_ACCOUNTING');
+  if(!added.length)assert.deepEqual(after.tableFingerprints[options],before.tableFingerprints[options]);
+  return {result:'PASS',scope:'content-protected-tables-strict-with-verified-native-replay-ledger',allTablesIdentical:false,
+    rawTableFingerprintsBefore:before.tableFingerprints,rawTableFingerprintsAfter:after.tableFingerprints,
+    optionSchemaBefore:before.optionSchema,optionSchemaAfter:after.optionSchema,operationalOptionDifferences:difference,
+    authenticatedReplayRows:added,matchedNativeReturns:returned,allOldAndUnrelatedOptionsIdentical:true,
+    protectedTablesIdentical:true,tableCount:19};
+}
+
 export function qualifySeopressPreflight(value, baseline, source) {
   if(value?.result!=='PASS')process.stderr.write(JSON.stringify({seopressFactoryDiagnostic:seopressPreflightFailure(value)})+'\n');
   assert.equal(value.result, 'PASS', 'SEOPRESS_FACTORY_REFUSED');
@@ -137,11 +223,13 @@ export function qualifySeopressPreflight(value, baseline, source) {
   assert.equal(baseline.production_modified, false); assert.equal(baseline.default_on_scenario_changed, false);
   assert.equal(source['child/content-seopress-compat.php'], 'f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872');
   seopressOptionSnapshot(value.optionSnapshot);
+  assert.deepEqual(value.runtimeCoreSources,seopressCoreSources);
+  assert.ok(Number.isSafeInteger(value.optionSchema.autoIncrement));
   const optionsTable=tables.filter(name=>name.endsWith('_options'));assert.equal(optionsTable.length,1);
   assert.equal(Object.keys(value.optionSnapshot).length,value.fingerprintsAfter[optionsTable[0]].rows);
   return { result: 'PASS', providerCommit: seopressProviderCommit, protectedEditingQualified: false,
     exactNativeRecoveryPins: true, actualContext: value.context, tableNames: tables,
-    tableFingerprints: value.fingerprintsAfter, optionSnapshot:value.optionSnapshot, baselineSha256: digest(baseline),
+    tableFingerprints: value.fingerprintsAfter, optionSnapshot:value.optionSnapshot, optionSchema:value.optionSchema, runtimeCoreSources:value.runtimeCoreSources, baselineSha256: digest(baseline),
     targetKeywordRows: value.prepared.target_count, unrelatedKeywordRows: value.prepared.row_count - value.prepared.target_count,
     readOnlyFactoryPreflight: true, allTablesUnchanged: true, providerSourceMapSha256: digest(source) };
 }

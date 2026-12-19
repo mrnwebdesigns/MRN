@@ -38,6 +38,67 @@ function mrn_seopress_diagnostic_option_rows( $rows ) {
 	return $result;
 }
 
+/**
+ * Read all protected tables and exact option schema counter.
+ *
+ * @return array
+ * @throws RuntimeException For a foreign fixture, unknown schema or budget failure.
+ */
+function mrn_seopress_fixture_snapshot() {
+	global $wpdb;
+	if ( getenv( 'MRN_DISPOSABLE_API_FIXTURE' ) !== '1' || wp_get_environment_type() !== 'local' || DB_NAME !== 'wordpress_child' || untrailingslashit( home_url() ) !== 'https://child.fixture.example.invalid' ) {
+		throw new RuntimeException( 'SEOPRESS_SNAPSHOT_OWNED' );
+	}
+	$option_snapshot = array();
+	$option_schema   = null;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Independent complete table inventory must not use cached data.
+		$tables = $wpdb->get_col( 'SHOW TABLES' );
+	if ( ! is_array( $tables ) || count( $tables ) > 120 ) {
+		throw new RuntimeException( 'Table budget' );
+	}
+		sort( $tables, SORT_STRING );
+		$out = array();
+	foreach ( $tables as$t ) {
+		if ( ( ! preg_match( '/^[A-Za-z0-9_]+$/D', $t ) || strpos( $t, $wpdb->prefix ) !== 0 ) ) {
+			throw new RuntimeException( 'Table namespace' );
+		}
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- SHOW CREATE reads the existing schema without DDL.
+		$create = $wpdb->get_row( $wpdb->prepare( 'SHOW CREATE TABLE %i', $t ), ARRAY_N );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Exact uncached rows establish the no-mutation baseline.
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i', $t ), ARRAY_A );
+		if ( ! is_array( $rows ) || count( $rows ) > 50000 || $wpdb->last_error ) {
+			throw new RuntimeException( 'Table fingerprint' );
+		}
+		if ( $t === $wpdb->options ) {
+			$option_snapshot = mrn_seopress_diagnostic_option_rows( $rows );
+			if ( preg_match_all( '/\bAUTO_INCREMENT=([0-9]+)\b/', $create[1], $m ) !== 1 ) {
+				throw new RuntimeException( 'SEOPRESS_OPTION_SCHEMA_COUNTER' );
+			}
+			$option_schema = array(
+				'autoIncrement'  => (int) $m[1][0],
+				'templateSha256' => hash( 'sha256', str_replace( $m[0][0], 'AUTO_INCREMENT=<counter>', $create[1] ) ),
+			);
+		}
+		$hashes = array_map(
+			static function ( $r ) {
+				return hash( 'sha256', wp_json_encode( $r, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) );
+			},
+			$rows
+		);
+		sort( $hashes, SORT_STRING );
+		$out[ $t ] = array(
+			'rows'          => count( $rows ),
+			'schema_sha256' => hash( 'sha256', $create[1] ),
+			'data_sha256'   => hash( 'sha256', implode( '\n', $hashes ) ),
+		);
+	}
+		return array(
+			'tableFingerprints' => $out,
+			'optionSnapshot'    => $option_snapshot,
+			'optionSchema'      => $option_schema,
+		);
+}
+
 return static function ( $site_id, $post_id, $render_options ) {
 	if ( getenv( 'MRN_DISPOSABLE_API_FIXTURE' ) !== '1' || wp_get_environment_type() !== 'local' || untrailingslashit( home_url() ) !== 'https://child.fixture.example.invalid' || DB_NAME !== 'wordpress_child' || ! is_int( $site_id ) || $site_id < 1 || ! is_int( $post_id ) || $post_id < 1 || ! is_array( $render_options ) ) {
 		throw new RuntimeException( 'Owned native recovery fixture required.' ); }
@@ -56,46 +117,9 @@ return static function ( $site_id, $post_id, $render_options ) {
 			throw new RuntimeException( 'Pinned source required' );
 		}
 	}
-	$option_snapshot = array();
-	$fingerprint     = static function () use ( $wpdb, &$option_snapshot ) {
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Independent complete table inventory must not use cached data.
-		$tables = $wpdb->get_col( 'SHOW TABLES' );
-		if ( ! is_array( $tables ) || count( $tables ) > 120 ) {
-			throw new RuntimeException( 'Table budget' );
-		}
-		sort( $tables, SORT_STRING );
-		$out = array();
-		foreach ( $tables as$t ) {
-			if ( ( ! preg_match( '/^[A-Za-z0-9_]+$/D', $t ) || strpos( $t, $wpdb->prefix ) !== 0 ) ) {
-				throw new RuntimeException( 'Table namespace' );
-			}
-// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- SHOW CREATE reads the existing schema without DDL.
-			$create = $wpdb->get_row( $wpdb->prepare( 'SHOW CREATE TABLE %i', $t ), ARRAY_N );
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Exact uncached rows establish the no-mutation baseline.
-			$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i', $t ), ARRAY_A );
-			if ( ! is_array( $rows ) || count( $rows ) > 50000 || $wpdb->last_error ) {
-				throw new RuntimeException( 'Table fingerprint' );
-			}
-			if ( $t === $wpdb->options ) {
-				$option_snapshot = mrn_seopress_diagnostic_option_rows( $rows );
-			}
-			$hashes = array_map(
-				static function ( $r ) {
-					return hash( 'sha256', wp_json_encode( $r, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) );
-				},
-				$rows
-			);
-			sort( $hashes, SORT_STRING );
-			$out[ $t ] = array(
-				'rows'          => count( $rows ),
-				'schema_sha256' => hash( 'sha256', $create[1] ),
-				'data_sha256'   => hash( 'sha256', implode( '\n', $hashes ) ),
-			);
-		}
-		return $out;
-	};
-	$before          = $fingerprint();
-	$started         = microtime( true );
+	$before_frame = mrn_seopress_fixture_snapshot();
+	$before       = $before_frame['tableFingerprints'];
+	$started      = microtime( true );
 	try {
 		$stage               = 'real-inspection';
 		$mrn_content_measure = require '/tmp/mrn-content-parity.php';
@@ -149,10 +173,13 @@ return static function ( $site_id, $post_id, $render_options ) {
 			'sourceBasename'     => basename( $e->getFile() ),
 		);
 	}
-	$after                        = $fingerprint();
+	$after_frame                  = mrn_seopress_fixture_snapshot();
+	$after                        = $after_frame['tableFingerprints'];
 	$result['fingerprintsBefore'] = $before;
 	$result['fingerprintsAfter']  = $after;
-	$result['optionSnapshot']     = $option_snapshot;
+	$result['optionSnapshot']     = $after_frame['optionSnapshot'];
+	$result['optionSchema']       = $after_frame['optionSchema'];
+	$result['runtimeCoreSources'] = MRN_Seopress_Operational_Observer::sources();
 	$result['allTablesUnchanged'] = $before === $after;
 	if ( ! $result['allTablesUnchanged'] ) {
 		$result['result'] = 'FAIL';

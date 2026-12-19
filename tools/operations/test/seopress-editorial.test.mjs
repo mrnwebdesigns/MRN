@@ -6,11 +6,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import seopressSupervisor from './runtime/native-seopress-supervisor.cjs';
+import { digest } from '../src/contracts.mjs';
 import { contentQaInput } from '../src/content-qa.mjs';
-import { checkNativeEditorial } from './runtime/native-editorial.mjs';
 import { makePlan, original as coreOriginal } from './fixtures/content.mjs';
 import { seopressProviderCommit, seopressPublicToggleKeys, seopressPublicToggle, seopressRuntimeSources,
-  nativeSeopressPreflightPhp, qualifySeopressPreflight, seopressPreflightFailure, seopressOptionSnapshot, seopressOptionDifference, seopressOptionsObservation, seopressDashboardCli, createSeopressRecoveryObserver, seopressRecoveryBinding, seopressRestoreReceipt, captureSeopressEnrollment, recordSeopressForward } from './runtime/native-seopress.mjs';
+  nativeSeopressPreflightPhp, qualifySeopressPreflight, seopressPreflightFailure, seopressOptionSnapshot, seopressOptionDifference, seopressOptionsObservation, seopressCoreSources, qualifySeopressWarmup, qualifySeopressOperationalChanges, seopressDashboardCli, createSeopressRecoveryObserver, seopressRecoveryBinding, seopressRestoreReceipt, captureSeopressEnrollment, recordSeopressForward } from './runtime/native-seopress.mjs';
 
 const hash = 'a'.repeat(64);
 const toggle = () => Object.fromEntries(seopressPublicToggleKeys.map(key => [key, key === 'toggle-instant-indexing' ? '0' : '1']));
@@ -25,7 +25,7 @@ function sample() {
     compatible: true, realInspection: true, realParity: true, closuresInvoked: false, protectedEditingQualified: false,
     allTablesUnchanged: true, fingerprintsBefore: fingerprints, fingerprintsAfter: structuredClone(fingerprints),
     prepared: { record_id: 4, target_count: 20, row_count: 40 },
-    optionSnapshot:{fixture_public:[1,0,hash,hash,'auto']},
+    optionSnapshot:{fixture_public:[1,0,hash,hash,'auto']},optionSchema:{autoIncrement:2,templateSha256:hash},runtimeCoreSources:{...seopressCoreSources},
     context: { requestPath: '/wp-admin/admin-ajax.php', is_admin: true, doing_ajax: true, wp_cli: null,
       rest_request: null, plugins_loaded: 1, init: 1, admin_init: 0, callbacks: structuredClone(callbackProof.callbacks) } };
   const baseline = { schema: 1, scenario: 'seopress-10.3-no-external-indexing', target_id: 4,
@@ -299,19 +299,165 @@ test('actual PHP option mapper is pure, complete, bounded and redacts credential
 });
 
 
-test('temporary diagnostic path never calls QA or a producer even when every fingerprint is unchanged', async context => {
-  context.mock.timers.enable({apis:['setTimeout','Date'],now:0});
-  const x=sample();const baseline=qualifySeopressPreflight(x.value,x.baseline,x.source);
-  let snapshots=0,calls=0;const report={};const previous=process.env.MRN_EDITORIAL_PREVIEW_ONLY;
-  process.env.MRN_EDITORIAL_PREVIEW_ONLY='1';
+
+function operationalFrame(){
+  const x=sample();const frame=qualifySeopressPreflight(x.value,x.baseline,x.source);
+  frame.operationalJournal={child:[],dashboard:[]};return frame;
+}
+function withReplay(base,number=1){
+  const after=structuredClone(base);
+  for(let n=0;n<number;n++){
+    const record={kind:'replay',signatureMode:'native-legacy',signatureBytesSha256:digest('signature-bytes-'+n),nonceSha256:digest('nonce-'+n),requestRefSha256:digest('reference-'+n),
+      createdAt:1797710000+n,requestStartedAt:1797710000+n,function:'code_snippet',
+      verifiedCoreSourceSha256:'b5f011fd4fbf367dda72ad793a8885475551112248b7494d93667a7bba9e8656'};
+    record.optionNameSha256=digest('mainwp_child_request_id_'+record.signatureBytesSha256);
+    record.row=[base.optionSchema.autoIncrement+n,10,digest(String(record.createdAt)),digest('row-'+n),'off'];
+    after.optionSnapshot['redacted:'+record.optionNameSha256]=record.row;
+    after.operationalJournal.child.push(record);
+    after.operationalJournal.dashboard.push({kind:'native-return',function:'code_snippet',siteId:42,status:'succeeded',transportSuccess:true,
+      nonceSha256:record.nonceSha256,requestRefSha256:record.requestRefSha256});
+  }
+  after.optionSchema.autoIncrement+=number;after.tableFingerprints.wp_options.rows+=number;
+  after.tableFingerprints.wp_options.schema_sha256=digest('actual schema with new counter');
+  after.tableFingerprints.wp_options.data_sha256=digest('actual new raw rows');return after;
+}
+test('operational comparator keeps all19 raw maps and bijectively accounts authenticated replay insertions',()=>{
+  const before=operationalFrame(),after=withReplay(before,2);const original=structuredClone(after);
+  const proof=qualifySeopressOperationalChanges(before,after,42);
+  assert.equal(proof.result,'PASS');assert.equal(proof.allTablesIdentical,false);assert.equal(proof.authenticatedReplayRows.length,2);
+  assert.deepEqual(proof.rawTableFingerprintsAfter,after.tableFingerprints);assert.equal(proof.tableCount,19);assert.deepEqual(after,original);
+  after.operationalJournal.dashboard[0].status='failed';after.operationalJournal.dashboard[0].transportSuccess=false;
+  assert.equal(qualifySeopressOperationalChanges(before,after,42).result,'PASS','A downstream typed refusal cannot suppress its authenticated replay record');
+});
+test('operational comparator refuses unknown mutations, old row changes, missing returns and every binding/counter mismatch',()=>{
+  const before=operationalFrame();
+  for(const change of [
+    x=>{x.optionSnapshot.fixture_public[2]=digest('changed');},
+    x=>{delete x.optionSnapshot.fixture_public;x.tableFingerprints.wp_options.rows--;},
+    x=>{x.optionSnapshot.unrelated=[99,0,hash,hash,'off'];x.tableFingerprints.wp_options.rows++;},
+    x=>{x.tableFingerprints.wp_posts.data_sha256=digest('changed');},
+    x=>{delete x.tableFingerprints.wp_comments;},
+    x=>{x.tableFingerprints.wp_unexpected={rows:0,schema_sha256:hash,data_sha256:hash};},
+    x=>{x.optionSchema.templateSha256=digest('DDL');},
+    x=>{x.optionSchema.autoIncrement++;},
+    x=>{x.operationalJournal.child[0].row[0]++;},
+    x=>{x.operationalJournal.child[0].row[4]='on';},
+    x=>{x.operationalJournal.child[0].row[2]=digest('wrong creation time');},
+    x=>{x.operationalJournal.child[0].requestStartedAt++;},
+    x=>{x.operationalJournal.child[0].signatureMode='advanced';},
+    x=>{x.operationalJournal.child[0].verifiedCoreSourceSha256=hash;},
+    x=>{x.operationalJournal.child[0].signatureBytesSha256=hash;},
+    x=>{x.operationalJournal.child[0].kind='added';},
+    x=>{x.operationalJournal.dashboard=[];},
+    x=>{x.operationalJournal.dashboard[0].nonceSha256=hash;},
+    x=>{x.operationalJournal.dashboard[0].requestRefSha256=hash;},
+    x=>{x.operationalJournal.dashboard[0].siteId=43;},
+    x=>{x.operationalJournal.dashboard.push({...x.operationalJournal.dashboard[0]});}
+  ]){const after=withReplay(before);change(after);assert.throws(()=>qualifySeopressOperationalChanges(before,after,42));}
+  const old=withReplay(before);const after=withReplay(old);assert.throws(()=>qualifySeopressOperationalChanges(old,after,42),'Repeated nonce/ref/request hashes are rejected');
+});
+function warmupFrames(){
+  const before=operationalFrame();delete before.optionSnapshot.fixture_public;
+  before.optionSnapshot['theme_mods_mrn-qa-fixture']=[1,38,digest('a:1:{s:18:"nav_menu_locations";a:0:{}}'),hash,'auto'];
+  before.optionSnapshot._transient_wp_styles_for_blocks=[2,100,hash,hash,'on'];
+  before.optionSchema.autoIncrement=3;before.tableFingerprints.wp_options.rows=2;
+  const after=structuredClone(before);
+  after.optionSnapshot['theme_mods_mrn-qa-fixture']=[1,69,digest('a:2:{s:18:"nav_menu_locations";a:0:{}s:18:"custom_css_post_id";i:-1;}'),digest('actual changed row'),'auto'];
+  after.optionSnapshot._transient_wp_styles_for_blocks=[2,90,digest('actual block cache'),digest('actual block row'),'on'];
+  after.tableFingerprints.wp_options.data_sha256=digest('cache initialized');
+  for(const [name,fun,source]of [['theme_mods_mrn-qa-fixture','wp_get_custom_css_post','theme.php'],['_transient_wp_styles_for_blocks','wp_add_global_styles_for_blocks','global-styles-and-settings.php']])
+    after.operationalJournal.child.push({kind:'updated',optionNameSha256:digest(name),cacheName:name,before:before.optionSnapshot[name],after:after.optionSnapshot[name],writer:{function:fun,source,sourceSha256:seopressCoreSources[source]}});
+  return {before,after};
+}
+test('one genuine frontend initialization is limited to exact two cache writers and independently reproduced theme value',()=>{
+  const {before,after}=warmupFrames();assert.equal(qualifySeopressWarmup(before,after).httpGetCount,1);
+  for(const mutate of [
+    x=>{x.operationalJournal.child[0].writer.sourceSha256=hash;},
+    x=>{x.operationalJournal.child[0].writer.function='unrelated';},
+    x=>{x.operationalJournal.child[0].after=[1,69,hash,hash,'auto'];},
+    x=>{x.operationalJournal.child.push({kind:'deleted',optionNameSha256:hash});},
+    x=>{x.optionSnapshot['theme_mods_mrn-qa-fixture'][2]=hash;},
+    x=>{x.tableFingerprints.wp_postmeta.data_sha256=hash+'a';},
+    x=>{x.optionSchema.autoIncrement++;},
+    x=>{x.optionSnapshot.extra=[3,0,hash,hash,'off'];x.tableFingerprints.wp_options.rows++;},
+    x=>{x.operationalJournal.dashboard.push({kind:'native-return'});}
+  ]){const changed=structuredClone(after);mutate(changed);assert.throws(()=>qualifySeopressWarmup(before,changed));}
+  assert.throws(()=>qualifySeopressOperationalChanges(before,after,42),'Post-baseline cache changes remain forbidden');
+});
+test('normal preview resumes only after the seven-read operational gate and uses no diagnostic wait',()=>{
+  const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
+  assert.ok(!source.includes("throw new Error('SEOPRESS_DIAGNOSTIC_NOT_FULL_ACCEPTANCE')"));
+  assert.ok(source.indexOf('qualifySeopressOperationalChanges(fixture.seopress')<source.indexOf("const previewOnly = process.env.MRN_EDITORIAL_PREVIEW_ONLY"));
+  assert.ok(source.includes('historicalUnqualifiedSha256'));assert.ok(source.includes('assert.equal(capture.profile.files.length,4234)'));
+});
+test('observer cannot mutate database or emit raw packet/option contents and preserves data filter identity',()=>{
+  const path=fileURLToPath(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url));
+  const code="require $argv[1];$data=['nonce'=>'unchanged'];$copy=$data;$returned=MRN_Seopress_Operational_Observer::sender($data,null,'code_snippet',[],true);if($data!==$copy||$returned!==$data)throw new RuntimeException('Data changed');echo 'PASS';";
+  const r=spawnSync('php',['-r',code,path],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);assert.equal(r.stdout,'PASS');
+  const source=readFileSync(path,'utf8');
+  for(const forbidden of ['add_option(', 'update_option(', 'delete_option(', 'connect_verify(', 'openssl_verify(', 'openssl_sign(', 'wp_set_current_user(', '$_POST ='])assert.ok(!source.includes(forbidden),forbidden);
+  assert.ok(source.includes('DEBUG_BACKTRACE_IGNORE_ARGS'));assert.ok(source.includes('verify_authed_request'));
+  assert.ok(!source.includes('ob_start('));assert.ok(!source.includes('print_r('));assert.ok(!source.includes('var_dump('));
+});
+
+test('actual staging bootstrap creates private journals under077 without changing unrelated files',()=>{
+  const setup=fileURLToPath(new URL('./runtime/setup-seopress-editorial.py',import.meta.url));
+  const directory=mkdtempSync(join(tmpdir(),'mrn-observer-bootstrap-'));chmodSync(directory,0o700);
   try{
-    const work=checkNativeEditorial({fixture:{seopress:baseline,observeSeopressOptions(){snapshots++;return baseline;},stats:{qa:0,backups:0,claims:0,evidence:[]}},
-      token:async()=>{calls++;throw new Error('Token not required by standalone diagnostic test');},call:async()=>{calls++;throw new Error('Execution not permitted');},
-      toolResult:x=>x,pass(){},service:{},store:{},report,network:()=>[]});
-    const rejected=assert.rejects(work,/SEOPRESS_DIAGNOSTIC_NOT_FULL_ACCEPTANCE/);
-    for(let part=0;part<3;part++){context.mock.timers.tick(60000);await Promise.resolve();await Promise.resolve();}
-    await rejected;assert.equal(calls,0);assert.equal(snapshots,2);assert.equal(report.scope,'NOT_FULL_ACCEPTANCE');
-    assert.equal(report.actualQaRuns,0);assert.equal(report.seopressOptionsObservation.executionAuthority,false);
-    assert.deepEqual(report.seopressOptionsObservation.differences.afterObservation.changedTables,[]);
-  }finally{if(previous===undefined)delete process.env.MRN_EDITORIAL_PREVIEW_ONLY;else process.env.MRN_EDITORIAL_PREVIEW_ONLY=previous;}
+    const extract="import ast,json,sys\nx=ast.parse(open(sys.argv[1]).read());v=[n.value.value for n in ast.walk(x)if isinstance(n,ast.Assign)and any(isinstance(t,ast.Name)and t.id=='bootstrap'for t in n.targets)];assert len(v)==1;print(json.dumps(v[0]))";
+    const extracted=spawnSync('python3',['-c',extract,setup],{encoding:'utf8'});assert.equal(extracted.status,0,extracted.stderr);
+    const original=JSON.parse(extracted.stdout);assert.equal(original.split('/fixture-control/seopress-operations').length,2);
+    const destination=join(directory,'owned'),bootstrap=original.replace('/fixture-control/seopress-operations',destination);
+    const result=spawnSync('php',['-r','umask(0077);'+bootstrap+'echo json_encode([decoct(fileperms($d)&0777),decoct(fileperms($d."/child.jsonl")&0777),decoct(fileperms($d."/dashboard.jsonl")&0777)]);',String(process.getuid()),String(process.getgid())],{encoding:'utf8'});
+    assert.equal(result.status,0,result.stderr);assert.deepEqual(JSON.parse(result.stdout),['700','600','600']);
+    const twice=spawnSync('php',['-r',bootstrap,String(process.getuid()),String(process.getgid())],{encoding:'utf8'});assert.notEqual(twice.status,0,'Existing custody is never silently overwritten');
+  }finally{rmSync(directory,{recursive:true,force:true});}
+});
+test('actual journal reader is descriptor-bound and refuses symlinks, hardlinks, modes, bad JSON and budgets',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'mrn-observer-custody-'));chmodSync(directory,0o700);
+  const source=readFileSync(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url),'utf8');
+  assert.equal(source.split("'/fixture-control/seopress-operations'").length,2);
+  const copy=join(directory,'observer.php');writeFileSync(copy,source.replace("'/fixture-control/seopress-operations'",JSON.stringify(directory)),{mode:0o600});
+  const child=join(directory,'child.jsonl'),dashboard=join(directory,'dashboard.jsonl');
+  const read=()=>spawnSync('php',['-r',"require $argv[1];echo json_encode(MRN_Seopress_Operational_Observer::snapshot());",copy],{encoding:'utf8'});
+  try{
+    writeFileSync(child,'',{mode:0o600});writeFileSync(dashboard,'',{mode:0o600});
+    assert.equal(read().status,0);
+    for(const input of ['not-json\n',Array.from({length:513},()=>({kind:'synthetic'})).map(JSON.stringify).join('\n'), ' '.repeat(524289)]){
+      writeFileSync(child,input);assert.notEqual(read().status,0);writeFileSync(child,'');
+    }
+    chmodSync(child,0o644);assert.notEqual(read().status,0);chmodSync(child,0o600);
+    const linked=join(directory,'linked');linkSync(child,linked);assert.notEqual(read().status,0);unlinkSync(linked);
+    unlinkSync(child);symlinkSync(dashboard,child);assert.notEqual(read().status,0);assert.equal(readFileSync(dashboard,'utf8'),'');
+  }finally{rmSync(directory,{recursive:true,force:true});}
+});
+test('router amendment rejects every unreviewed source and staged code contains real PHP newlines',()=>{
+  const setup=fileURLToPath(new URL('./runtime/setup-seopress-editorial.py',import.meta.url));
+  const script="import importlib.util,sys,ast\np=sys.argv[1];sp=importlib.util.spec_from_file_location('stage',p);m=importlib.util.module_from_spec(sp);sp.loader.exec_module(m)\nfor b in [b'',b'<?php',b'$root = realpath( '+bytes([39])+b'x'+bytes([39])+b' );']:\n try:m.operational_router(b);raise AssertionError('unreviewed router accepted')\n except ValueError:pass\nx=ast.parse(open(p).read());vals=[n.value for n in ast.walk(x)if isinstance(n,ast.Constant)and isinstance(n.value,(bytes,str))and '/tmp/mrn-seopress-operational.php' in str(n.value)];assert vals\nfor v in vals:\n if isinstance(v,bytes):assert b'\\\\n'not in v and b'\\n'in v\n if isinstance(v,str)and v.startswith('<?php'):assert '\\\\n'not in v and '\\n'in v\nprint('PASS')";
+  const result=spawnSync('python3',['-c',script,setup],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);assert.equal(result.stdout.trim(),'PASS');
+});
+
+test('actual observer refuses prefix-only authentication and bridges unchanged legacy nonce to real native return',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'mrn-observer-native-'));chmodSync(directory,0o700);
+  const source=readFileSync(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url),'utf8');
+  const copy=join(directory,'observer.php');writeFileSync(copy,source.replace("'/fixture-control/seopress-operations'",JSON.stringify(directory)),{mode:0o600});
+  for(const name of ['child','dashboard'])writeFileSync(join(directory,name+'.jsonl'),'',{mode:0o600});
+  const script=[
+    "define('ARRAY_A','ARRAY_A');define('WP_PLUGIN_DIR','/never-a-real-fixture-plugin');function wp_get_environment_type(){return 'local';}function wp_unslash($x){return $x;}",
+    "final class StubReadOnlyDB{public $options='wp_options';public $last_error='';public function prepare($s,...$a){if(strpos($s,'SELECT ')!==0)throw new RuntimeException('Unexpected query');return $s;}public function get_row($s,$m){return ['option_id'=>'1','option_name'=>'synthetic','option_value'=>'PRIVATE_RAW_OPTION','autoload'=>'off'];}}",
+    "require $argv[1];$wpdb=new StubReadOnlyDB;putenv('MRN_DISPOSABLE_API_FIXTURE=1');",
+    "$nonce=str_repeat('a',32);$ref='11111111-2222-4333-8444-555555555555';$wire=base64_encode(str_repeat('s',256));$packet=['protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_content_ops','type'=>'R','code'=>'PRIVATE_CODE_NEVER_LOG'];",
+    "$_POST=['function'=>'code_snippet','action'=>'run_snippet_v2','mainwpsignature'=>$wire,'nonce'=>$nonce,'request'=>json_encode($packet)];",
+    "MRN_Seopress_Operational_Observer::added('mainwp_child_request_id_'.hash('sha256',str_repeat('s',256)),time());",
+    "$data=['nonce'=>$nonce];$site=(object)['id'=>42,'url'=>'https://child.fixture.example.invalid'];$params=['request'=>json_encode($packet)];",
+    "$returned=MRN_Seopress_Operational_Observer::sender($data,$site,'code_snippet',$params,false);if($returned!==$data)throw new RuntimeException('Original packet changed');",
+    "MRN_Seopress_Operational_Observer::returned($site,['success'=>false,'status'=>'failed','request_ref'=>$ref],'code_snippet',$params,[]);",
+    "echo json_encode(MRN_Seopress_Operational_Observer::snapshot());"
+  ].join('');
+  try{
+    const result=spawnSync('php',['-r',script,copy],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);
+    const output=JSON.parse(result.stdout);assert.equal(output.child[0].kind,'added','A matching-looking prefix without genuine verified Core stack is never accepted');
+    assert.equal(output.dashboard[0].nonceSha256,digest('a'.repeat(32)));assert.equal(output.dashboard[0].transportSuccess,false);
+    assert.equal(output.dashboard[0].siteId,42);assert.ok(!/PRIVATE_RAW_OPTION|PRIVATE_CODE_NEVER_LOG|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|c3Nzc3Nzc3Nz/.test(result.stdout));
+  }finally{rmSync(directory,{recursive:true,force:true});}
 });

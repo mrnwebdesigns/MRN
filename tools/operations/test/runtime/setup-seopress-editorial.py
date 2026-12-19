@@ -22,6 +22,14 @@ def command(args, timeout=120):
     need(result.returncode == 0 and len(result.stdout) <= 65536 and len(result.stderr) <= 65536)
     return result.stdout
 
+
+def operational_router(router):
+    """Extend only the exact frozen nonproduct router; never WordPress/profile bytes."""
+    need(hashlib.sha256(router).hexdigest() == '26f24ee04f3abbdb7e9b247b65a806df7c72c1ccedca10a99d5f82f618fe5203')
+    anchor = b"$root = realpath( $_SERVER['DOCUMENT_ROOT'] ?? '' );"
+    need(router.count(anchor) == 1)
+    return router.replace(anchor, b"require '/tmp/mrn-seopress-operational.php';\n" + anchor)
+
 def main():
     global STAGE
     need(len(sys.argv) == 5)
@@ -78,11 +86,34 @@ def main():
             command(['docker', 'cp', str(path), child_http + ':/tmp/' + name])
             command(['docker', 'exec', child_http, 'chmod', '644', '/tmp/' + name])
         dashboard_cli = child_http[:-len('-child-wp')] + '-cli'
+        dashboard_http = child_http[:-len('-child-wp')] + '-wp'
+        STAGE = 'operational-observer-custody'
+        uid = command(['docker', 'exec', child_http, 'id', '-u', 'www-data']).decode().strip()
+        gid = command(['docker', 'exec', child_http, 'id', '-g', 'www-data']).decode().strip()
+        need(uid.isdigit() and gid.isdigit() and uid != '0'
+             and command(['docker', 'exec', dashboard_http, 'id', '-u', 'www-data']).decode().strip() == uid)
+        bootstrap = "$d='/fixture-control/seopress-operations';if(file_exists($d)||is_link($d)||!mkdir($d,0700)||!chown($d,(int)$argv[1])||!chgrp($d,(int)$argv[2]))throw new RuntimeException('Owned observer directory');foreach(['child','dashboard']as$r){$p=$d.'/'.$r.'.jsonl';$f=fopen($p,'x+b');if(!$f||!chmod($p,0600)||!chown($p,(int)$argv[1])||!chgrp($p,(int)$argv[2]))throw new RuntimeException('Owned observer journal');fclose($f);}"
+        command(['docker', 'exec', child_http, 'php', '-r', bootstrap, uid, gid])
+        for container in [child_http, child_cli, dashboard_http, dashboard_cli]:
+            command(['docker', 'cp', str(base / 'class-mrn-seopress-operational-observer.php'), container + ':/tmp/mrn-seopress-operational.php'])
+            command(['docker', 'exec', container, 'chmod', '644', '/tmp/mrn-seopress-operational.php'])
+            need(command(['docker', 'exec', container, 'sha256sum', '/tmp/mrn-seopress-operational.php']).decode().split()[0]
+                 == hashlib.sha256((base / 'class-mrn-seopress-operational-observer.php').read_bytes()).hexdigest())
+        router = command(['docker', 'exec', child_http, 'cat', '/tmp/mrn-editorial-router.php'])
+        path = private / 'observer-router.php'
+        path.write_bytes(operational_router(router))
+        command(['docker', 'cp', str(path), child_http + ':/tmp/mrn-editorial-router.php'])
+        command(['docker', 'exec', child_http, 'chmod', '644', '/tmp/mrn-editorial-router.php'])
+        path = private / 'observer-dashboard.php'
+        path.write_text("<?php require '/tmp/mrn-seopress-operational.php';\n")
+        command(['docker', 'cp', str(path), dashboard_http + ':/var/www/html/wp-content/mu-plugins/mrn-class-mrn-seopress-operational-observer.php'])
+        command(['docker', 'exec', dashboard_http, 'chmod', '644', '/var/www/html/wp-content/mu-plugins/mrn-class-mrn-seopress-operational-observer.php'])
         for container in [child_http, dashboard_cli]:
             command(['docker', 'cp', str(base / 'seopress-recovery-observer.php'), container + ':/tmp/mrn-seopress-recovery-observer.php'])
             command(['docker', 'exec', container, 'chmod', '644', '/tmp/mrn-seopress-recovery-observer.php'])
-        command(['docker', 'cp', str(base / 'seopress-native-preflight.php'), child_http + ':/tmp/mrn-seopress-preflight.php'])
-        command(['docker', 'exec', child_http, 'chmod', '644', '/tmp/mrn-seopress-preflight.php'])
+        for container in [child_http, child_cli]:
+            command(['docker', 'cp', str(base / 'seopress-native-preflight.php'), container + ':/tmp/mrn-seopress-preflight.php'])
+            command(['docker', 'exec', container, 'chmod', '644', '/tmp/mrn-seopress-preflight.php'])
         command(['docker', 'cp', child_cli + ':/fixture-private/seopress-baseline.json', str(directory / 'seopress-baseline.json')])
         (directory / 'seopress-baseline.json').chmod(0o600)
     print(json.dumps({'seopress_fixture_stage': {'result': 'PASS', 'version': '10.3',

@@ -1,0 +1,415 @@
+<?php
+/**
+ * Nonproduct metadata observer outside the captured WordPress profile.
+ *
+ * @package MRN_MainWP_Fixture
+ */
+
+// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Descriptor-bound private fixture journals require locks, bounded reads and inode custody; WP_Filesystem does not provide that contract.
+/** Observe existing operations without authorizing or changing them. */
+final class MRN_Seopress_Operational_Observer {
+	const DIR          = '/fixture-control/seopress-operations';
+	const CHILD_SOURCE = 'b5f011fd4fbf367dda72ad793a8885475551112248b7494d93667a7bba9e8656';
+	const CORE         = array(
+		'theme.php'                      => 'b32dd01a7df72ad34fd6770ace7db730759fc0e5bd06b9ed82a3c7c92da428e9',
+		'global-styles-and-settings.php' => '45b501595e73a72b29719b141ff27b8c8b926409052f3e6ec6c5e957bdbaddfb',
+	);
+	/**
+	 * Exact metadata captured before an observed update.
+	 *
+	 * @var array
+	 */
+	private static $before = array();
+	/**
+	 * Non-secret nonce hashes for actual pending native calls.
+	 *
+	 * @var array
+	 */
+	private static $pending = array();
+	/**
+	 * Check fixed disposable environment.
+	 *
+	 * @return bool
+	 */
+	public static function owned() {
+		return getenv( 'MRN_DISPOSABLE_API_FIXTURE' ) === '1' && function_exists( 'wp_get_environment_type' ) && wp_get_environment_type() === 'local';
+	}
+	/**
+	 * Read exact metadata without a cache.
+	 *
+	 * @param string $name Option identity.
+	 * @return array|null
+	 * @throws RuntimeException For failed or malformed reads.
+	 */
+	public static function row( $name ) {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Exact prepared read is an independent fixture observation.
+		$r = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE option_name=%s', $wpdb->options, $name ), ARRAY_A );
+		if ( $wpdb->last_error ) {
+			throw new RuntimeException( 'SEOPRESS_OBSERVER_ROW_READ' );
+		}
+		if ( null === $r ) {
+			return null;
+		}
+		if ( ! is_array( $r ) || count( $r ) !== 4 || ! is_string( $r['option_value'] ?? null ) ) {
+			throw new RuntimeException( 'SEOPRESS_OBSERVER_ROW_SHAPE' );
+		}
+		ksort( $r, SORT_STRING );
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Exact SQL scalar rows are hashed only, never deserialized or returned.
+		return array( (int) $r['option_id'], strlen( $r['option_value'] ), hash( 'sha256', $r['option_value'] ), hash( 'sha256', serialize( $r ) ), $r['autoload'] );
+	}
+	/**
+	 * Append only closed metadata to a private descriptor.
+	 *
+	 * @param string $role Fixed role.
+	 * @param array  $event Metadata.
+	 * @return void
+	 * @throws RuntimeException For custody or budget failure.
+	 */
+	public static function journal( $role, $event ) {
+		if ( ! in_array( $role, array( 'child', 'dashboard' ), true ) ) {
+			throw new RuntimeException( 'SEOPRESS_OBSERVER_ROLE' );
+		}
+		$dir  = self::DIR;
+		$path = $dir . '/' . $role . '.jsonl';
+		$d    = lstat( $dir );
+		$s    = lstat( $path );
+		if ( is_link( $dir ) || ! is_dir( $dir ) || 0700 !== ( $d['mode'] & 0777 ) || is_link( $path ) || ! is_file( $path ) || 0600 !== ( $s['mode'] & 0777 ) || 1 !== $s['nlink'] || $s['uid'] !== $d['uid'] ) {
+			throw new RuntimeException( 'SEOPRESS_OBSERVER_CUSTODY' );
+		}
+		$f = fopen( $path, 'r+b' );
+		if ( ! $f ) {
+			throw new RuntimeException( 'SEOPRESS_OBSERVER_OPEN' );
+		}
+		try {
+			if ( ! flock( $f, LOCK_EX ) ) {
+				throw new RuntimeException( 'SEOPRESS_OBSERVER_LOCK' );
+			}
+			$a = fstat( $f );
+			if ( $a['ino'] !== $s['ino'] || $a['dev'] !== $s['dev'] || 1 !== $a['nlink'] || $a['size'] > 524288 || 0600 !== ( $a['mode'] & 0777 ) || $a['uid'] !== $d['uid'] ) {
+				throw new RuntimeException( 'SEOPRESS_OBSERVER_FILE' );
+			}
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- Closed metadata journal may be used before WordPress APIs initialize.
+			$b = json_encode( $event, JSON_UNESCAPED_SLASHES );
+			if ( ! is_string( $b ) || strlen( $b ) > 2048 || $a['size'] + strlen( $b ) + 1 > 524288 ) {
+				throw new RuntimeException( 'SEOPRESS_OBSERVER_BUDGET' );
+			}
+			fseek( $f, 0, SEEK_END );
+			if ( fwrite( $f, $b . "\n" ) !== strlen( $b ) + 1 || ! fflush( $f ) ) {
+				throw new RuntimeException( 'SEOPRESS_OBSERVER_WRITE' );
+			}
+		} finally {
+			flock( $f, LOCK_UN );
+			fclose( $f );}
+	}
+	/**
+	 * Verify the two actual runtime core writers.
+	 *
+	 * @return array
+	 * @throws RuntimeException For source mismatch.
+	 */
+	public static function sources() {
+		$out = array();
+		foreach ( self::CORE as$n => $sha ) {
+			$p = ABSPATH . WPINC . '/' . $n;
+			if ( ! is_file( $p ) || is_link( $p ) || hash_file( 'sha256', $p ) !== $sha ) {
+				throw new RuntimeException( 'SEOPRESS_RUNTIME_CORE_SOURCE' );
+			}$out[ $n ] = $sha;
+		}return $out;
+	}
+	/**
+	 * Attribute only two known native cache writers.
+	 *
+	 * @param string $name Option identity.
+	 * @return array|null
+	 */
+	public static function writer( $name ) {
+		$map = array(
+			'theme_mods_mrn-qa-fixture'       => array( 'wp_get_custom_css_post', 'theme.php' ),
+			'_transient_wp_styles_for_blocks' => array( 'wp_add_global_styles_for_blocks', 'global-styles-and-settings.php' ),
+		);
+		if ( ! isset( $map[ $name ] ) ) {
+			return null;
+		}
+		list($function, $file) = $map[ $name ];
+		$seen                  = false;
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Bounded fixture source attribution excludes all arguments.
+		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 32 )as$f ) {
+			if ( ( $f['function'] ?? null ) === $function ) {
+				$seen = true;
+			}
+		}
+		if ( ! $seen ) {
+			return null;
+		}
+		$r = new ReflectionFunction( $function );
+		$p = $r->getFileName();
+		if ( ABSPATH . WPINC . '/' . $file !== $p || hash_file( 'sha256', $p ) !== self::CORE[ $file ] ) {
+			return null;
+		}
+		return array(
+			'function'     => $function,
+			'source'       => $file,
+			'sourceSha256' => self::CORE[ $file ],
+		);
+	}
+	/**
+	 * Observe unchanged filter input and exact old row.
+	 *
+	 * @param mixed  $value Original value.
+	 * @param string $name Option identity.
+	 * @param mixed  $old Original old value.
+	 * @return mixed
+	 * @throws RuntimeException For a foreign fixture.
+	 */
+	public static function before( $value, $name, $old ) {
+		unset( $old );
+		if ( ! self::owned() ) {
+			throw new RuntimeException( 'SEOPRESS_OBSERVER_OWNED' );
+		}
+		self::$before[ $name ] = array(
+			'row'    => self::row( $name ),
+			'writer' => self::writer( $name ),
+		);
+		return $value;
+	}
+	/**
+	 * Observe completed update.
+	 *
+	 * @param string $name Option identity.
+	 * @param mixed  $old Original old value.
+	 * @param mixed  $value Original value.
+	 * @return void
+	 */
+	public static function updated( $name, $old, $value ) {
+		unset( $old, $value );
+		$b = self::$before[ $name ] ?? null;
+		unset( self::$before[ $name ] );
+		self::journal(
+			'child',
+			array(
+				'kind'             => 'updated',
+				'optionNameSha256' => hash( 'sha256', $name ),
+				'cacheName'        => in_array( $name, array( 'theme_mods_mrn-qa-fixture', '_transient_wp_styles_for_blocks' ), true ) ? $name : null,
+				'before'           => $b['row'] ?? null,
+				'after'            => self::row( $name ),
+				'writer'           => $b['writer'] ?? null,
+			)
+		);
+	}
+	/**
+	 * Retain exact metadata before deletion; deletion never qualifies.
+	 *
+	 * @param string $name Option identity.
+	 * @return void
+	 */
+	public static function deleting( $name ) {
+		self::$before[ $name ] = array( 'row' => self::row( $name ) );}
+	/**
+	 * Record deletion for mandatory rejection.
+	 *
+	 * @param string $name Option identity.
+	 * @return void
+	 */
+	public static function deleted( $name ) {
+		$b = self::$before[ $name ] ?? null;
+		unset( self::$before[ $name ] );
+		self::journal(
+			'child',
+			array(
+				'kind'             => 'deleted',
+				'optionNameSha256' => hash( 'sha256', $name ),
+				'before'           => $b['row'] ?? null,
+			)
+		);}
+	/**
+	 * Observe an existing insert after native signature verification.
+	 *
+	 * @param string $name Option identity.
+	 * @param mixed  $value Original value.
+	 * @return void
+	 * @throws RuntimeException For a foreign fixture.
+	 */
+	public static function added( $name, $value ) {
+	// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Read-only observation after real pinned MainWP authentication; original packets and authentication are never changed.
+		if ( ! self::owned() ) {
+			throw new RuntimeException( 'SEOPRESS_OBSERVER_OWNED' );
+		}
+		$event = array(
+			'kind'             => 'added',
+			'optionNameSha256' => hash( 'sha256', $name ),
+			'row'              => self::row( $name ),
+		);
+
+		$text = is_string( $_POST['mainwpsignature'] ?? null ) ? rawurldecode( wp_unslash( $_POST['mainwpsignature'] ) ) : '';
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decode the already-authenticated native wire identity for hashing only; never execute or emit it.
+		$bytes   = strlen( $text ) <= 8192 ? base64_decode( $text, true ) : false;
+		$nonce   = is_string( $_POST['nonce'] ?? null ) ? wp_unslash( $_POST['nonce'] ) : null;
+		$connect = is_string( $_POST['data_signature'] ?? null ) ? json_decode( rawurldecode( wp_unslash( $_POST['data_signature'] ) ), true ) : null;
+		$packet  = is_string( $_POST['request'] ?? null ) && strlen( $_POST['request'] ) <= 393216 ? json_decode( wp_unslash( $_POST['request'] ), true ) : null;
+		$ref     = $packet['request_ref'] ?? null;
+		$stack   = false;
+  // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Fixed native authentication callsite only; arguments never observed.
+		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 24 )as$f ) {
+			if ( ( $f['class'] ?? null ) === 'MainWP\\Child\\MainWP_Connect' && ( $f['function'] ?? null ) === 'verify_authed_request' ) {
+				$stack = true;
+			}
+		}
+		$core = WP_PLUGIN_DIR . '/mainwp-child/class/class-mainwp-connect.php';
+		if ( $stack && is_file( $core ) && ! is_link( $core ) && self::CHILD_SOURCE === hash_file( 'sha256', $core ) && ! is_array( $connect ) && is_string( $bytes ) && strlen( $bytes ) >= 128 && strlen( $bytes ) <= 4096 && is_string( $nonce ) && preg_match( '/^[a-f0-9]{32}$/D', $nonce ) && is_string( $ref ) && preg_match( '/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/D', $ref ) && 'mainwp_child_request_id_' . hash( 'sha256', $bytes ) === $name && ( $_POST['function'] ?? null ) === 'code_snippet' && ( $_POST['action'] ?? null ) === 'run_snippet_v2' && ( $packet['protocol_version'] ?? null ) === 2 && ( $packet['type'] ?? null ) === 'R' && is_int( $value ) && $value >= floor( $_SERVER['REQUEST_TIME_FLOAT'] ?? time() ) && $value <= time() ) {
+			$event['kind'] = 'replay';
+			$event        += array(
+				'signatureMode'            => 'native-legacy',
+				'signatureBytesSha256'     => hash( 'sha256', $bytes ),
+				'nonceSha256'              => hash( 'sha256', $nonce ),
+				'requestRefSha256'         => hash( 'sha256', $ref ),
+				'createdAt'                => $value,
+				'requestStartedAt'         => (int) floor( $_SERVER['REQUEST_TIME_FLOAT'] ?? time() ),
+				'function'                 => 'code_snippet',
+				'verifiedCoreSourceSha256' => self::CHILD_SOURCE,
+			);
+		}
+
+		self::journal( 'child', $event );
+	// phpcs:enable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
+	}
+	/**
+	 * Observe original sender input without changing it.
+	 *
+	 * @param array  $data Original data.
+	 * @param object $website Exact site.
+	 * @param string $what Native action.
+	 * @param array  $params Original parameters.
+	 * @param bool   $verified Existing signature requirement.
+	 * @return array
+	 * @throws RuntimeException For invalid or duplicate native binding.
+	 */
+	public static function sender( $data, $website, $what, $params, $verified ) {
+		if ( ! self::owned() || ! is_object( $website ) || 'https://child.fixture.example.invalid' !== rtrim( $website->url ?? '', '/' ) || 'code_snippet' !== $what ) {
+			return $data;
+		}
+		$nonce  = $data['nonce'] ?? null;
+		$packet = is_array( $params ) && is_string( $params['request'] ?? null ) ? json_decode( $params['request'], true ) : null;
+		if ( false !== $verified || ! is_string( $nonce ) || ! preg_match( '/^[a-f0-9]{32}$/D', $nonce ) || ! is_string( $packet['request_ref'] ?? null ) ) {
+			throw new RuntimeException( 'SEOPRESS_OBSERVER_NATIVE_SENDER' );
+		}
+		$key = hash( 'sha256', $params['request'] );
+		if ( isset( self::$pending[ $key ] ) ) {
+			throw new RuntimeException( 'SEOPRESS_OBSERVER_DUPLICATE_REQUEST' );
+		}
+		self::$pending[ $key ] = array(
+			'nonceSha256'      => hash( 'sha256', $nonce ),
+			'requestRefSha256' => hash( 'sha256', $packet['request_ref'] ),
+			'siteId'           => (int) $website->id,
+			'function'         => $what,
+		);
+		return $data;
+	}
+	/**
+	 * Correlate actual native response including typed denial.
+	 *
+	 * @param object $website Exact site.
+	 * @param array  $information Original response.
+	 * @param string $what Native action.
+	 * @param array  $params Original parameters.
+	 * @param array  $others Original metadata.
+	 * @return void
+	 * @throws RuntimeException For unbound response.
+	 */
+	public static function returned( $website, $information, $what, $params, $others ) {
+		unset( $others );
+		if ( ! is_object( $website ) || 'https://child.fixture.example.invalid' !== rtrim( $website->url ?? '', '/' ) || 'code_snippet' !== $what ) {
+			return;
+		}
+		$key     = is_string( $params['request'] ?? null ) ? hash( 'sha256', $params['request'] ) : '';
+		$pending = self::$pending[ $key ] ?? null;
+		unset( self::$pending[ $key ] );
+		if ( ! $pending || ! is_array( $information ) || ! is_bool( $information['success'] ?? null ) || ! in_array( $information['status'] ?? null, array( 'succeeded', 'failed' ), true ) || ! is_string( $information['request_ref'] ?? null ) || hash( 'sha256', $information['request_ref'] ) !== $pending['requestRefSha256'] ) {
+			throw new RuntimeException( 'SEOPRESS_OBSERVER_NATIVE_RETURN' );
+		}
+		self::journal(
+			'dashboard',
+			array(
+				'kind'             => 'native-return',
+				'status'           => $information['status'],
+				'transportSuccess' => $information['success'],
+			) + $pending
+		);
+	}
+
+	/**
+	 * Read bounded descriptor-bound metadata only.
+	 *
+	 * @return array
+	 * @throws RuntimeException For custody, shape or budget failure.
+	 */
+	public static function snapshot() {
+		$out = array();
+		$d   = lstat( self::DIR );
+		if ( is_link( self::DIR ) || ! is_dir( self::DIR ) || 0700 !== ( $d['mode'] & 0777 ) ) {
+			throw new RuntimeException( 'SEOPRESS_OBSERVER_DIRECTORY' );
+		}
+		foreach ( array( 'child', 'dashboard' )as$role ) {
+			$p = self::DIR . '/' . $role . '.jsonl';
+			$s = lstat( $p );
+			if ( is_link( $p ) || ! is_file( $p ) || 0600 !== ( $s['mode'] & 0777 ) || 1 !== $s['nlink'] || $s['uid'] !== $d['uid'] || $s['size'] > 524288 ) {
+				throw new RuntimeException( 'SEOPRESS_OBSERVER_SNAPSHOT' );
+			}
+			$f = fopen( $p, 'rb' );
+			if ( ! $f ) {
+				throw new RuntimeException( 'SEOPRESS_OBSERVER_READ' );
+			}
+			try {
+				if ( ! flock( $f, LOCK_SH ) ) {
+					throw new RuntimeException( 'SEOPRESS_OBSERVER_LOCK' );
+				}
+				$a = fstat( $f );
+				if ( $a['ino'] !== $s['ino'] || $a['dev'] !== $s['dev'] || 1 !== $a['nlink'] || 0600 !== ( $a['mode'] & 0777 ) || $a['uid'] !== $d['uid'] || $a['size'] > 524288 ) {
+					throw new RuntimeException( 'SEOPRESS_OBSERVER_DESCRIPTOR' );
+				}
+				$raw   = stream_get_contents( $f, 524289 );
+				$final = fstat( $f );
+				if ( ! is_string( $raw ) || strlen( $raw ) > 524288 || strlen( $raw ) !== $final['size'] || $final['size'] !== $a['size'] ) {
+					throw new RuntimeException( 'SEOPRESS_OBSERVER_READ_BOUND' );
+				}
+			} finally {
+				flock( $f, LOCK_UN );
+				fclose( $f );}
+			$rows = array_values( array_filter( explode( "\n", $raw ), 'strlen' ) );
+			if ( count( $rows ) > 512 ) {
+				throw new RuntimeException( 'SEOPRESS_OBSERVER_ROWS' );
+			}
+			$out[ $role ] = array_map(
+				static function ( $l ) {
+					$v = json_decode( $l, true );
+					if ( ! is_array( $v ) ) {
+						throw new RuntimeException( 'SEOPRESS_OBSERVER_JSON' );
+					}return $v;
+				},
+				$rows
+			);
+		}return $out;
+	}
+}
+// phpcs:disable WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The router compares one fixed ASCII host before WordPress APIs exist; no input is forwarded.
+if ( getenv( 'MRN_DISPOSABLE_API_FIXTURE' ) === '1' ) {
+	if ( defined( 'ABSPATH' ) && defined( 'DB_NAME' ) && DB_NAME === 'WordPress' ) {
+		add_filter( 'mainwp_get_post_data_authed', array( 'MRN_Seopress_Operational_Observer', 'sender' ), PHP_INT_MAX - 1, 5 );
+		add_action( 'mainwp_fetch_url_authed', array( 'MRN_Seopress_Operational_Observer', 'returned' ), PHP_INT_MAX, 5 );
+	// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact ASCII host is compared before WordPress APIs exist; no input is forwarded.
+	} elseif ( 'cli-server' === PHP_SAPI && ( $_SERVER['HTTP_HOST'] ?? null ) === 'child.fixture.example.invalid' ) {
+		foreach ( array(
+			'pre_update_option' => array( 'before', 3 ),
+			'updated_option'    => array( 'updated', 3 ),
+			'added_option'      => array( 'added', 2 ),
+			'delete_option'     => array( 'deleting', 1 ),
+			'deleted_option'    => array( 'deleted', 1 ),
+		)as$hook => $v ) {
+			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Documented preinitialized hook form observes only this disposable router request.
+			$GLOBALS['wp_filter'][ $hook ][ PHP_INT_MAX ][] = array(
+				'function'      => array( 'MRN_Seopress_Operational_Observer', $v[0] ),
+				'accepted_args' => $v[1],
+			);
+		}
+	}
+}
