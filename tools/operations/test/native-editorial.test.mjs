@@ -10,7 +10,7 @@ import { FleetAdapter } from '../src/fleet.mjs';
 import { setup, actor as legacyActor } from './helpers.mjs';
 import assert from 'node:assert/strict';
 import { checkNativeEditorial, nativeEditorialSshAuditPhp, editorialManagementProfile, editorialFailure, editorialSeedProfile, editorialStaticFailures, editorialSupervisorFailure, editorialParityFailure } from './runtime/native-editorial.mjs';
-import { nativeProfileCapturePhp, nativeProfileStatPhp, nativeProfileMetadataPhp } from './runtime/native-content.mjs';
+import { nativeProfileCapturePhp, nativeProfileStatPhp, nativeProfileMetadataPhp, nativeProfilePublicCertificatePhp } from './runtime/native-content.mjs';
 import { nativeEditorialParityProjectionPhp, editorialRuntimeDifference, editorialMetadataDifference, nativeEditorialProviderFailure, editorialTransportRevision } from './runtime/native-editorial.mjs';
 import { digest } from '../src/contracts.mjs';
 import { delegationCanonical } from '../src/delegation.mjs';
@@ -544,4 +544,29 @@ test('native inspection uses the real production catalog dependency and retains 
   assert.match(source, /import \{ FleetAdapter \} from '\.\.\/\.\.\/src\/fleet\.mjs'/);
   assert.ok(source.includes("const fleet = new FleetAdapter({ root: fileURLToPath(new URL('../../../../', import.meta.url)) });"));
   assert.ok(source.includes('new Operations({ registry, store, connect, fleet, verifyStaff'));
+});
+
+
+test('only the exact qualified SEO fixture can capture its pinned public CA bundle', () => {
+  const source=Object.fromEntries(['content-acf.php','content-fields.php','content-records.php'].map(x=>['child/'+x,'a'.repeat(64)]));
+  const helper='f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872';
+  for(const [sourceMap,options,enabled]of [[source,[],false],[{...source,'child/content-seopress-compat.php':helper},[],false],
+    [{...source,'child/content-seopress-compat.php':'b'.repeat(64)},['seopress_toggle'],false],
+    [{...source,'child/content-seopress-compat.php':helper},['seopress_toggle'],true]]){
+    const php=nativeProfileCapturePhp(1,sourceMap,options);
+    assert.ok(php.includes('$public_ca_enabled='+String(enabled)+';'));
+    assert.ok(php.includes('(?:pem|key)'));assert.ok(php.includes('46137344'));assert.ok(php.includes('8388608'));
+    assert.ok(php.includes('count($files)>=5000'));assert.ok(php.includes("$s['nlink']!==1"));
+  }
+});
+
+test('public CA predicate rejects wrong path, size, hash, mixed blocks and every private key', () => {
+  const path='wp-content/plugins/wp-seopress-pro/vendor/grpc/grpc/etc/roots.pem';
+  const input=[['wp-content/plugins/other/roots.pem','CERTIFICATE'],[path,''],[path,'x'.repeat(264440)],
+    [path,'-----BEGIN CERTIFICATE-----\nsynthetic\n-----END CERTIFICATE-----'],
+    [path,'-----BEGIN PRIVATE KEY-----\nsynthetic\n-----END PRIVATE KEY-----'],
+    [path,'-----BEGIN CERTIFICATE-----\nsynthetic\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nsynthetic\n-----END PRIVATE KEY-----'],
+    ['wp-content/plugins/wp-seopress-pro/vendor/grpc/grpc/etc/roots.key','x'.repeat(264440)]];
+  const output=execFileSync('php',['-r',`$check=${nativeProfilePublicCertificatePhp};$cases=json_decode(file_get_contents('php://stdin'),true);foreach($cases as$case)if($check($case[0],$case[1]))throw new RuntimeException('Unpinned public bundle accepted');echo count($cases);`],{encoding:'utf8',input:JSON.stringify(input)});
+  assert.equal(output,String(input.length));
 });
