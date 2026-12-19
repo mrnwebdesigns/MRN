@@ -3,6 +3,7 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync, chmodSync, symlinkSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import seopressSupervisor from './runtime/native-seopress-supervisor.cjs';
 import { contentQaInput } from '../src/content-qa.mjs';
 import { makePlan, original as coreOriginal } from './fixtures/content.mjs';
 import { seopressProviderCommit, seopressPublicToggleKeys, seopressPublicToggle, seopressRuntimeSources,
@@ -197,4 +198,49 @@ test('recovery observer accepts only the complete immutable composer CLI wrapper
     unlinkSync(runtimeCli);const source=join(directory,'source');writeFileSync(source,wrapper,{mode:0o700});symlinkSync(source,runtimeCli);assert.throws(()=>createSeopressRecoveryObserver(input));
     assert.equal(commands,0);
   }finally{rmSync(directory,{recursive:true,force:true});}
+});
+
+
+test('supervisor observer preserves original arguments, result identity and failure propagation without secret output', () => {
+  const marker='private-credential-must-not-escape';
+  const result=Object.freeze({status:255,signal:null,error:null,stdout:marker,stderr:'PHP Fatal error: '+marker});
+  const args=['exec','--env','SECRET='+marker],settings={env:{PRIVATE_KEY:marker},maxBuffer:8388608};let calls=0;
+  const observer=seopressSupervisor.observeSpawn(function(name,actualArgs,actualSettings){calls++;assert.equal(name,'docker');assert.equal(actualArgs,args);assert.equal(actualSettings,settings);return result;},()=>219);
+  assert.equal(observer.spawnSync('docker',args,settings),result);assert.equal(calls,1);
+  const diagnostic=observer.diagnostic();assert.equal(diagnostic.stage,'fixture-seed');assert.equal(diagnostic.exitCode,255);assert.equal(diagnostic.reason,'php-fatal');
+  assert.match(diagnostic.stdoutSha256,/^[a-f0-9]{64}$/);assert.equal(diagnostic.stdoutBytes,Buffer.byteLength(marker));
+  assert.ok(!JSON.stringify(diagnostic).includes(marker));assert.ok(!/PRIVATE_KEY|SECRET=|docker/.test(JSON.stringify(diagnostic)));
+  assert.equal(seopressSupervisor.sanitizeDiagnostic({...diagnostic,args}),null);
+  const error=new Error(marker);error.code='EACCES';
+  const rejected=seopressSupervisor.observeSpawn(()=>{throw error;},()=>145);
+  assert.throws(()=>rejected.spawnSync('docker',args,settings),actual=>actual===error);
+  assert.equal(rejected.diagnostic().stage,'browser-image-build');assert.equal(rejected.diagnostic().processCode,'EACCES');
+  assert.ok(!JSON.stringify(rejected.diagnostic()).includes(marker));
+});
+
+test('expected probes and cleanup cannot replace the first pinned mandatory supervisor failure', () => {
+  let line=218,status=1;
+  const observer=seopressSupervisor.observeSpawn(()=>({status,stdout:'',stderr:'unclassified synthetic failure'}),()=>line);
+  observer.spawnSync('docker',[]);assert.equal(observer.diagnostic(),null);
+  line=252;observer.spawnSync('docker',[]);assert.equal(observer.diagnostic(),null);
+  line=204;observer.spawnSync('fixed-adapter',[]);assert.equal(observer.diagnostic(),null);
+  line=219;status=73;observer.spawnSync('docker',[]);const first=observer.diagnostic();
+  assert.equal(first.reason,'seed-parity-input');assert.equal(first.callsiteLine,219);
+  for(line of [415,416,417,418,419,253])observer.spawnSync('docker',[]);
+  assert.deepEqual(observer.diagnostic(),first);
+  const wrongStage=seopressSupervisor.observeSpawn(()=>({status:73,stdout:'',stderr:''}),()=>145);wrongStage.spawnSync('docker',[]);
+  assert.equal(wrongStage.diagnostic().reason,'withheld');
+});
+
+
+test('supervisor diagnostic failures cannot change delegation and fixed Docker classifications expose no text', () => {
+  const result=Object.freeze({status:1,get stdout(){throw new Error('private-getter');},stderr:''});
+  const original=seopressSupervisor.observeSpawn(()=>result,()=>219);assert.equal(original.spawnSync('docker',[]),result);assert.equal(original.diagnostic(),null);
+  for(const [text,reason]of [['Pool overlaps with other one on this address space','network-pool-overlap'],
+    ['could not find an available, non-overlapping IPv4 address pool','network-pool-overlap'],['bind: address already in use','port-in-use'],
+    ['no matching manifest for linux/amd64','image-platform-unavailable'],['Permission denied private-path','permission-denied'],
+    ['Allowed memory size exhausted private-value','memory-limit']]){
+    const observed=seopressSupervisor.observeSpawn(()=>({status:1,stdout:'',stderr:text}),()=>210);observed.spawnSync('docker',[]);
+    assert.equal(observed.diagnostic().reason,reason);assert.ok(!JSON.stringify(observed.diagnostic()).includes(text));
+  }
 });
