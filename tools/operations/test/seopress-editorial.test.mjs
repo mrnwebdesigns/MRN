@@ -461,3 +461,16 @@ test('actual observer refuses prefix-only authentication and bridges unchanged l
     assert.equal(output.dashboard[0].siteId,42);assert.ok(!/PRIVATE_RAW_OPTION|PRIVATE_CODE_NEVER_LOG|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|c3Nzc3Nzc3Nz/.test(result.stdout));
   }finally{rmSync(directory,{recursive:true,force:true});}
 });
+
+test('actual Dashboard bootstrap registers exact lowercase fixture schema and rejects the branding case variant',()=>{
+  const path=fileURLToPath(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url));
+  const code="define('ABSPATH','/fixture/');define('DB_NAME',$argv[2]);putenv('MRN_DISPOSABLE_API_FIXTURE='.$argv[3]);$hooks=[];function add_filter($n,$f,$p,$a){global $hooks;$hooks[]=[$n,$f,$p===PHP_INT_MAX?'max':($p===PHP_INT_MAX-1?'max-minus-1':'invalid'),$a];}function add_action($n,$f,$p,$a){add_filter($n,$f,$p,$a);}require $argv[1];echo json_encode($hooks);";
+  const invoke=(name,enabled='1')=>{const result=spawnSync('php',['-r',code,path,name,enabled],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);};
+  const hooks=invoke('wordpress');assert.deepEqual(hooks,[
+    ['mainwp_get_post_data_authed',['MRN_Seopress_Operational_Observer','sender'],'max-minus-1',5],
+    ['mainwp_fetch_url_authed',['MRN_Seopress_Operational_Observer','returned'],'max',5]
+  ]);
+  for(const name of ['WordPress','wordpress_child','other'])assert.deepEqual(invoke(name),[]);
+  assert.deepEqual(invoke('wordpress','0'),[]);
+  const source=readFileSync(path,'utf8');assert.ok(source.includes("DB_NAME === 'wordpress'"));assert.ok(!source.includes("DB_NAME === 'WordPress'"));
+});

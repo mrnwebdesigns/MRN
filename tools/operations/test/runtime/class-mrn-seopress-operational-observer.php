@@ -393,7 +393,8 @@ final class MRN_Seopress_Operational_Observer {
 }
 // phpcs:disable WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The router compares one fixed ASCII host before WordPress APIs exist; no input is forwarded.
 if ( getenv( 'MRN_DISPOSABLE_API_FIXTURE' ) === '1' ) {
-	if ( defined( 'ABSPATH' ) && defined( 'DB_NAME' ) && DB_NAME === 'WordPress' ) {
+	// phpcs:ignore WordPress.WP.CapitalPDangit.MisspelledInText -- Exact case-sensitive disposable SQL schema identifier; branding correction would disable the observer.
+	if ( defined( 'ABSPATH' ) && defined( 'DB_NAME' ) && DB_NAME === 'wordpress' ) {
 		add_filter( 'mainwp_get_post_data_authed', array( 'MRN_Seopress_Operational_Observer', 'sender' ), PHP_INT_MAX - 1, 5 );
 		add_action( 'mainwp_fetch_url_authed', array( 'MRN_Seopress_Operational_Observer', 'returned' ), PHP_INT_MAX, 5 );
 	// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact ASCII host is compared before WordPress APIs exist; no input is forwarded.
