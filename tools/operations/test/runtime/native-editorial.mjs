@@ -92,13 +92,19 @@ export function nativeEditorialPortfolioAuditPhp(requests) {
   return `$rows=json_decode(base64_decode('${Buffer.from(JSON.stringify(input)).toString('base64')}',true),true);$n=0;foreach($rows as$r){$a=get_option('mrn_delegation_audit_'.$r['requestId']);if(!is_array($a)||($a['actor']['oauth_subject']??null)!==$r['subject']||($a['ability']??null)!==$r['ability']||($a['state']??null)!=='returned'||!isset($a['targets'])||$a['targets']!==array())throw new RuntimeException('Independent portfolio delegation audit mismatch');++$n;}echo wp_json_encode(array('matched'=>$n));`;
 }
 
-async function checkNativeEditorialReads({ fixture, owner, toolResult, store, network }) {
+async function checkNativeEditorialReads({ fixture, owner, toolResult, store, network, report }) {
   const before = fixture.fingerprint(), rows = [];
+  const transportCheckpoints=[];if(fixture.seopress)report.seopressReadTransportCheckpoints=transportCheckpoints;
   const read = async (name, args = {}) => {
     const response = await owner('tools/call', { name, arguments: args });
     const data = toolResult(response);
     rows.push(nativeEditorialReadReceipt({ name, response, store, requests: network(),
       auditRequests: fixture.auditRequests, auditPortfolioRequests: fixture.auditPortfolioRequests }));
+    if(fixture.seopress){const journal=fixture.readSeopressOperationalJournal();
+      const checkpoint={tool:name,child:journal.child.slice(fixture.seopress.operationalJournal.child.length),
+        dashboard:journal.dashboard.slice(fixture.seopress.operationalJournal.dashboard.length)};
+      assert.ok(Buffer.byteLength(JSON.stringify(checkpoint))<=65536,'SEOPRESS_TRANSPORT_CHECKPOINT_BUDGET');transportCheckpoints.push(checkpoint);}
+
     return data;
   };
   const target = { website: origin, environment: 'development' };
@@ -200,7 +206,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     const baseline = JSON.parse(readFileSync(join(privateDirectory, 'seopress-baseline.json')));
     const sha = digest(readFileSync(new URL('./seopress-native-preflight.php', import.meta.url)));
     const readFactory = () => JSON.parse(cli(nativeSeopressPreflightPhp({ siteId: site.site_id, postId: capture.post_id, preflightSha256: sha, renderOptions })));
-    const readFrame = () => ({...qualifySeopressPreflight(readFactory(),baseline,providerSource),operationalJournal:operationalJournal()});
+    const readFrame = () => {const returned=readFactory();const qualified=qualifySeopressPreflight(returned,baseline,providerSource);const journal=operationalJournal();return {...qualified,operationalJournal:journal};};
     seopressQualification = readFrame();
     observeSeopressOptions=readFrame;
     process.stdout.write(JSON.stringify({seopressNativeFactoryPreflight:{result:'PASS',
@@ -369,7 +375,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     tableCount: seopressQualification.tableNames.length }) : null;
   const observeRecovery = nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress: seopressRecovery });
 
-  return { site, profiles, acf, stats, ssh, sshPreflight, seopress: seopressQualification, seopressWarmup, seopressCapture, verifySeopressNoMutation, observeSeopressOptions, sourcePins: sourceCompatibility, protectedQa: Boolean(protectedQa), verifySshAudit: requests => {
+  return { site, profiles, acf, stats, ssh, sshPreflight, seopress: seopressQualification, seopressWarmup, seopressCapture, verifySeopressNoMutation, observeSeopressOptions, readSeopressOperationalJournal:operationalJournal, sourcePins: sourceCompatibility, protectedQa: Boolean(protectedQa), verifySshAudit: requests => {
     if(!ssh)return null;
     const ids=requests.map(x=>x.requestId);
     const rows=JSON.parse(cli(nativeEditorialSshAuditPhp(site.site_id)));
@@ -543,7 +549,7 @@ export async function checkNativeEditorial({ fixture, token, call, toolResult, p
   const alice = nativeEditorialRequester(token, call, '111111');
   const bob = nativeEditorialRequester(token, call, '222222');
   if (service.editorialSurface && !fixture.acf) {
-    report.readReceiptAcceptance = await checkNativeEditorialReads({ fixture, owner: alice, toolResult, store, network });
+    report.readReceiptAcceptance = await checkNativeEditorialReads({ fixture, owner: alice, toolResult, store, network, report });
     if (process.env.MRN_EDITORIAL_PREVIEW_ONLY === '1') assert.equal(service.writesEnabled, false);
   }
   const invoke = async (name, args, requester = alice) => toolResult(await requester('tools/call', { name, arguments: args }));
@@ -555,7 +561,12 @@ export async function checkNativeEditorial({ fixture, token, call, toolResult, p
   report.qaEvidence = fixture.stats.evidence;
   report.recoveryObservation = fixture.stats.recovery;
   if(fixture.ssh){report.childExecutionTransport='ssh-wp-cli';report.sshPreflight=fixture.sshPreflight;}
-  if(fixture.seopress&&process.env.MRN_EDITORIAL_PREVIEW_ONLY==='1')report.seopressSevenReadOperationalChanges=qualifySeopressOperationalChanges(fixture.seopress,fixture.observeSeopressOptions(),fixture.site.site_id);
+  if(fixture.seopress&&process.env.MRN_EDITORIAL_PREVIEW_ONLY==='1'){
+    report.scope='NOT_FULL_ACCEPTANCE';report.diagnosticOnly=true;report.actualQaRuns=0;
+    const observed=fixture.observeSeopressOptions();report.seopressSevenReadObservedFrame=observed;
+    report.seopressSevenReadOperationalChanges=qualifySeopressOperationalChanges(fixture.seopress,observed,fixture.site.site_id);
+    throw new Error('SEOPRESS_OPERATIONAL_DIAGNOSTIC_NOT_FULL_ACCEPTANCE');
+  }
 
   const previewOnly = process.env.MRN_EDITORIAL_PREVIEW_ONLY === '1';
   assert.ok(['0', '1'].includes(process.env.MRN_EDITORIAL_PREVIEW_ONLY ?? '0'));

@@ -270,6 +270,14 @@ final class MRN_Seopress_Operational_Observer {
 			);
 		}
 
+		if ( ( $event['kind'] ?? null ) !== 'replay' ) {
+			$action = is_string( $_POST['function'] ?? null ) && strlen( $_POST['function'] ) <= 64 ? wp_unslash( $_POST['function'] ) : '';
+			$event += array(
+				'nativeAction'              => in_array( $action, array( 'code_snippet', 'stats' ), true ) ? $action : 'withheld',
+				'nativeActionSha256'        => hash( 'sha256', $action ),
+				'verifiedNativeLegacyFrame' => $stack && is_file( $core ) && self::CHILD_SOURCE === hash_file( 'sha256', $core ),
+			);
+		}
 		self::journal( 'child', $event );
 	// phpcs:enable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
 	}
@@ -295,7 +303,21 @@ final class MRN_Seopress_Operational_Observer {
 		}
 		$key = hash( 'sha256', $params['request'] );
 		if ( isset( self::$pending[ $key ] ) ) {
-			throw new RuntimeException( 'SEOPRESS_OBSERVER_DUPLICATE_REQUEST' );
+			try {
+				self::journal(
+					'dashboard',
+					array(
+						'kind'             => 'observer-refused',
+						'stage'            => 'sender-duplicate',
+						'packetSha256'     => $key,
+						'nonceSha256'      => hash( 'sha256', $nonce ),
+						'requestRefSha256' => hash( 'sha256', $packet['request_ref'] ),
+					)
+				);} catch ( Throwable $ignored ) {
+					// Discard diagnostic exceptions without inspecting them; preserve the mandatory refusal below.
+					$ignored = null;
+				}
+				throw new RuntimeException( 'SEOPRESS_OBSERVER_DUPLICATE_REQUEST' );
 		}
 		self::$pending[ $key ] = array(
 			'nonceSha256'      => hash( 'sha256', $nonce ),
@@ -325,7 +347,27 @@ final class MRN_Seopress_Operational_Observer {
 		$pending = self::$pending[ $key ] ?? null;
 		unset( self::$pending[ $key ] );
 		if ( ! $pending || ! is_array( $information ) || ! is_bool( $information['success'] ?? null ) || ! in_array( $information['status'] ?? null, array( 'succeeded', 'failed' ), true ) || ! is_string( $information['request_ref'] ?? null ) || hash( 'sha256', $information['request_ref'] ) !== $pending['requestRefSha256'] ) {
-			throw new RuntimeException( 'SEOPRESS_OBSERVER_NATIVE_RETURN' );
+			$view = is_array( $information ) ? $information : array();
+			try {
+				self::journal(
+					'dashboard',
+					array(
+						'kind'                  => 'observer-refused',
+						'stage'                 => 'return-shape',
+						'pendingFound'          => is_array( $pending ),
+						'nonceSha256'           => $pending['nonceSha256'] ?? null,
+						'requestRefSha256'      => $pending['requestRefSha256'] ?? null,
+						'responseType'          => gettype( $information ),
+						'successType'           => gettype( $view['success'] ?? null ),
+						'status'                => in_array( $view['status'] ?? null, array( 'succeeded', 'failed' ), true ) ? $view['status'] : 'withheld',
+						'returnedReferenceType' => gettype( $view['request_ref'] ?? null ),
+						'referenceMatches'      => is_string( $view['request_ref'] ?? null ) && is_array( $pending ) && hash( 'sha256', $view['request_ref'] ) === $pending['requestRefSha256'],
+					)
+				);} catch ( Throwable $ignored ) {
+					// Discard diagnostic exceptions without inspecting them; preserve the mandatory refusal below.
+					$ignored = null;
+				}
+				throw new RuntimeException( 'SEOPRESS_OBSERVER_NATIVE_RETURN' );
 		}
 		self::journal(
 			'dashboard',

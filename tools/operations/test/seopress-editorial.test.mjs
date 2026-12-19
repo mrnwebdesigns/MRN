@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import seopressSupervisor from './runtime/native-seopress-supervisor.cjs';
 import { digest } from '../src/contracts.mjs';
+import { checkNativeEditorial } from './runtime/native-editorial.mjs';
 import { contentQaInput } from '../src/content-qa.mjs';
 import { makePlan, original as coreOriginal } from './fixtures/content.mjs';
 import { seopressProviderCommit, seopressPublicToggleKeys, seopressPublicToggle, seopressRuntimeSources,
@@ -384,12 +385,23 @@ test('one genuine frontend initialization is limited to exact two cache writers 
   ]){const changed=structuredClone(after);mutate(changed);assert.throws(()=>qualifySeopressWarmup(before,changed));}
   assert.throws(()=>qualifySeopressOperationalChanges(before,after,42),'Post-baseline cache changes remain forbidden');
 });
-test('normal preview resumes only after the seven-read operational gate and uses no diagnostic wait',()=>{
-  const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
-  assert.ok(!source.includes("throw new Error('SEOPRESS_DIAGNOSTIC_NOT_FULL_ACCEPTANCE')"));
-  assert.ok(source.indexOf('qualifySeopressOperationalChanges(fixture.seopress')<source.indexOf("const previewOnly = process.env.MRN_EDITORIAL_PREVIEW_ONLY"));
-  assert.ok(source.includes('historicalUnqualifiedSha256'));assert.ok(source.includes('assert.equal(capture.profile.files.length,4234)'));
+
+test('closed diagnostic saves real after-state before strict failure and cannot invoke QA',async()=>{
+ const before=operationalFrame(),after=withReplay(before);after.operationalJournal.dashboard=[];
+ const report={};let calls=0;const previous=process.env.MRN_EDITORIAL_PREVIEW_ONLY;process.env.MRN_EDITORIAL_PREVIEW_ONLY='1';
+ try{
+  await assert.rejects(checkNativeEditorial({fixture:{seopress:before,site:{site_id:42},observeSeopressOptions(){return after;},stats:{evidence:[],recovery:{}}},service:{editorialSurface:false},report,token:async()=>{calls++;},call:async()=>{calls++;}}));
+  assert.deepEqual(report.seopressSevenReadObservedFrame,after);assert.equal(report.actualQaRuns,0);assert.equal(report.scope,'NOT_FULL_ACCEPTANCE');assert.equal(calls,0);
+ }finally{if(previous===undefined)delete process.env.MRN_EDITORIAL_PREVIEW_ONLY;else process.env.MRN_EDITORIAL_PREVIEW_ONLY=previous;}
 });
+test('healthy diagnostic observations remain explicitly unqualified and stop before QA',async()=>{
+ const before=operationalFrame(),after=withReplay(before),report={};let calls=0;const previous=process.env.MRN_EDITORIAL_PREVIEW_ONLY;process.env.MRN_EDITORIAL_PREVIEW_ONLY='1';
+ try{
+  await assert.rejects(checkNativeEditorial({fixture:{seopress:before,site:{site_id:42},observeSeopressOptions(){return after;},stats:{evidence:[],recovery:{}}},service:{editorialSurface:false},report,token:async()=>{calls++;},call:async()=>{calls++;}}),/SEOPRESS_OPERATIONAL_DIAGNOSTIC_NOT_FULL_ACCEPTANCE/);
+  assert.equal(report.seopressSevenReadOperationalChanges.result,'PASS');assert.equal(report.actualQaRuns,0);assert.equal(calls,0);
+ }finally{if(previous===undefined)delete process.env.MRN_EDITORIAL_PREVIEW_ONLY;else process.env.MRN_EDITORIAL_PREVIEW_ONLY=previous;}
+});
+
 test('observer cannot mutate database or emit raw packet/option contents and preserves data filter identity',()=>{
   const path=fileURLToPath(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url));
   const code="require $argv[1];$data=['nonce'=>'unchanged'];$copy=$data;$returned=MRN_Seopress_Operational_Observer::sender($data,null,'code_snippet',[],true);if($data!==$copy||$returned!==$data)throw new RuntimeException('Data changed');echo 'PASS';";
@@ -452,13 +464,19 @@ test('actual observer refuses prefix-only authentication and bridges unchanged l
     "$data=['nonce'=>$nonce];$site=(object)['id'=>42,'url'=>'https://child.fixture.example.invalid'];$params=['request'=>json_encode($packet)];",
     "$returned=MRN_Seopress_Operational_Observer::sender($data,$site,'code_snippet',$params,false);if($returned!==$data)throw new RuntimeException('Original packet changed');",
     "MRN_Seopress_Operational_Observer::returned($site,['success'=>false,'status'=>'failed','request_ref'=>$ref],'code_snippet',$params,[]);",
+    "$data['nonce']=str_repeat('b',32);$packet['request_ref']='11111111-2222-4333-8444-666666666666';$params['request']=json_encode($packet);MRN_Seopress_Operational_Observer::sender($data,$site,'code_snippet',$params,false);try{MRN_Seopress_Operational_Observer::returned($site,(object)['secret'=>'PRIVATE_UNEXPECTED_RESPONSE'],'code_snippet',$params,[]);throw new RuntimeException('Expected refusal');}catch(RuntimeException $e){if($e->getMessage()!=='SEOPRESS_OBSERVER_NATIVE_RETURN')throw $e;}",
+    "$data['nonce']=str_repeat('c',32);$packet['request_ref']='11111111-2222-4333-8444-777777777777';$params['request']=json_encode($packet);MRN_Seopress_Operational_Observer::sender($data,$site,'code_snippet',$params,false);$data['nonce']=str_repeat('d',32);try{MRN_Seopress_Operational_Observer::sender($data,$site,'code_snippet',$params,false);throw new RuntimeException('Expected duplicate');}catch(RuntimeException $e){if($e->getMessage()!=='SEOPRESS_OBSERVER_DUPLICATE_REQUEST')throw $e;}",
     "echo json_encode(MRN_Seopress_Operational_Observer::snapshot());"
   ].join('');
   try{
     const result=spawnSync('php',['-r',script,copy],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);
     const output=JSON.parse(result.stdout);assert.equal(output.child[0].kind,'added','A matching-looking prefix without genuine verified Core stack is never accepted');
     assert.equal(output.dashboard[0].nonceSha256,digest('a'.repeat(32)));assert.equal(output.dashboard[0].transportSuccess,false);
-    assert.equal(output.dashboard[0].siteId,42);assert.ok(!/PRIVATE_RAW_OPTION|PRIVATE_CODE_NEVER_LOG|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|c3Nzc3Nzc3Nz/.test(result.stdout));
+    assert.equal(output.dashboard[0].siteId,42);
+    assert.equal(output.child[0].nativeAction,'code_snippet');assert.equal(output.child[0].verifiedNativeLegacyFrame,false);
+    assert.equal(output.dashboard[1].stage,'return-shape');assert.equal(output.dashboard[1].responseType,'object');assert.equal(output.dashboard[1].pendingFound,true);
+    assert.equal(output.dashboard[2].stage,'sender-duplicate');assert.equal(output.dashboard[2].nonceSha256,digest('d'.repeat(32)));
+    assert.ok(!/PRIVATE_RAW_OPTION|PRIVATE_CODE_NEVER_LOG|PRIVATE_UNEXPECTED_RESPONSE|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|c3Nzc3Nzc3Nz/.test(result.stdout));
   }finally{rmSync(directory,{recursive:true,force:true});}
 });
 
