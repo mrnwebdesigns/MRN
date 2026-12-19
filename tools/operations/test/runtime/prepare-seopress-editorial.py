@@ -51,6 +51,28 @@ def append_package_proof(source, build, proof):
     return source.replace(command, command + proof)
 
 
+CRON_CONFIG_ANCHORS = (('fixture', 'fixture_extra="define(\'WP_HOME\',\'https://wpcontrol.mrndev.io\');define(\'WP_SITEURL\',\'https://wpcontrol.mrndev.io\');define(\'WP_ENVIRONMENT_TYPE\',\'local\');"', 'docker run -d --name "$fixture_wp"'), ('child', '  child_extra="define(\'WP_HOME\',\'https://child.fixture.example.invalid\');define(\'WP_SITEURL\',\'https://child.fixture.example.invalid\');define(\'WP_ENVIRONMENT_TYPE\',\'local\');"', 'docker run -d --name "$fixture_child_wp"'))
+
+def disable_fixture_cron(source):
+    """Disable spawning before the two exact disposable web configurations exist."""
+    need(isinstance(source, str) and 'DISABLE_WP_CRON' not in source)
+    result = source
+    for role, assignment, launch in CRON_CONFIG_ANCHORS:
+        # Reject duplicate, moved or altered startup seams rather than patching
+        # another execution path. Existing scheduled database data is untouched.
+        need(result.splitlines().count(assignment) == 1
+             and result.count(role + '_extra=') == 1
+             and result.count(launch) == 1)
+        position = result.index(assignment)
+        need(position < result.index(launch) and assignment.endswith('"'))
+        replacement = assignment[:-1] + "define('DISABLE_WP_CRON',true);" + '"'
+        result = result.replace(assignment + '\n', replacement + '\n')
+        need(result.splitlines().count(replacement) == 1
+             and result.index(replacement) < result.index(launch))
+    need(result.count("define('DISABLE_WP_CRON',true);") == 2)
+    return result
+
+
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == '--verify-package':
         verify_package(Path(sys.argv[2]).resolve(strict=True), Path(sys.argv[3]).resolve(strict=True))
@@ -83,6 +105,7 @@ def main():
                                  args.runner_root.resolve(strict=True) / 'test/fixtures/native-wordpress-image.patch')
         harness = destination / 'tests/runtime/run-dashboard-api.sh'
         text = harness.read_text()
+        text = disable_fixture_cron(text)
         anchor = '    docker exec -e MRN_DISPOSABLE_NATIVE_WEB_UID="$child_web_uid" -e MRN_DISPOSABLE_NATIVE_WEB_GID="$child_web_gid" "$fixture_child_cli" wp --allow-root eval-file /fixture-source/native-editorial-child.php\n'
         setup = '    python3 ' + __import__('shlex').quote(str(base / 'setup-seopress-editorial.py')) + ' "$fixture_dir" "$fixture_child_wp" "$fixture_child_cli" ' + __import__('shlex').quote(str(candidate)) + '\n'
         text = module.replace_once(text, anchor, anchor + setup)
@@ -94,6 +117,7 @@ def main():
                                         'base_composition_sha256': receipt['composition_sha256'],
                                         'composition_sha256': hashlib.sha256(harness.read_bytes()).hexdigest(),
                                         'provider_runtime_commit': PROVIDER,
+                                        'fixture_cron_disabled_before_boot': True,
                                         'source_pins_unchanged': True, 'production_modified': False}
         print(json.dumps(receipt), flush=True)
         env = dict(os.environ, MRN_DISPOSABLE_NATIVE_DB_HOOK=str(destination / 'tests/runtime/native-db-hook.sh'))

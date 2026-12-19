@@ -359,6 +359,76 @@ final class MRN_Seopress_Operational_Observer {
 		return array( 'error_code', 'request_ref', 'success', 'warning_codes' ) === $keys && false === $copy['success'] && is_string( $copy['request_ref'] ) && in_array( $copy['error_code'], array( 'invalid_request', 'execution_failed' ), true ) && array() === $copy['warning_codes'] && ( ! array_key_exists( 'fetch_url_output', $information ) || is_array( $information['fetch_url_output'] ) );
 	}
 	/**
+	 * Attribute only fixed, source-pinned native dispatch callers.
+	 *
+	 * @return array Closed metadata; unknown callers and arguments are never emitted.
+	 */
+	public static function native_callers() {
+		$known  = array(
+			'MainWP\\Dashboard\\MainWP_Sync::sync_site'    => array( 'sync-site', 'class/class-mainwp-sync.php', '2f581eaabfa9cc96a79a1a79bb0b397d8c2ed0d537a594a57aca802571d20460' ),
+			'MainWP\\Dashboard\\MainWP_Sync::sync_website' => array( 'sync-website', 'class/class-mainwp-sync.php', '2f581eaabfa9cc96a79a1a79bb0b397d8c2ed0d537a594a57aca802571d20460' ),
+			'MainWP\\Dashboard\\MainWP_System_Cron_Jobs::cron_updates_check' => array( 'scheduled-sync', 'class/class-mainwp-system-cron-jobs.php', '1e26ea959f0e89909d9b013adc5a88659bf3359f3c68449d611b32bf4ab6e752' ),
+			'MainWP\\Dashboard\\MainWP_Site_Url_Corrector::verify_candidate_url' => array( 'url-correction-probe', 'class/class-mainwp-site-url-corrector.php', '4f0606dd6174f6f1a6502a9864ee4f6689fcf11f4204f40965fc528169d6cb85' ),
+			'MainWP\\Dashboard\\MainWP_Abilities_Sites::execute_sync_sites' => array( 'sync-ability', 'includes/abilities/class-mainwp-abilities-sites.php', 'cbf2e5d63093221cc3c7141fea4d6009c4dfe258fb0e7291d200c967d1c89534' ),
+		);
+		$result = array();
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Fixed method identities only; no arguments, request parameters or arbitrary source paths.
+		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 24 ) as $frame ) {
+			$key = ( $frame['class'] ?? '' ) . '::' . ( $frame['function'] ?? '' );
+			if ( ! isset( $known[ $key ] ) || isset( $result[ $key ] ) ) {
+				continue;
+			}
+			$pin    = $known[ $key ];
+			$actual = null;
+			try {
+				$method   = new ReflectionMethod( $frame['class'], $frame['function'] );
+				$file     = $method->getFileName();
+				$expected = defined( 'WP_PLUGIN_DIR' ) ? WP_PLUGIN_DIR . '/mainwp/' . $pin[1] : null;
+				if ( is_string( $expected ) && $file === $expected && is_file( $file ) && ! is_link( $file ) ) {
+					$actual = hash_file( 'sha256', $file );
+				}
+			} catch ( ReflectionException $ignored ) {
+				$ignored = null; // No diagnostic exception content or unverified source is emitted.
+			}
+			$result[ $key ] = array(
+				'caller'         => $pin[0],
+				'sourceSha256'   => is_string( $actual ) ? $actual : null,
+				'sourceVerified' => $actual === $pin[2],
+			);
+		}
+		return array_values( $result );
+	}
+	/**
+	 * Retain unknown native intent without admitting it to the read contract.
+	 *
+	 * @param array  $data Original data.
+	 * @param object $website Exact owned site.
+	 * @param string $what Original action.
+	 * @param bool   $verified Existing signature requirement.
+	 * @return void
+	 */
+	public static function unadmitted_sender( $data, $website, $what, $verified ) {
+		$action   = is_string( $what ) && strlen( $what ) <= 64 ? $what : '';
+		$nonce    = is_array( $data ) ? ( $data['nonce'] ?? null ) : null;
+		$id       = $website->id ?? null;
+		$valid_id = ( is_int( $id ) || ( is_string( $id ) && preg_match( '/^[1-9][0-9]{0,15}$/D', $id ) ) ) && (int) $id > 0 && (int) $id <= 9007199254740991;
+		self::journal(
+			'dashboard',
+			array(
+				'kind'                     => 'native-unadmitted-sender',
+				'nativeAction'             => in_array( $action, array( 'stats', 'extra_execution' ), true ) ? $action : 'withheld',
+				'nativeActionSha256'       => hash( 'sha256', $action ),
+				'siteId'                   => $valid_id ? (int) $id : null,
+				'nonceSha256'              => is_string( $nonce ) && preg_match( '/^[a-f0-9]{32}$/D', $nonce ) ? hash( 'sha256', $nonce ) : null,
+				'verifySignatureRequested' => is_bool( $verified ) ? $verified : null,
+				'dataFunctionMatches'      => is_array( $data ) && ( $data['function'] ?? null ) === $what,
+				'doingCron'                => defined( 'DOING_CRON' ) && true === DOING_CRON,
+				'wpCli'                    => defined( 'WP_CLI' ) && true === WP_CLI,
+				'callers'                  => self::native_callers(),
+			)
+		);
+	}
+	/**
 	 * Observe original sender input without changing it.
 	 *
 	 * @param array  $data Original data.
@@ -375,6 +445,7 @@ final class MRN_Seopress_Operational_Observer {
 		}
 		$is_stack = 'extra_execution' === $what && self::stack_params( $params ) && self::stack_caller();
 		if ( 'code_snippet' !== $what && ! $is_stack ) {
+			self::unadmitted_sender( $data, $website, $what, $verified );
 			return $data;
 		}
 		$nonce  = $data['nonce'] ?? null;

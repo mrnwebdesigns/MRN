@@ -353,7 +353,8 @@ test('operational comparator refuses unknown mutations, old row changes, missing
     x=>{x.operationalJournal.dashboard[0].nonceSha256=hash;},
     x=>{x.operationalJournal.dashboard[0].requestRefSha256=hash;},
     x=>{x.operationalJournal.dashboard[0].siteId=43;},
-    x=>{x.operationalJournal.dashboard.push({...x.operationalJournal.dashboard[0]});}
+    x=>{x.operationalJournal.dashboard.push({...x.operationalJournal.dashboard[0]});},
+    x=>{x.operationalJournal.dashboard.push({kind:'native-unadmitted-sender',nativeAction:'stats'});}
   ]){const after=withReplay(before);change(after);assert.throws(()=>qualifySeopressOperationalChanges(before,after,42));}
   const old=withReplay(before);const after=withReplay(old);assert.throws(()=>qualifySeopressOperationalChanges(old,after,42),'Repeated nonce/ref/request hashes are rejected');
 });
@@ -590,4 +591,44 @@ test('actual PHP completion rejects cross-ID same-URL responses before every acc
   const rows=JSON.parse(result.stdout).dashboard;assert.deepEqual(rows.map(x=>x.kind),['observer-refused','native-return','observer-refused','native-return']);
   assert.ok(rows.filter(x=>x.kind==='native-return').every(x=>x.siteId===42));assert.equal(rows[3].responseShape,'snippet-v2-read-error');
  }finally{rmSync(directory,{recursive:true,force:true});}
+});
+
+
+test('unknown native sender diagnostics retain only fixed caller metadata and never authorize or change requests',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'mrn-native-unknown-'));chmodSync(directory,0o700);
+  const source=readFileSync(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url),'utf8');
+  const copy=join(directory,'observer.php');writeFileSync(copy,source.replace("'/fixture-control/seopress-operations'",JSON.stringify(directory)),{mode:0o600});
+  const script=String.raw`define('WP_PLUGIN_DIR','/not-a-verified-plugin');
+function wp_get_environment_type(){return 'local';}
+putenv('MRN_DISPOSABLE_API_FIXTURE=1');define('DOING_CRON',$argv[2]==='cron');define('WP_CLI',$argv[2]==='cli');
+require $argv[1];
+eval('namespace MainWP\\Dashboard;final class MainWP_Sync{public static function sync_site($cb){return $cb();}}');
+$site=(object)['id'=>42,'url'=>'https://child.fixture.example.invalid'];
+$data=['function'=>'stats','nonce'=>str_repeat('a',32),'secret'=>'PRIVATE_REQUEST_DATA'];
+$original=$data;$params=['private'=>'PRIVATE_PARAMS'];
+$returned=\MainWP\Dashboard\MainWP_Sync::sync_site(function()use($data,$site,$params){return MRN_Seopress_Operational_Observer::sender($data,$site,'stats',$params,false);});
+if($returned!==$original||$data!==$original)throw new RuntimeException('Native request changed');
+$data=['function'=>'PRIVATE_UNKNOWN_ACTION','nonce'=>'PRIVATE_NONCE','secret'=>'PRIVATE_REQUEST_DATA'];
+if(MRN_Seopress_Operational_Observer::sender($data,$site,'PRIVATE_UNKNOWN_ACTION',$params,false)!==$data)throw new RuntimeException('Unknown request changed');
+$foreign=(object)['id'=>43,'url'=>'https://other.example.invalid'];
+if(MRN_Seopress_Operational_Observer::sender($data,$foreign,'stats',$params,false)!==$data)throw new RuntimeException('Foreign request changed');
+echo json_encode(MRN_Seopress_Operational_Observer::snapshot());`;
+  try{
+    for(const mode of ['web','cron','cli']){
+      for(const name of ['child','dashboard'])writeFileSync(join(directory,name+'.jsonl'),'',{mode:0o600});
+      const result=spawnSync('php',['-r',script,copy,mode],{encoding:'utf8'});
+      assert.equal(result.status,0,result.stderr);const output=JSON.parse(result.stdout);assert.deepEqual(output.child,[]);
+      assert.equal(output.dashboard.length,2);const [stats,unknown]=output.dashboard;
+      assert.deepEqual(Object.keys(stats).sort(),['callers','dataFunctionMatches','doingCron','kind','nativeAction','nativeActionSha256','nonceSha256','siteId','verifySignatureRequested','wpCli']);
+      assert.equal(stats.kind,'native-unadmitted-sender');assert.equal(stats.nativeAction,'stats');
+      assert.equal(stats.nativeActionSha256,digest('stats'));assert.equal(stats.nonceSha256,digest('a'.repeat(32)));
+      assert.equal(stats.siteId,42);assert.equal(stats.verifySignatureRequested,false);assert.equal(stats.dataFunctionMatches,true);
+      assert.equal(stats.doingCron,mode==='cron');assert.equal(stats.wpCli,mode==='cli');
+      assert.deepEqual(stats.callers,[{caller:'sync-site',sourceSha256:null,sourceVerified:false}],'A same-named synthetic method is never source-verified');
+      assert.equal(unknown.nativeAction,'withheld');assert.equal(unknown.nativeActionSha256,digest('PRIVATE_UNKNOWN_ACTION'));
+      assert.equal(unknown.nonceSha256,null);assert.deepEqual(unknown.callers,[]);
+      assert.ok(!/PRIVATE_|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|MainWP_Sync|not-a-verified-plugin/.test(result.stdout));
+      assert.ok(!Object.hasOwn(stats,'status')&&!Object.hasOwn(stats,'transportSuccess'),'Sender observation never fabricates completion or authentication');
+    }
+  }finally{rmSync(directory,{recursive:true,force:true});}
 });

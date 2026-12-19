@@ -174,3 +174,53 @@ print(json.dumps({'result':'PASS','prior_failure_reproduced':True,'metadata_pres
   assert.deepEqual(JSON.parse(result.stdout), { result: 'PASS', prior_failure_reproduced: true,
     metadata_preserved: true, strict_consumer_unchanged: true });
 });
+
+
+test('optional SEO composition disables both fixture cron spawners before first web configuration only',()=>{
+  const composer=fileURLToPath(new URL('./runtime/prepare-seopress-editorial.py',import.meta.url));
+  const result=spawnSync('python3',['-c',String.raw`
+import importlib.util,json,subprocess,sys
+spec=importlib.util.spec_from_file_location('seopress_fixture',sys.argv[1])
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+# Execute only fixed literal assignment snippets, never the harness/container commands.
+anchors=m.CRON_CONFIG_ANCHORS
+assert [x[0] for x in anchors]==['fixture','child']
+source='\n'.join(assignment+'\n'+launch+' --fixed-fixture-arguments\n' for role,assignment,launch in anchors)
+source+='unchanged_scheduled_database_rows=true\n'
+before=source
+patched=m.disable_fixture_cron(source)
+assert source==before
+assert patched.count("define('DISABLE_WP_CRON',true);")==2
+assert 'unchanged_scheduled_database_rows=true\n'in patched
+values=[]
+for role,assignment,launch in anchors:
+ new=assignment[:-1]+"define('DISABLE_WP_CRON',true);"+'"'
+ assert patched.splitlines().count(new)==1
+ assert patched.index(new)<patched.index(launch)
+ config=subprocess.run(['bash','-ec',new+'\nprintf "%s" "$'+role+'_extra"'],capture_output=True,text=True)
+ assert config.returncode==0
+ check=subprocess.run(['php','-r',config.stdout+"echo json_encode(['disabled'=>defined('DISABLE_WP_CRON')&&DISABLE_WP_CRON===true,'environment'=>WP_ENVIRONMENT_TYPE]);"],capture_output=True,text=True)
+ assert check.returncode==0
+ assert json.loads(check.stdout)=={'disabled':True,'environment':'local'}
+ values.append(role)
+for role,assignment,launch in anchors:
+ changed=[
+  source.replace(assignment+'\n',''),
+  source.replace(assignment,assignment+'\n'+assignment),
+  source.replace(assignment,assignment.replace('WP_ENVIRONMENT_TYPE','UNREVIEWED_ENVIRONMENT')),
+  source.replace(launch,launch+'\n'+launch),
+  source.replace(assignment+'\n','').replace(launch+' --fixed-fixture-arguments\n',launch+' --fixed-fixture-arguments\n'+assignment+'\n'),
+ ]
+ for rejected in changed:
+  try:m.disable_fixture_cron(rejected)
+  except ValueError:pass
+  else:raise AssertionError('Altered/moved/duplicate fixture startup was accepted')
+for rejected in [patched,source+"define('DISABLE_WP_CRON',false);\n",source.replace(anchors[1][1],anchors[1][1][2:])]:
+ try:m.disable_fixture_cron(rejected)
+ except ValueError:pass
+ else:raise AssertionError('Preexisting constant or non-exact assignment was accepted')
+print(json.dumps({'result':'PASS','roles':values,'before_first_boot':True,'scheduled_rows_untouched':True}))
+`,composer],{encoding:'utf8',timeout:10000,maxBuffer:1048576});
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout),{result:'PASS',roles:['fixture','child'],before_first_boot:true,scheduled_rows_untouched:true});
+});
