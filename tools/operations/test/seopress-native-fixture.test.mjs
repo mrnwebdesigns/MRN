@@ -259,8 +259,13 @@ with __import__('tempfile').TemporaryDirectory() as private:
  assert metadata['native_response_shapes']['response_body']['mainwp'] is True
  assert metadata['native_response_shapes']['response_readable']['serialized_prefix'] is True
  assert metadata['native_response_shapes']['fetch_data']['valid_json'] is True
- assert set(metadata)=={'native_response_http','native_child_error_code','native_result_type','native_result_has_error','native_result_has_response','native_result_has_siteid','native_result_error_type','native_failure','native_error_bounded','native_error_bytes','native_error_sha256','native_output_type','native_response_shapes'}
+ assert set(metadata)=={'native_response_http','native_child_error_code','native_result_type','native_result_has_error','native_result_has_response','native_result_has_siteid','native_result_error_type','native_failure','native_error_bounded','native_error_bytes','native_error_sha256','native_output_type','native_response_shapes','native_response_shapes_evidence','native_response_diagnostic','native_transport_fields'}
  assert set(metadata['native_response_shapes'])=={'response_body','response_readable','fetch_data'}
+ assert metadata['native_response_shapes_evidence']=='redacted-output-not-wire'
+ assert metadata['native_response_diagnostic']['classification']=='missing'
+ assert metadata['native_response_diagnostic']['classifier_source_sha256']=='0fdd6c437eda07281712846c554cb12b071d89b30d9a5d81815fedf352208596'
+ assert set(metadata['native_transport_fields'])=={'error_category','error_code','connection_step'}
+
  for row in metadata['native_response_shapes'].values():
   assert set(row)=={'present','type','bounded','bytes','sha256','php_warning','html','mainwp','serialized_prefix','valid_json'}
  known={
@@ -281,6 +286,26 @@ with __import__('tempfile').TemporaryDirectory() as private:
  assert item[0]['native_response_shapes']['response_body']['bounded'] is False
  assert item[0]['native_response_shapes']['response_body']['sha256'] is None
  assert run({'result':{'response':canary,'siteid':7},'output':{}})==[{'registered':True}]
+
+ diagnostics={'Body: the site returned an empty response. Ask the host to check the registration request to wp-admin/admin-ajax.php.': 'empty', 'Body: a MainWP response was found but could not be read. Ask the host to check whether a plugin or proxy altered the response.': 'unreadable-mainwp', 'Body: the site returned binary data, possibly encoded or compressed by the host. Ask the host to check response encoding for wp-admin/admin-ajax.php.': 'binary', 'Body: the site returned a login or challenge page instead of the MainWP response. Check the site firewall, security and caching plugins.': 'login-challenge', 'Body: the site returned an HTML page instead of the MainWP response. A firewall, security or caching plugin may have replaced it. Check those rules for wp-admin/admin-ajax.php.': 'html', 'Body: the site returned text instead of the MainWP response. Ask the host to check the registration request to wp-admin/admin-ajax.php.': 'text', 'Body: the site returned a MainWP error response. Follow the specific error message to complete the connection.': 'mainwp-error', 'Body: received but not shown, because it may contain sensitive data.': 'withheld', 'Body: no readable child response was returned.': 'no-readable-response'}
+
+ for description,classification in diagnostics.items():
+  projected=run({'result':{'error':canary},'output':{'response_diagnostic':description,'response_body':''}})[0]
+  assert projected['native_response_diagnostic']['classification']==classification
+  assert projected['native_response_shapes']['response_body']['bytes']==0
+  assert projected['native_response_shapes_evidence']=='redacted-output-not-wire'
+  for foreign in [description+canary,canary+description,description.replace('Body:','body:'),{'raw':description}]:
+   projected=run({'result':{'error':canary},'output':{'response_diagnostic':foreign}})[0]
+   assert projected['native_response_diagnostic']['classification']=='withheld'
+  # A matching description anywhere else must not be treated as wire evidence.
+  projected=run({'result':{'error':description},'output':{'response_body':description}})[0]
+  assert projected['native_response_diagnostic']['classification']=='missing'
+ projected=run({'result':{'error':canary},'output':{'response_diagnostic':canary,'error_category':canary,'error_code':canary,'connection_step':canary}})[0]
+ assert projected['native_response_diagnostic']['classification']=='withheld'
+ for row in projected['native_transport_fields'].values():
+  assert row['present'] is True and row['classification']=='withheld'
+  assert row['sha256']==hashlib.sha256(canary.encode()).hexdigest()
+ assert 'unserialize(' not in m.REGISTRATION_DIAGNOSTIC
  # Exact source identity and seams must fail before an altered register script is accepted.
  source=prefix+m.REGISTRATION_FAILURE_ECHO+m.REGISTRATION_REFUSAL+suffix
  for rejected in ['',source,source.replace(m.REGISTRATION_FAILURE_ECHO,''),source+m.REGISTRATION_FAILURE_ECHO,
