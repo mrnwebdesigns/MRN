@@ -346,6 +346,9 @@ with tempfile.TemporaryDirectory() as tmp:
  assert consumed.count('::rest_api_add_site(')==original.count('::rest_api_add_site(')==1
  assert consumed.count(m.REGISTRATION_REFUSAL)==original.count(m.REGISTRATION_REFUSAL)==1
  assert consumed.index('::snapshot()')<consumed.index(m.REGISTRATION_REFUSAL)
+ assert consumed.index('registration_existing_reader_preflight')<consumed.index('::rest_api_add_site(')
+ assert 'MRN_SEOPRESS_REGISTRATION_WRITER_UID' not in consumed
+ assert "'reader_uid'=>posix_geteuid()" in consumed
  assert consumed.index('::close();')>consumed.index(m.REGISTRATION_REFUSAL)
  assert consumed.index('::close();')<consumed.index('$site=MRN_MainWP_Operations_API')
  assert original.split('$output=array();')[0] in consumed

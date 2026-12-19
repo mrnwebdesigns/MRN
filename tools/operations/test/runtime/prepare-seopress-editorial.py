@@ -101,7 +101,7 @@ def registration_observer_consumer(source, observer_sha256):
     need(hashlib.sha256(source.encode()).hexdigest() == DIAGNOSTIC_REGISTER_SHA256
          and re.fullmatch('[a-f0-9]{64}', observer_sha256))
     original = '$output=array();\n'
-    prefix = "$registration_observer='/fixture-source/seopress-registration-observer.php';if(!is_file($registration_observer)||is_link($registration_observer)||hash_file('sha256',$registration_observer)!=='" + observer_sha256 + "')throw new RuntimeException('Exact registration observer required');require_once $registration_observer;\n"
+    prefix = "$registration_observer='/fixture-source/seopress-registration-observer.php';if(!is_file($registration_observer)||is_link($registration_observer)||hash_file('sha256',$registration_observer)!=='" + observer_sha256 + "')throw new RuntimeException('Exact registration observer required');require_once $registration_observer;$registration_reader=MRN_Seopress_Registration_Observer::snapshot();$registration_probe=array('event'=>'register-reg-error-3','sourceSha256'=>'b5f011fd4fbf367dda72ad793a8885475551112248b7494d93667a7bba9e8656','sourceLine'=>154);if(($registration_reader['phase']??null)!=='registration'||!in_array($registration_probe,$registration_reader['events']??array(),true))throw new RuntimeException('Registration probe observation required');echo wp_json_encode(array('registration_existing_reader_preflight'=>'PASS','reader_uid'=>posix_geteuid(),'source_event_count'=>$registration_reader['eventCount'])).\"\\n\";\n"
     need(source.count(original) == 1)
     source = source.replace(original, prefix + original)
     original = "        $transport=array();\n"
