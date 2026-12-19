@@ -619,16 +619,16 @@
     {
       "current_distribution": "catalog-only",
       "package": {
-        "filename": "mrn-mainwp-operations-api-0.16.13-8fa9b6abc8f8.zip",
+        "filename": "mrn-mainwp-operations-api-0.16.14-8f34e19293e2.zip",
         "main_file": "mrn-mainwp-operations-api/mrn-mainwp-operations-api.php",
-        "path": "releases/stack-plugins/mrn-mainwp-operations-api-0.16.13-8fa9b6abc8f8.zip",
-        "sha256": "7c5b06c64906682b8fd1e41389be44dfcb02eda4bb8ad8ff5c54e1222a6028b1",
-        "size_bytes": 267299
+        "path": "releases/stack-plugins/mrn-mainwp-operations-api-0.16.14-8f34e19293e2.zip",
+        "sha256": "ca4fa8c8ef87e41ef3ea8dbabd61e2b56bf7d5617e241d9403aec3b2fb560c16",
+        "size_bytes": 267739
       },
       "runtime_type": "standard-plugin",
       "slug": "mrn-mainwp-operations-api",
       "source": {
-        "git_commit": "8fa9b6abc8f8625636a725b69a59f64fcec1de05",
+        "git_commit": "8f34e19293e23300473f8cbf992f0e2dd48bf00e",
         "path": "/Users/khofmeyer/Development/MRN-plugins/mrn-mainwp-operations-api",
         "repository": "mrnwebdesigns/mrn-mainwp-operations-api"
       },
@@ -636,14 +636,14 @@
       "tree": {
         "file_count": 55,
         "hash_algorithm": "sha256-tree-v1",
-        "sha256": "6499942c7459542b676f739ae28a9efcd3c21fdaef37a13257fd1f57743fd51a"
+        "sha256": "12206df3868b484141718e9ffe68268f01a85075c375538b98fd35cc2bdb2410"
       },
       "update_policy": {
         "mode": "upgrade-only",
         "new_install": "requires-separate-owner-authorization-and-plan",
         "preserve_active_state": true
       },
-      "version": "0.16.13"
+      "version": "0.16.14"
     },
     {
       "current_distribution": "catalog-only",
