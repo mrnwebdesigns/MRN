@@ -18,7 +18,7 @@ import { payload, toolNames } from '../../src/mainwp.mjs';
 import { acfScalar } from '../../src/content.mjs';
 import { nativeProfileCapturePhp } from './native-content.mjs';
 import seopressSupervisor from './native-seopress-supervisor.cjs';
-import { seopressProviderCommit, seopressPublicToggle, seopressRuntimeSources, nativeSeopressPreflightPhp, qualifySeopressPreflight, qualifySeopressWarmup, qualifySeopressOperationalChanges, createSeopressRecoveryObserver, captureSeopressEnrollment, recordSeopressForward } from './native-seopress.mjs';
+import { seopressProviderCommit, seopressPublicToggle, seopressRuntimeSources, nativeSeopressPreflightPhp, qualifySeopressPreflight, qualifySeopressWarmup, qualifySeopressOperationalChanges, createSeopressRecoveryObserver, seopressRecoveryBinding, captureSeopressEnrollment, recordSeopressForward } from './native-seopress.mjs';
 import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedProducer, nativeProtectedAcfEnrollment, stageNativeProtectedAcfProfile } from './native-protected-editorial.mjs';
 export const nativeEditorialParityProjectionPhp = `if(($v["success"]??false)!==true){echo wp_json_encode(array("success"=>false,"stage"=>in_array($v["stage"]??null,array("input","activation","core","extensions","roots","render_options","metadata","encoding"),true)?$v["stage"]:"withheld"));return;}$c=static function($x)use(&$c){if(is_array($x)){if(array_keys($x)!==range(0,count($x)-1))ksort($x,SORT_STRING);foreach($x as&$y)$y=$c($y);}return $x;};$h=array();foreach(($v["manifest"]??array())as$k=>$x)$h[$k]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));foreach(($v["manifest"]["render_options"]??array())as$x)$h["render_options:".$x["key"]]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));$meta=array();foreach(($v["manifest"]["target_meta"]??array())as$x)$meta[hash("sha256",wp_json_encode($x["key"],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS))]=array("sha256"=>hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS)),"types"=>array_column($x["values"],"type"));echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null,"sections"=>$h,"metadata"=>(object)$meta,"runtime"=>array("extensions"=>array_column($v["manifest"]["php_extensions"],"name"),"languagePresent"=>array_values(array_filter($v["manifest"]["render_options"],static function($x){return $x["key"]==="WPLANG";}))[0]["present"])));`;
 const origin = 'https://child.fixture.example.invalid';
@@ -370,10 +370,24 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     return { status: 'qualified', ...qa.verifyReceipt(envelope, request, ticket.runId, digest(run.report)), ...(acf ? { reportSha256: digest(run.report) } : {}) };
   };
   }
-  const seopressRecovery = seopress && process.env.MRN_EDITORIAL_PREVIEW_ONLY !== '1' ? createSeopressRecoveryObserver({ site,
-    baseline: JSON.parse(readFileSync(join(privateDirectory, 'seopress-baseline.json'))), privateDirectory, runtimeCli, cli, privateExec,
+  const seopressRecoveryBaseline = seopress && process.env.MRN_EDITORIAL_PREVIEW_ONLY !== '1'
+    ? JSON.parse(readFileSync(join(privateDirectory, 'seopress-baseline.json'))) : null;
+  const seopressRecovery = seopressRecoveryBaseline ? createSeopressRecoveryObserver({ site,
+    baseline: seopressRecoveryBaseline, privateDirectory, runtimeCli, cli, privateExec,
     tableCount: seopressQualification.tableNames.length }) : null;
-  const observeRecovery = nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress: seopressRecovery });
+  const seopressProgress = seopressRecovery ? (operation, actor, nonce, snapshotSha256) => {
+    const binding = seopressRecoveryBinding(site, seopressRecoveryBaseline, operation, actor);
+    const proof = JSON.parse(cli(nativeSeopressTaskProgressPhp({ ...binding, nonce, snapshot_sha256: snapshotSha256 })));
+    assert.equal(proof.backup_receipt_issued, false);
+    assert.equal(proof.protected_edit_qualified, false);
+    assert.equal(proof.operation_sha256, digest(operation.id));
+    assert.equal(proof.nonce_sha256, digest(nonce));
+  } : null;
+  const seopressBeforeBackup = seopressRecovery ? () => {
+    const sha = digest(readFileSync(new URL('./seopress-native-task-progress.php', import.meta.url)));
+    assert.equal(cli(`$p='/tmp/mrn-seopress-native-task-progress.php';$s=lstat($p);if(!is_array($s)||!is_file($p)||is_link($p)||$s['uid']!==0||$s['nlink']!==1||($s['mode']&0777)!==0644||hash_file('sha256',$p)!=='${sha}'||!class_exists('MRN_Seopress_Native_Task_Progress',false)||(new ReflectionClass('MRN_Seopress_Native_Task_Progress'))->getFileName()!==$p||MRN_Seopress_Native_Task_Progress::install()!==true)throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_BOOTSTRAP_REFUSED');echo 'PASS';`), 'PASS');
+  } : null;
+  const observeRecovery = nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress: seopressRecovery, seopressProgress, seopressBeforeBackup });
 
   return { site, profiles, acf, stats, ssh, sshPreflight, seopress: seopressQualification, seopressWarmup, seopressCapture, verifySeopressNoMutation, observeSeopressOptions, readSeopressOperationalJournal:operationalJournal, sourcePins: sourceCompatibility, protectedQa: Boolean(protectedQa), verifySshAudit: requests => {
     if(!ssh)return null;
@@ -407,9 +421,24 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
 }
 
 
+/** Exact private fixture input only; no new ability, receipt or cron executor. */
+export function nativeSeopressTaskProgressPhp(input) {
+  assert.deepEqual(Object.keys(input).sort(), ['digest','google_subject_sha256','nonce','oauth_subject_sha256','operation_id','sentinel_id','site_id','site_url','snapshot_sha256','target_id']);
+  assert.ok(Number.isSafeInteger(input.site_id) && input.site_id > 0);
+  assert.equal(input.site_url, origin);
+  for (const name of ['target_id','sentinel_id']) assert.ok(Number.isSafeInteger(input[name]) && input[name] > 0);
+  assert.notEqual(input.target_id, input.sentinel_id);
+  assert.match(input.operation_id, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+  assert.match(input.nonce, /^[a-f0-9]{12}$/);
+  for (const name of ['digest','google_subject_sha256','oauth_subject_sha256','snapshot_sha256']) assert.match(input[name], /^[a-f0-9]{64}$/);
+  const sha = digest(readFileSync(new URL('./seopress-native-task-progress.php', import.meta.url)));
+  return `$p='/tmp/mrn-seopress-native-task-progress.php';$s=lstat($p);if(!is_array($s)||!is_file($p)||is_link($p)||$s['uid']!==0||$s['nlink']!==1||($s['mode']&0777)!==0644||hash_file('sha256',$p)!=='${sha}')throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_SOURCE_REFUSED');require_once $p;if(!class_exists('MRN_Seopress_Native_Task_Progress',false))throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_BOOTSTRAP_REFUSED');echo wp_json_encode(MRN_Seopress_Native_Task_Progress::progress(json_decode(base64_decode('${Buffer.from(JSON.stringify(input)).toString('base64')}',true),true)));`;
+}
+
 // Observe the real guarded session where ContentWorkflow.bind stores its
 // operation. A transport client intentionally has no session-owned binding.
-export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress = null }) {
+export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress = null, seopressProgress = null, seopressBeforeBackup = null }) {
+  assert.ok(seopress === null ? seopressProgress === null && seopressBeforeBackup === null : typeof seopressProgress === 'function' && typeof seopressBeforeBackup === 'function', 'SEOPRESS_EXACT_TASK_DRIVER_REQUIRED');
   const backups = new Map();
   stats.recovery = { backupStarts: 0, verifiedClaims: 0, boundary: 'not-started' };
   return session => {
@@ -420,6 +449,7 @@ export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopres
         assert.match(operation?.id ?? '', /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/, 'EDITORIAL_RECOVERY_OPERATION_REQUIRED');
         assert.match(operation?.digest ?? '', /^[a-f0-9]{64}$/, 'EDITORIAL_RECOVERY_DIGEST_REQUIRED');
         session.authorize();
+        if (seopress) assert.equal(request.arguments.site_id, site.site_id, 'SEOPRESS_BACKUP_SITE_MISMATCH');
       }
       if (request.name === toolNames.backupStatus) {
         const binding = backups.get(request.arguments.nonce);
@@ -427,11 +457,19 @@ export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopres
         assert.equal(binding?.operation, operation.id, 'EDITORIAL_BACKUP_OPERATION_MISMATCH');
         assert.equal(binding?.digest, operation.digest, 'EDITORIAL_BACKUP_DIGEST_MISMATCH');
       }
-      if (request.name === toolNames.backupStatus) cli(`do_action('mainwp_cronbackups_continue_action');`);
-      if (request.name === toolNames.backup && seopress) seopress.capture(operation, session.actor);
+      if (request.name === toolNames.backupStatus) {
+        if (seopress) seopressProgress(operation, session.actor, request.arguments.nonce, backups.get(request.arguments.nonce).snapshotSha256);
+        else cli(`do_action('mainwp_cronbackups_continue_action');`);
+      }
+      let snapshotSha256;
+      if (request.name === toolNames.backup && seopress) {
+        seopressBeforeBackup();
+        snapshotSha256 = seopress.capture(operation, session.actor).snapshotSha256;
+        assert.match(snapshotSha256 ?? '', /^[a-f0-9]{64}$/, 'SEOPRESS_PRIVATE_PREIMAGE_REQUIRED');
+      }
       if (request.name === toolNames.backup) stats.recovery.boundary = 'backup-dispatch';
       const result = await original(request, schema, settings);
-      if (request.name === toolNames.backup) { const x = payload(result); assert.equal(x.provider, 'mainwp-native'); assert.equal(x.site_id, site.site_id); assert.ok(!backups.has(x.nonce)); backups.set(x.nonce, { subject: session.actor.subject, operation: operation.id, digest: operation.digest }); stats.backups++; stats.recovery.backupStarts++; stats.recovery.boundary = 'backup-started'; }
+      if (request.name === toolNames.backup) { const x = payload(result); assert.equal(x.provider, 'mainwp-native'); assert.equal(x.site_id, site.site_id); assert.ok(!backups.has(x.nonce)); backups.set(x.nonce, { subject: session.actor.subject, operation: operation.id, digest: operation.digest, ...(seopress ? { snapshotSha256 } : {}) }); stats.backups++; stats.recovery.backupStarts++; stats.recovery.boundary = 'backup-started'; }
       if (request.name === toolNames.backupStatus) { const x = payload(result); assert.equal(backups.get(x.nonce)?.subject, session.actor.subject); }
       if (request.name === (acf ? toolNames.editExecute : toolNames.contentExecute)) {
         const x = payload(result); assert.equal(x.state, 'completed');
