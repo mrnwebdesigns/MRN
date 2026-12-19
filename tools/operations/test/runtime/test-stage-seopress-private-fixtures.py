@@ -86,7 +86,8 @@ def fixture():
             files[str(item['id'])] = str(path)
             assets[str(item['id'])] = dict(id=item['id'], name=item['name'], size=item['size'], state='uploaded', digest='sha256:' + item['sha256'])
         config = {'repo': {'id': delivery.REPOSITORY_ID, 'full_name': delivery.REPOSITORY, 'private': True, 'visibility': 'private'},
-                  'release': {'id': delivery.RELEASE_ID, 'tag_name': delivery.RELEASE_TAG, 'draft': True,
+                  'release': {'id': delivery.RELEASE_ID, 'tag_name': delivery.RELEASE_TAG, 'draft': False,
+                              'prerelease': True, 'immutable': False,
                               'assets': list(assets.values())}, 'assets': assets, 'files': files}
         config_path = root / 'stub-config.json'
         config_path.write_text(json.dumps(config))
@@ -120,7 +121,7 @@ class Delivery(unittest.TestCase):
     def setUp(self):
         delivery.DEADLINE = None
 
-    def test_success_uses_private_draft_id_and_exact_job_custody_only(self):
+    def test_success_uses_private_prerelease_id_and_exact_job_custody_only(self):
         for protected in (False, True):
             with self.subTest(protected=protected), fixture() as case:
                 change = dict(MRN_DISPOSABLE_PROTECTED_QA='1', GITHUB_RUN_ATTEMPT='1', MRN_EDITORIAL_PREVIEW_ONLY='0') if protected else {}
@@ -185,7 +186,10 @@ class Delivery(unittest.TestCase):
 
     def test_private_repo_release_and_endpoint_metadata_cannot_be_substituted(self):
         changes = [('repo', 'private', False), ('repo', 'visibility', 'internal'), ('repo', 'id', 1), ('repo', 'full_name', 'other/repo'),
-                   ('release', 'draft', False), ('release', 'id', 1), ('release', 'tag_name', 'other-tag')]
+                   ('release', 'draft', True), ('release', 'draft', None), ('release', 'draft', 0),
+                   ('release', 'prerelease', False), ('release', 'prerelease', None), ('release', 'prerelease', 1),
+                   ('release', 'immutable', True), ('release', 'immutable', None), ('release', 'immutable', 0),
+                   ('release', 'id', 1), ('release', 'tag_name', 'other-tag')]
         for where, key, value in changes:
             with self.subTest(where=where, key=key), fixture() as case:
                 case['config'][where][key] = value
@@ -202,6 +206,18 @@ class Delivery(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     call(case)
                 self.assertFalse(any(json.loads(row)['binary'] for row in case['log'].read_text().splitlines()))
+
+    def test_release_classification_properties_are_required_before_asset_reads(self):
+        for key in ('draft', 'prerelease', 'immutable'):
+            with self.subTest(missing=key), fixture() as case:
+                del case['config']['release'][key]
+                save_config(case)
+                with self.assertRaises(ValueError):
+                    call(case)
+                calls = [json.loads(row) for row in case['log'].read_text().splitlines()]
+                self.assertEqual(len(calls), 2)
+                self.assertFalse(any(row['binary'] for row in calls))
+                self.assertNotIn('_archive=', case['output'].read_text())
 
     def test_release_membership_is_independent_and_exact(self):
         for mode in ('missing', 'duplicate', 'wrong-name'):

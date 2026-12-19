@@ -265,7 +265,9 @@ def main():
     mark('release-metadata')
     release = api('repos/' + REPOSITORY + '/releases/' + str(RELEASE_ID), env)
     mark('release-identity')
-    need(release.get('id') == RELEASE_ID and release.get('tag_name') == RELEASE_TAG and release.get('draft') is True)
+    need(release.get('id') == RELEASE_ID and release.get('tag_name') == RELEASE_TAG
+         and release.get('draft') is False and release.get('prerelease') is True
+         and release.get('immutable') is False)
     listed = release.get('assets')
     need(isinstance(listed, list) and len(listed) == 2)
     need({entry.get('id') for entry in listed} == {item['id'] for item in ASSETS.values()})
