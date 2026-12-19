@@ -169,6 +169,9 @@ check( false === MRN_Updraft_Manual_Only::schedule( null, (object) array( 'hook'
 check( null === MRN_Updraft_Manual_Only::schedule( null, (object) array( 'hook' => 'updraft_backup_resume' ) ), 'A manual resume was blocked.' );
 update_option( 'updraft_service', 's3' );
 check( array() === $options['updraft_service'], 'A stale settings update re-enabled remote storage.' );
+check( '0' === $options['updraft_delete_local'], 'Opt-in did not override legacy local archive deletion.' );
+update_option( 'updraft_delete_local', '1' );
+check( '0' === $options['updraft_delete_local'], 'A stale settings update re-enabled emergency archive deletion.' );
 $disabled_storage = $options['updraft_s3'];
 update_option( 'updraft_s3', array( 'version' => 1, 'settings' => array( 's-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' => array( 'instance_enabled' => '1' ) ) ) );
 check( $disabled_storage === $options['updraft_s3'], 'A manual-mode write changed enrolled provider identities.' );

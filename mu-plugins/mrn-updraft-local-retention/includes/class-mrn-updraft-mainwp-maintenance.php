@@ -790,6 +790,34 @@ final class MRN_Updraft_MainWP_Maintenance {
 	}
 
 	/**
+	 * Keep the existing maintenance route bound to its qualified providers.
+	 *
+	 * A Dashboard-local deployment checkpoint has a separate authority and is
+	 * never a remote Updraft receipt. Kinsta remains its own native contract.
+	 *
+	 * @param string $nonce Incoming backup identity.
+	 * @return array|WP_Error
+	 */
+	private static function verified_backup( $nonce ) {
+		$backup = MRN_Updraft_MainWP_Policy::maintenance_backup( $nonce );
+		if ( is_wp_error( $backup ) ) {
+			return $backup;
+		}
+		if ( is_array( $backup ) && is_string( $nonce ) && ( $backup['nonce'] ?? null ) === $nonce ) {
+			if ( 'updraftplus' === ( $backup['provider'] ?? null ) && 1 === preg_match( '/^[a-f0-9]{12}$/D', $nonce ) &&
+				true === ( $backup['database_only'] ?? null ) && true === ( $backup['remote_verified'] ?? null ) ) {
+				return $backup;
+			}
+			if ( 'kinsta' === ( $backup['provider'] ?? null ) && 1 === preg_match( '/^6b696e73[a-f0-9]{32}$/D', $nonce ) &&
+				false === ( $backup['database_only'] ?? null ) && false === ( $backup['remote_verified'] ?? null ) &&
+				true === ( $backup['native_environment'] ?? null ) ) {
+				return $backup;
+			}
+		}
+		return new WP_Error( 'mrn_updraft_backup_unverified' );
+	}
+
+	/**
 	 * Validate or execute the scoped maintenance contract.
 	 *
 	 * @param array $input Request.
@@ -803,7 +831,7 @@ final class MRN_Updraft_MainWP_Maintenance {
 		}
 		self::$stage = 'child_backup';
 		self::checkpoint( 'child_backup' );
-		$backup = MRN_Updraft_MainWP_Policy::maintenance_backup( $input['backup_nonce'] );
+		$backup = self::verified_backup( $input['backup_nonce'] );
 		if ( is_wp_error( $backup ) ) {
 			$raw  = $backup->get_error_code();
 			$code = is_string( $raw ) && 0 === strpos( $raw, 'mrn_updraft_' ) ? substr( $raw, strlen( 'mrn_updraft_' ) ) : '';
@@ -928,7 +956,7 @@ final class MRN_Updraft_MainWP_Maintenance {
 			\MainWP\Child\MainWP_Child_Updates::enable_pre_auto_rollback_hooking();
 			$preinstall = static function ( $reply ) use ( $input, $expected ) {
 				self::$stage = 'child_preinstall';
-				if ( is_wp_error( $reply ) || is_wp_error( MRN_Updraft_MainWP_Policy::maintenance_backup( $input['backup_nonce'] ) ) || self::digest( self::state() ) !== self::digest( $expected ) ) {
+				if ( is_wp_error( $reply ) || is_wp_error( self::verified_backup( $input['backup_nonce'] ) ) || self::digest( self::state() ) !== self::digest( $expected ) ) {
 					return new WP_Error( 'mrn_maintenance_stale_preinstall', 'The approved state or backup changed before replacement.' );
 				}
 				return $reply;
@@ -1068,7 +1096,7 @@ final class MRN_Updraft_MainWP_Maintenance {
 					if ( self::digest( $current ) !== self::digest( $expected ) || ( $current[ $input['kind'] . 's' ][ $item['slug'] ]['version'] ?? null ) !== $item['from'] ) {
 						throw new RuntimeException( 'installed_version_changed' );
 					}
-					if ( is_wp_error( MRN_Updraft_MainWP_Policy::maintenance_backup( $input['backup_nonce'] ) ) ) {
+					if ( is_wp_error( self::verified_backup( $input['backup_nonce'] ) ) ) {
 						throw new RuntimeException( 'backup_expired_before_write' );
 					}
 					$ok                  = self::upgrade( $input, $item, $input['packages'][ $index ], $offers[ $item['slug'] ], $expected );

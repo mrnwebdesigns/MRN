@@ -124,6 +124,13 @@ Runtime browser, accessibility, API, and performance checks should be run separa
 
 ## Guarded MainWP maintenance
 
+The child verifies the backup at inspection, immediately before each update,
+and again inside WordPress's native pre-install callback. The legacy Updraft
+route requires an authenticated remote DB-only proof at each boundary.
+Dashboard-local snapshots have a distinct deployment contract. A site that
+still relies on the guarded Updraft maintenance route requires a separately
+qualified maintenance replacement before manual-only enrollment.
+
 Kinsta-hosted sites use a native Kinsta snapshot instead of an Updraft backup.
 The Dashboard checks that snapshot with Kinsta and passes only its one-use nonce
 (fixed prefix `6b696e73`). This guard accepts such a nonce only when the site
