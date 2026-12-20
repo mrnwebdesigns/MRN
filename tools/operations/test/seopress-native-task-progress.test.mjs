@@ -450,7 +450,18 @@ test('same-process public helper refusal retains the original probe and exposes 
     chmodSync(helperCopy,0o644);
     const hash=witness(run(wrapped,['a'.repeat(64),hashes[1]]));assert.equal(hash.failed_operand,'source-hash');assert.equal(hash.hash_matches,false);
     const missing=witness(run(wrapped,[]));assert.equal(missing.failed_operand,'argument-missing');assert.equal(missing.argc,1);
-    const off=['-d','register_argc_argv=0'],disabled=witness(run(wrapped,[],off)),offReference=reference([],off);
+    const off=['-d','register_argc_argv=0'],offProvided=reference(hashes,off);
+    assert.equal(offProvided.enabled,false);
+    const offOriginal=run(original,hashes,off),offWrapped=run(wrapped,hashes,off);
+    if(offProvided.argument_present){
+      assert.equal(offProvided.argc,3);
+      for(const result of[offOriginal,offWrapped]){assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,'PASS');assert.equal(result.stderr,'');}
+    }else{
+      assert.notEqual(offOriginal.status,0);
+      const absent=witness(offWrapped);assert.equal(absent.failed_operand,'argument-missing');
+      assert.equal(absent.argc,offProvided.argc);assert.equal(absent.argument_present,false);assert.equal(absent.register_argc_argv_enabled,false);
+    }
+    const disabled=witness(run(wrapped,[],off)),offReference=reference([],off);
     assert.equal(disabled.failed_operand,'argument-missing');assert.equal(disabled.argc,offReference.argc);
     assert.equal(disabled.argument_present,false);assert.equal(offReference.argument_present,false);
     assert.equal(disabled.register_argc_argv_enabled,false);assert.equal(offReference.enabled,false);
