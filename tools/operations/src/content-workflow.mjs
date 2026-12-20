@@ -48,6 +48,15 @@ export class ContentWorkflow {
     return this.qa.profile(evidence.site.url, target, evidence.policy.profile);
   }
   bind(session, plan) { session.contentOperation = { id: plan.operation_id, digest: plan.digest }; }
+  // Editorial previews need current content, not a Dashboard inventory sync.
+  // Restore the exact prior capability before protected proposal calls.
+  async inspectPreview(session, target) {
+    if (!this.service.editorialSurface) return inspectContentTarget(session, target);
+    const allowSync = session.allowSync;
+    session.allowSync = false;
+    try { return await inspectContentTarget(session, target); }
+    finally { session.allowSync = allowSync; }
+  }
   async prepareEditorial(actor, action, { website, environment, requestKey, reason, ...fields }) {
     const s = this.service, { expectedSnapshotSha256 } = fields, intent = editorialIntent(action, fields);
     await s.discovery?.refresh(actor);
@@ -108,7 +117,7 @@ export class ContentWorkflow {
     let session;
     try {
       session = await s.session(actor, target, 'content', op.id);
-      const evidence = await inspectContentTarget(session, input.target); this.qualifyPolicy(evidence, input.target);
+      const evidence = await this.inspectPreview(session, input.target); this.qualifyPolicy(evidence, input.target);
       requireThat(evidence.inspected.snapshot_sha256 === input.expectedSnapshotSha256, 'CONTENT_PRECONDITION', 'The content changed. Inspect the exact record again before preparing.');
       requireThat(evidence.inspected.snapshot[input.target.field] !== input.newValue, 'NO_CHANGE', 'The requested value is already present.');
       let plan;
@@ -165,7 +174,9 @@ export class ContentWorkflow {
       }
       requireThat(proof?.status === 'qualified', 'QA_PENDING', 'No fresh protected content receipt was produced before the plan expired.');
       op.qaProof = proof; this.proof(op); await authorize();
-      session = await s.session(actor, op.target, 'content', op.id); await this.fresh(session, op);
+      session = await s.session(actor, op.target, 'content', op.id);
+      if (s.editorialSurface) session.allowSync = false;
+      await this.fresh(session, op);
       op.planDigest = digest({ target: op.target, plan: op.plan }); op.expiresAt = Math.min(op.plan.provider.expires_at, proof.claims.expires_at) * 1000;
       op.status = 'prepared'; s.store.audit(actor, op.target, op.id, 'content:prepare', 'prepared'); s.store.save(op);
     } catch (error) { op.status = 'blocked'; op.error = safeError(error); s.store.save(op); }
@@ -253,7 +264,7 @@ export class ContentWorkflow {
     let session;
     try {
       session = await s.session(actor, target, 'content', op.id);
-      const evidence = await inspectContentTarget(session, recordTarget), qualified = this.qa.managementProfile(evidence.site.url, recordTarget, evidence.read);
+      const evidence = await this.inspectPreview(session, recordTarget), qualified = this.qa.managementProfile(evidence.site.url, recordTarget, evidence.read);
       requireThat(contentSame(patch.path, qualified.acfPath), 'CONTENT_ACF_PATH', 'This scalar path has no qualified rendering assertion.');
       requireThat(evidence.read.snapshot_sha256 === input.expectedSnapshotSha256, 'CONTENT_PRECONDITION', 'The complete ACF record changed. Read it again before preparing.');
       requireThat(acfScalar(evidence.read.snapshot, patch.path) !== patch.value, 'NO_CHANGE', 'The requested ACF scalar is already present.');
