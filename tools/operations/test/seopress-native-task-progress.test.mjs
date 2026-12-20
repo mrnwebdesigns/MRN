@@ -425,7 +425,11 @@ test('same-process public helper refusal retains the original probe and exposes 
     .replaceAll('/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php',bootstrap)
     .replaceAll("$s['uid']!==0","$s['uid']!=="+uid).replaceAll("$s['uid']===0","$s['uid'] ==="+uid);
   const original=located(source.original),wrapped=located(source.wrapped),hashes=values.map(sha);
-  const run=(program,args=hashes,ini=[])=>spawnSync('php',[...ini,'-r',program,...args],{encoding:'utf8',timeout:10000,maxBuffer:65536});
+  const run=(program,args=hashes,ini=['-d','register_argc_argv=1'])=>spawnSync('php',[...ini,'-r',program,...args],{encoding:'utf8',timeout:10000,maxBuffer:65536});
+  const reference=(args,ini)=>{
+    const code="echo json_encode(array('argc'=>isset($argv)&&is_array($argv)?count($argv):null,'argument_present'=>isset($argv)&&is_array($argv)&&array_key_exists(1,$argv),'enabled'=>in_array(strtolower(trim((string)ini_get('register_argc_argv'))),array('1','on','yes','true'),true)));";
+    const result=run(code,args,ini);assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');return JSON.parse(result.stdout);
+  };
   const witness=result=>{
     assert.notEqual(result.status,0);assert.match(result.stderr,/SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED/);
     const rows=result.stdout.split('\n').filter(x=>x.startsWith('MRN_SEOPRESS_PUBLIC_PROBE_DIAGNOSTIC='));
@@ -436,11 +440,20 @@ test('same-process public helper refusal retains the original probe and exposes 
     chmodSync(helperCopy,0o600);const mode=witness(run(wrapped));assert.equal(mode.file,'helper');assert.equal(mode.failed_operand,'mode');
     assert.equal(mode.mode&0o777,0o600);assert.equal(mode.hash_matches,null);assert.equal(mode.euid,uid);assert.equal(mode.argc,3);
     assert.equal(mode.argument_present,true);assert.equal(mode.argument_sha256_shape,true);assert.equal(mode.register_argc_argv_enabled,true);
-    assert.notEqual(run(original).status,0);chmodSync(helperCopy,0o644);
+    assert.notEqual(run(original).status,0);
+    // The current interpreter's default flag and actual argv availability are
+    // separate observations; neither is assumed from the other.
+    const defaults=witness(run(wrapped,hashes,[])),defaultReference=reference(hashes,[]);
+    assert.equal(defaults.failed_operand,'mode');assert.equal(defaults.argc,defaultReference.argc);
+    assert.equal(defaults.argument_present,defaultReference.argument_present);
+    assert.equal(defaults.register_argc_argv_enabled,defaultReference.enabled);
+    chmodSync(helperCopy,0o644);
     const hash=witness(run(wrapped,['a'.repeat(64),hashes[1]]));assert.equal(hash.failed_operand,'source-hash');assert.equal(hash.hash_matches,false);
     const missing=witness(run(wrapped,[]));assert.equal(missing.failed_operand,'argument-missing');assert.equal(missing.argc,1);
-    const disabled=witness(run(wrapped,hashes,['-d','register_argc_argv=0']));
-    assert.equal(disabled.failed_operand,'argument-missing');assert.equal(disabled.argc,null);assert.equal(disabled.register_argc_argv_enabled,false);
+    const off=['-d','register_argc_argv=0'],disabled=witness(run(wrapped,[],off)),offReference=reference([],off);
+    assert.equal(disabled.failed_operand,'argument-missing');assert.equal(disabled.argc,offReference.argc);
+    assert.equal(disabled.argument_present,false);assert.equal(offReference.argument_present,false);
+    assert.equal(disabled.register_argc_argv_enabled,false);assert.equal(offReference.enabled,false);
     const shape=witness(run(wrapped,['SYNTHETIC_ARGUMENT_SECRET',hashes[1]]));assert.equal(shape.failed_operand,'argument-shape');
     assert.doesNotMatch(JSON.stringify(shape),/SYNTHETIC_ARGUMENT_SECRET|mrn-public-probe-/);
     const hard=join(directory,'hard');linkSync(helperCopy,hard);const links=witness(run(wrapped));assert.equal(links.failed_operand,'link-count');assert.equal(links.nlink,2);unlinkSync(hard);
