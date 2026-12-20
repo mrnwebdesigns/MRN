@@ -348,12 +348,14 @@ with tempfile.TemporaryDirectory() as tmp:
  (runtime/'native-register.php').write_text(before);(runtime/'native-editorial-router.php').write_bytes(router)
  launch='    docker exec --detach --user "$child_web_uid:$child_web_gid" --env PHP_CLI_SERVER_WORKERS=2 "$fixture_child_wp" php -S 0.0.0.0:8081 -t /var/www/html /tmp/mrn-editorial-router.php\n'
  failure_child='    docker exec "$fixture_child_cli" wp --allow-root eval \'echo wp_json_encode(array("native_child_key_registered"=>(bool)get_option("mainwp_child_pubkey")))."\\n";\'\n'
- amended,proof=m.stage_registration_observer('before\n'+launch+'after\n'+failure_child,root,pathlib.Path(sys.argv[2]))
+ amended,proof=m.stage_registration_observer('before\n'+launch+'after\n'+m.REGISTRATION_UPLOADS_SEAM+failure_child,root,pathlib.Path(sys.argv[2]))
  assert amended.count(launch)==1 and amended.index('Registration observer directory')<amended.index(launch)
  hash_commands=[__import__('shlex').split(line) for line in amended.splitlines() if "hash_file(" in line]
  assert len(hash_commands)==1 and hash_commands[0][-2]=="if(hash_file('sha256','/tmp/mrn-seopress-registration.php')!==$argv[1])exit(64);" and hash_commands[0][-1]==proof['observer_sha256'] and proof['profile_files_modified'] is False
  assert amended.count(failure_child)==1 and amended.index('native_registration_filesystem')<amended.index(failure_child)
- assert amended.count('docker exec --user "$child_web_uid:$child_web_gid" "$fixture_child_wp" php -r ')==1
+ assert amended.count('docker exec --user "$child_web_uid:$child_web_gid" "$fixture_child_wp" php -r ')==2
+ assert amended.index('native_registration_uploads_initialized')<amended.index(m.REGISTRATION_UPLOADS_SEAM)
+ assert amended.index('native_registration_uploads_web_preflight')<amended.index(m.REGISTRATION_UPLOADS_SEAM)
  consumed=(runtime/'native-register.php').read_text()
  assert consumed.count('::rest_api_add_site(')==original.count('::rest_api_add_site(')==1
  assert consumed.count(m.REGISTRATION_REFUSAL)==original.count(m.REGISTRATION_REFUSAL)==1
@@ -448,4 +450,46 @@ print(json.dumps({'result':'PASS','readOnly':True,'sameWebIdentity':True,'symlin
 `,composer],{encoding:'utf8',timeout:10000,maxBuffer:1048576});
   assert.equal(result.status,0,result.stderr);
   assert.deepEqual(JSON.parse(result.stdout),{result:'PASS',readOnly:true,sameWebIdentity:true,symlinkAncestorsStopped:true,nativeRequests:0});
+});
+
+
+test('uploads custody corrects only the verified parent before original native registration',()=>{
+  const composer=fileURLToPath(new URL('./runtime/prepare-seopress-editorial.py',import.meta.url));
+  const result=spawnSync('python3',['-B','-c',String.raw`
+import importlib.util,json,subprocess,sys,os,tempfile,pathlib
+spec=importlib.util.spec_from_file_location('composer',sys.argv[1]);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+init=m.REGISTRATION_UPLOADS_INITIALIZATION;web=m.REGISTRATION_UPLOADS_WEB_PREFLIGHT
+for forbidden in ['mkdir(', 'chmod(', 'file_put_contents(', 'touch(', 'unlink(', 'rename(', 'scandir(', 'glob(', 'wp-load', 'get_option(', 'get_mainwp_dir(', 'recursive']:
+ assert forbidden not in init,forbidden
+assert init.count('chown(')==1 and init.count('chgrp(')==1 and "posix_geteuid()!==0" in init
+assert "array('dev','ino','mode','nlink')" in init and "($before['mode']&0777)!==0755" in init
+assert "$path=$root.'/uploads'" in init and "'/var/www/html/wp-content'" in init
+for script in [init,web]:
+ check=subprocess.run(['php','-l'],input='<?php '+script,capture_output=True,text=True);assert check.returncode==0
+assert os.getuid()!=0,'This offline refusal proof requires the actual unprivileged Engine test user'
+rejected=subprocess.run(['php','-r',init,str(os.getuid()),str(os.getgid())],env={'PATH':os.environ['PATH'],'MRN_DISPOSABLE_API_FIXTURE':'1'},capture_output=True,text=True)
+assert rejected.returncode!=0 and rejected.stdout==''
+with tempfile.TemporaryDirectory() as tmp:
+ root=pathlib.Path(tmp);uploads=root/'uploads';uploads.mkdir();uploads.chmod(0o755);sentinel=uploads/'unrelated';sentinel.write_bytes(b'fixture sentinel')
+ script=web.replace("'/var/www/html/wp-content/uploads'",json.dumps(str(uploads)));env={'PATH':os.environ['PATH'],'MRN_DISPOSABLE_API_FIXTURE':'1'}
+ def run(uid=None):return subprocess.run(['php','-r',script,str(os.getuid() if uid is None else uid),str(os.getgid())],env=env,capture_output=True,text=True)
+ before=uploads.stat();a=run();assert a.returncode==0
+ assert json.loads(a.stdout)=={'native_registration_uploads_web_preflight':'PASS','uid':os.getuid(),'gid':os.getgid(),'writable':True,'searchable':True}
+ assert (uploads.stat().st_dev,uploads.stat().st_ino,uploads.stat().st_mode,uploads.stat().st_nlink,uploads.stat().st_uid,uploads.stat().st_gid)==(before.st_dev,before.st_ino,before.st_mode,before.st_nlink,before.st_uid,before.st_gid)
+ assert sentinel.read_bytes()==b'fixture sentinel'
+ assert run(os.getuid()+1).returncode!=0
+ uploads.chmod(0o777);assert run().returncode!=0;uploads.chmod(0o755)
+ sentinel.unlink();uploads.rmdir();uploads.symlink_to(root,target_is_directory=True);assert run().returncode!=0
+for invalid in ['',m.REGISTRATION_UPLOADS_SEAM*2,m.REGISTRATION_UPLOADS_SEAM.replace('normal','different')]:
+ try:m.registration_uploads_custody(invalid);raise AssertionError('Unknown registration seam admitted')
+ except ValueError:pass
+source='seed completed\n'+m.REGISTRATION_UPLOADS_SEAM+'original-registration\n';patched=m.registration_uploads_custody(source)
+assert patched.count(m.REGISTRATION_UPLOADS_SEAM)==1 and patched.count('original-registration')==1
+assert patched.index('native_registration_uploads_initialized')<patched.index(m.REGISTRATION_UPLOADS_SEAM)
+assert patched.index('native_registration_uploads_web_preflight')<patched.index(m.REGISTRATION_UPLOADS_SEAM)
+assert patched.count('docker exec --user 0:0 "$fixture_child_wp" php -r ')==1
+print(json.dumps({'result':'PASS','narrowOwnerCorrection':True,'webAccessProof':True,'nativeRequests':0,'rootInitializationAcceptance':'pending-native'}))
+`,composer],{encoding:'utf8',timeout:10000,maxBuffer:1048576});
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout),{result:'PASS',narrowOwnerCorrection:true,webAccessProof:true,nativeRequests:0,rootInitializationAcceptance:'pending-native'});
 });

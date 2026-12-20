@@ -138,6 +138,20 @@ def registration_filesystem_failure_metadata(source):
     return source.replace(anchor, command + anchor)
 
 
+REGISTRATION_UPLOADS_INITIALIZATION = 'if(getenv(\'MRN_DISPOSABLE_API_FIXTURE\')!==\'1\'||PHP_SAPI!==\'cli\'||!function_exists(\'posix_geteuid\')||posix_geteuid()!==0||count($argv)!==3||!preg_match(\'/^[1-9][0-9]*$/D\',$argv[1])||!preg_match(\'/^[1-9][0-9]*$/D\',$argv[2]))throw new RuntimeException(\'SEOPRESS_REGISTRATION_UPLOADS_REFUSED\');\n$uid=(int)$argv[1];$gid=(int)$argv[2];$root=\'/var/www/html/wp-content\';$parent=@lstat($root);$path=$root.\'/uploads\';$before=@lstat($path);\nif(!is_array($parent)||($parent[\'mode\']&0170000)!==0040000||($parent[\'mode\']&0777)!==0755||$parent[\'uid\']!==$uid||$parent[\'gid\']!==$gid||!is_array($before)||($before[\'mode\']&0170000)!==0040000||($before[\'mode\']&0777)!==0755||!(($before[\'uid\']===0&&$before[\'gid\']===0)||($before[\'uid\']===$uid&&$before[\'gid\']===$gid)))throw new RuntimeException(\'SEOPRESS_REGISTRATION_UPLOADS_REFUSED\');\n$changed=$before[\'uid\']===0;if($changed&&(!chown($path,$uid)||!chgrp($path,$gid)))throw new RuntimeException(\'SEOPRESS_REGISTRATION_UPLOADS_REFUSED\');clearstatcache(true,$path);$after=@lstat($path);\nforeach(array(\'dev\',\'ino\',\'mode\',\'nlink\')as$key)if(!is_array($after)||$before[$key]!==$after[$key])throw new RuntimeException(\'SEOPRESS_REGISTRATION_UPLOADS_REFUSED\');if($after[\'uid\']!==$uid||$after[\'gid\']!==$gid)throw new RuntimeException(\'SEOPRESS_REGISTRATION_UPLOADS_REFUSED\');\n$summary=static function($s){$r=array();foreach(array(\'dev\',\'ino\',\'mode\',\'nlink\',\'uid\',\'gid\')as$key)$r[$key]=$key===\'mode\'?($s[$key]&0777):$s[$key];return $r;};echo json_encode(array(\'native_registration_uploads_initialized\'=>\'PASS\',\'uid\'=>$uid,\'gid\'=>$gid,\'previous_owner\'=>$changed?\'fresh-root-cli\':\'existing-web-user\',\'before\'=>$summary($before),\'after\'=>$summary($after),\'mode_preserved\'=>true,\'same_inode\'=>true))."\\n";'
+REGISTRATION_UPLOADS_WEB_PREFLIGHT = 'if(getenv(\'MRN_DISPOSABLE_API_FIXTURE\')!==\'1\'||PHP_SAPI!==\'cli\'||!function_exists(\'posix_geteuid\')||!function_exists(\'posix_getegid\')||count($argv)!==3||!preg_match(\'/^[1-9][0-9]*$/D\',$argv[1])||!preg_match(\'/^[1-9][0-9]*$/D\',$argv[2])||posix_geteuid()!==(int)$argv[1]||posix_getegid()!==(int)$argv[2])throw new RuntimeException(\'SEOPRESS_REGISTRATION_UPLOADS_REFUSED\');\n$path=\'/var/www/html/wp-content/uploads\';$s=@lstat($path);if(!is_array($s)||($s[\'mode\']&0170000)!==0040000||($s[\'mode\']&0777)!==0755||$s[\'uid\']!==posix_geteuid()||$s[\'gid\']!==posix_getegid()||!is_writable($path)||!is_executable($path))throw new RuntimeException(\'SEOPRESS_REGISTRATION_UPLOADS_REFUSED\');\necho json_encode(array(\'native_registration_uploads_web_preflight\'=>\'PASS\',\'uid\'=>posix_geteuid(),\'gid\'=>posix_getegid(),\'writable\'=>true,\'searchable\'=>true))."\\n";'
+REGISTRATION_UPLOADS_SEAM = '  # Only the one normal registration runs as the HTTP user. Its private volume\n'
+
+
+def registration_uploads_custody(source):
+    """Give only the fresh fixture uploads parent to its actual HTTP owner."""
+    import shlex
+    need(source.count(REGISTRATION_UPLOADS_SEAM) == 1)
+    setup = '  docker exec --user 0:0 "$fixture_child_wp" php -r ' + shlex.quote(REGISTRATION_UPLOADS_INITIALIZATION) + ' "$child_web_uid" "$child_web_gid"\n'
+    check = '  docker exec --user "$child_web_uid:$child_web_gid" "$fixture_child_wp" php -r ' + shlex.quote(REGISTRATION_UPLOADS_WEB_PREFLIGHT) + ' "$child_web_uid" "$child_web_gid"\n'
+    return source.replace(REGISTRATION_UPLOADS_SEAM, setup + check + REGISTRATION_UPLOADS_SEAM)
+
+
 def stage_registration_observer(source, destination, observer):
     import shlex
     router = destination / 'tests/runtime/native-editorial-router.php'
@@ -157,6 +171,7 @@ def stage_registration_observer(source, destination, observer):
                 '    docker exec "$fixture_child_wp" php -r ' + shlex.quote("if(hash_file('sha256','/tmp/mrn-seopress-registration.php')!==$argv[1])exit(64);") + ' ' + shlex.quote(helper_sha) + '\n'
                 '    docker exec "$fixture_child_wp" php -r ' + shlex.quote(REGISTRATION_BOOTSTRAP) + ' "$child_web_uid" "$child_web_gid"\n')
     source = registration_filesystem_failure_metadata(source)
+    source = registration_uploads_custody(source)
     return source.replace(launch, commands + launch), {'observer_sha256': helper_sha,
         'control_path': REGISTRATION_CONTROL, 'original_router_sha256': ORIGINAL_ROUTER_SHA256,
         'consumed_router_sha256': REGISTRATION_ROUTER_SHA256,
