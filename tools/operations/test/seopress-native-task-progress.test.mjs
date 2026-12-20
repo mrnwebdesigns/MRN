@@ -8,8 +8,8 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
-import {nativeEditorialRecoveryObserver,nativeSeopressTaskProgressPhp,nativeSeopressTaskProgressWitness,editorialFailure} from './runtime/native-editorial.mjs';
-import {MainwpSession,toolNames} from '../src/mainwp.mjs';
+import {nativeEditorialRecoveryObserver,nativeSeopressTaskProgressPhp,nativeSeopressTaskProgressWitness,nativeSeopressProviderResult,editorialFailure} from './runtime/native-editorial.mjs';
+import {MainwpSession,toolNames,payload} from '../src/mainwp.mjs';
 import {ContentWorkflow} from '../src/content-workflow.mjs';
 import {contentSchemas} from '../src/content-contract.mjs';
 
@@ -837,15 +837,19 @@ function boundaryFixture({seopress=true}={}){
   return {session,events,stats,response,behavior,audit,op,actor,nonce,receipt,result,request};
 }
 async function captureBoundary(run,{observerThrows=false}={}){
-  const frames=[],original=process.stderr.write;let value,error,failed=false;
+  const frames=[],resultFrames=[],envelopes=[],original=process.stderr.write;let value,error,failed=false;
   process.stderr.write=chunk=>{
     if(observerThrows)throw Error('PRIVATE_LOG_SINK_CANARY');
-    const frame=JSON.parse(String(chunk));assert.deepEqual(Object.keys(frame),['seopressRecoveryBoundaryWitness']);
-    frames.push(frame.seopressRecoveryBoundaryWitness);return true;
+    const frame=JSON.parse(String(chunk)),keys=Object.keys(frame);
+    assert.equal(keys.length,1);assert.ok(['seopressRecoveryBoundaryWitness','seopressProviderExecuteResult'].includes(keys[0]));
+    envelopes.push(keys[0]);
+    if(keys[0]==='seopressRecoveryBoundaryWitness')frames.push(frame.seopressRecoveryBoundaryWitness);
+    else resultFrames.push(frame.seopressProviderExecuteResult);
+    return true;
   };
   try{value=await run();}catch(caught){failed=true;error=caught;}
   finally{process.stderr.write=original;}
-  return {value,error,failed,frames};
+  return {value,error,failed,frames,resultFrames,envelopes};
 }
 function closedBoundary(frame){
   assert.deepEqual(Object.keys(frame).sort(),boundaryKeys);assert.equal(frame.schema,1);
@@ -1064,4 +1068,170 @@ test('SEOPress execute cannot reuse another operation native receipt and never e
   closedBoundary(observed.frames[0]);assert.equal(observed.frames[0].trackedBindingPresent,false);
   assert.equal(observed.frames[0].backupReceiptMatches,false);
   assert.doesNotMatch(JSON.stringify(observed.frames),/PRIVATE_OTHER_RECEIPT_CANARY|PRIVATE_RECEIPT_CANARY/);
+});
+
+
+const providerResultKeys=['schema','scope','resultType','stateType','state','changedType','changed','rollbackType','rollbackAvailable',
+  'errorCodeType','errorCode','errorCodeSource','outerIsErrorPresent','outerIsErrorType','outerIsError',
+  'envelopeSuccessPresent','envelopeSuccessType','envelopeSuccess','envelopeErrorPresent','envelopeErrorType',
+  'nestedErrorCodePresent','nestedErrorCodeType','rootCodePresent','rootCodeType','rootCodeKnownUnionMatch',
+  'operationIdMatches','siteIdMatches','siteUrlMatches','beforeHashValid','candidateHashValid',
+  'currentHashValid','currentMatchesBefore','currentMatchesCandidate'].sort();
+function closedProviderResult(frame){
+  assert.deepEqual(Object.keys(frame).sort(),providerResultKeys);
+  assert.equal(frame.schema,1);assert.equal(frame.scope,'owned-core-provider-execution-result');
+  for(const key of ['operationIdMatches','siteIdMatches','siteUrlMatches','beforeHashValid','candidateHashValid','currentHashValid',
+    'currentMatchesBefore','currentMatchesCandidate','outerIsErrorPresent','envelopeSuccessPresent','envelopeErrorPresent',
+    'nestedErrorCodePresent','rootCodePresent','rootCodeKnownUnionMatch'])assert.equal(typeof frame[key],'boolean');
+  assert.ok(['typed-error-code','transport-error-string','transport-error-object','unrecognized','none'].includes(frame.errorCodeSource));
+  assert.doesNotMatch(JSON.stringify(frame),/PRIVATE_[A-Z_]+_CANARY|stdout|stderr|receipt|nonce|actor|message|stack|post_content/);
+}
+test('provider result projection admits only source-defined state and error enums without mutating the returned data',()=>{
+  const states=['prepared','approved','dispatching','completed','failed','uncertain'];
+  const codes=['',null,'mrn_content_target','mrn_content_size','mrn_content_ownership','mrn_content_unsupported',
+    'mrn_content_profile','mrn_content_precondition','mrn_content_uncertain','mrn_native_db_recovery','mrn_write_recovery'];
+  const operation={id:'PRIVATE_OPERATION_CANARY'},site={site_id:42,site_url:'https://child.fixture.example.invalid'};
+  for(const state of states)for(const error_code of codes)for(const changed of [true,false,null]){
+    const value=Object.freeze({state,error_code,changed,rollback_available:true,operation_id:operation.id,site_id:42,site_url:site.site_url,
+      before_sha256:'a'.repeat(64),candidate_sha256:'b'.repeat(64),current_sha256:'b'.repeat(64),extra:'PRIVATE_EXTRA_CANARY'});
+    const original=JSON.stringify(value),frame=nativeSeopressProviderResult(value,operation,site);closedProviderResult(frame);
+    assert.equal(frame.state,state);assert.equal(frame.errorCode,error_code);assert.equal(frame.changed,changed);
+    assert.equal(frame.changedType,changed===null?'null':'boolean');assert.equal(frame.rollbackAvailable,true);
+    assert.equal(frame.operationIdMatches,true);assert.equal(frame.siteIdMatches,true);assert.equal(frame.siteUrlMatches,true);
+    assert.equal(frame.beforeHashValid,true);assert.equal(frame.candidateHashValid,true);assert.equal(frame.currentHashValid,true);
+    assert.equal(frame.currentMatchesBefore,false);assert.equal(frame.currentMatchesCandidate,true);
+    assert.equal(JSON.stringify(value),original);
+  }
+});
+test('provider result projection withholds unknown values and projects malformed shapes as types and booleans only',()=>{
+  const operation={id:'PRIVATE_OPERATION_CANARY'},site={site_id:42,site_url:'https://child.fixture.example.invalid'};
+  const value={state:'completed_PRIVATE_STATE_CANARY',error_code:'mrn_content_target_PRIVATE_CODE_CANARY',
+    changed:'PRIVATE_CHANGED_CANARY',rollback_available:null,operation_id:'PRIVATE_OTHER_OPERATION_CANARY',
+    site_id:'42',site_url:'https://other.fixture.example.invalid',before_sha256:'PRIVATE_HASH_CANARY',
+    candidate_sha256:'A'.repeat(64),current_sha256:'PRIVATE_HASH_CANARY',
+    nonce:'PRIVATE_NONCE_CANARY',receipt:'PRIVATE_RECEIPT_CANARY',actor:'PRIVATE_ACTOR_CANARY',post_content:'PRIVATE_CONTENT_CANARY'};
+  const frame=nativeSeopressProviderResult(value,operation,site);closedProviderResult(frame);
+  assert.equal(frame.state,'withheld');assert.equal(frame.errorCode,'withheld');assert.equal(frame.changed,'withheld');
+  assert.equal(frame.rollbackAvailable,'withheld');assert.equal(frame.changedType,'string');assert.equal(frame.rollbackType,'null');
+  for(const key of ['operationIdMatches','siteIdMatches','siteUrlMatches','beforeHashValid','candidateHashValid','currentHashValid',
+    'currentMatchesBefore','currentMatchesCandidate'])assert.equal(frame[key],false);
+  for(const [body,type]of [[undefined,'undefined'],[null,'null'],[[],'array'],['PRIVATE_RAW_CANARY','string'],[1,'number'],[true,'boolean']]){
+    const observed=nativeSeopressProviderResult(body,null,null);closedProviderResult(observed);
+    assert.equal(observed.resultType,type);assert.equal(observed.stateType,'undefined');assert.equal(observed.state,'withheld');
+    assert.equal(observed.changed,'withheld');assert.equal(observed.errorCode,'withheld');
+  }
+  for(const changed of [[],{},0,'false',undefined]){
+    const observed=nativeSeopressProviderResult({changed,rollback_available:changed,error_code:changed,state:changed},operation,site);
+    closedProviderResult(observed);assert.equal(observed.changed,'withheld');assert.equal(observed.rollbackAvailable,'withheld');
+    assert.equal(observed.state,'withheld');assert.equal(observed.errorCode,'withheld');
+  }
+  const falseRollback=nativeSeopressProviderResult({rollback_available:false},operation,site);
+  assert.equal(falseRollback.rollbackAvailable,false);assert.equal(falseRollback.rollbackType,'boolean');
+});
+test('provider result projection reports only strict hash shape and equality booleans',()=>{
+  const a='a'.repeat(64),b='b'.repeat(64);
+  for(const [current,before,candidate,valid,beforeMatch,candidateMatch]of [
+    [a,a,b,true,true,false],[b,a,b,true,false,true],[a,a,a,true,true,true],
+    ['c'.repeat(64),a,b,true,false,false],['A'.repeat(64),a,b,false,false,false],
+    ['x'.repeat(63),a,b,false,false,false],[a,'PRIVATE_HASH_CANARY',a,true,false,true],
+  ]){
+    const frame=nativeSeopressProviderResult({current_sha256:current,before_sha256:before,candidate_sha256:candidate},{},{});
+    closedProviderResult(frame);assert.equal(frame.currentHashValid,valid);
+    assert.equal(frame.currentMatchesBefore,beforeMatch);assert.equal(frame.currentMatchesCandidate,candidateMatch);
+    assert.doesNotMatch(JSON.stringify(frame),new RegExp(a+'|'+b));
+  }
+});
+test('provider result observation precedes the unchanged completion assertion and cannot alter results or refusals',async()=>{
+  for(const state of ['prepared','approved','dispatching','completed','failed','uncertain','PRIVATE_STATE_CANARY']){
+    const f=boundaryFixture();await completeBoundaryBackup(f);
+    const body={state,error_code:'mrn_content_uncertain',changed:null,rollback_available:false,operation_id:f.op.id,site_id:42,
+      site_url:f.session.target.url,before_sha256:'a'.repeat(64),candidate_sha256:'b'.repeat(64),current_sha256:'a'.repeat(64),
+      secret:'PRIVATE_CONTENT_CANARY'};
+    const response=f.result(body);f.response[toolNames.contentExecute]=()=>response;
+    const observed=await captureBoundary(()=>f.session.callTool(f.request(toolNames.contentExecute)));
+    assert.equal(observed.resultFrames.length,1);closedProviderResult(observed.resultFrames[0]);
+    assert.equal(observed.envelopes[0],'seopressProviderExecuteResult');
+    if(state==='completed'){
+      assert.equal(observed.failed,false);assert.equal(observed.value,response);assert.deepEqual(observed.frames,[]);
+      assert.equal(f.stats.claims,1);
+    }else{
+      assert.equal(observed.failed,true);assert.equal(observed.error.code,'ERR_ASSERTION');
+      assert.equal(observed.error.actual,state);assert.equal(observed.error.expected,'completed');
+      assert.equal(observed.frames.length,1);closedBoundary(observed.frames[0]);assert.equal(observed.frames[0].phase,'apply-payload');
+      assert.deepEqual(observed.envelopes,['seopressProviderExecuteResult','seopressRecoveryBoundaryWitness']);
+      assert.equal(f.stats.claims,0);
+    }
+    const again=boundaryFixture();await completeBoundaryBackup(again);again.response[toolNames.contentExecute]=()=>response;
+    const sink=await captureBoundary(()=>again.session.callTool(again.request(toolNames.contentExecute)),{observerThrows:true});
+    assert.equal(sink.failed,state!=='completed');
+    if(state==='completed')assert.equal(sink.value,response);
+    else{assert.equal(sink.error.code,'ERR_ASSERTION');assert.equal(sink.error.actual,state);assert.equal(sink.error.expected,'completed');}
+  }
+  const legacy=boundaryFixture({seopress:false});await completeBoundaryBackup(legacy);
+  const original=legacy.result({state:'failed'});legacy.response[toolNames.contentExecute]=()=>original;
+  const denied=await captureBoundary(()=>legacy.session.callTool(legacy.request(toolNames.contentExecute)));
+  assert.equal(denied.failed,true);assert.equal(denied.error.code,'ERR_ASSERTION');
+  assert.deepEqual(denied.resultFrames,[]);assert.deepEqual(denied.frames,[]);
+});
+
+
+test('provider result code selection follows only declared channels and never promotes bare root codes or success flags',()=>{
+  const op={id:'PRIVATE_OPERATION_CANARY'},site={site_id:42,site_url:'https://child.fixture.example.invalid'};
+  const cases=[
+    [{error_code:'mrn_content_profile',error:{code:'mrn_content_target'}},{isError:true},'typed-error-code','mrn_content_profile'],
+    [{error_code:'PRIVATE_CODE_CANARY',error:{code:'mrn_content_target'}},{isError:true},'typed-error-code','withheld'],
+    [{error:'mrn_content_target'},{isError:false},'transport-error-string','mrn_content_target'],
+    [{error:{code:'mrn_write_recovery',message:'PRIVATE_MESSAGE_CANARY'}},{isError:false},'transport-error-object','mrn_write_recovery'],
+    [{error:{code:'PRIVATE_CODE_CANARY'}},{isError:true},'transport-error-object','withheld'],
+    [{error:'PRIVATE_ERROR_CANARY'},{isError:true},'transport-error-string','withheld'],
+    [{error:''},{isError:false},'none','withheld'],
+    [{error:''},{isError:true},'transport-error-string',''],
+    [{code:'mrn_content_target',success:false},{isError:false},'unrecognized','withheld'],
+    [{code:'PRIVATE_ROOT_CODE_CANARY',success:false},{isError:true},'unrecognized','withheld'],
+    [{error:false,success:false},{isError:false},'none','withheld'],
+    [{error:null,success:false},{isError:false},'none','withheld'],
+  ];
+  for(const [value,rpc,source,code]of cases){
+    const originalValue=JSON.stringify(value),originalRpc=JSON.stringify(rpc);
+    const frame=nativeSeopressProviderResult(value,op,site,rpc);closedProviderResult(frame);
+    assert.equal(frame.errorCodeSource,source);assert.equal(frame.errorCode,code);
+    assert.equal(frame.outerIsErrorPresent,true);assert.equal(frame.outerIsErrorType,'boolean');assert.equal(frame.outerIsError,rpc.isError);
+    assert.equal(frame.envelopeSuccessPresent,Object.hasOwn(value,'success'));
+    assert.equal(frame.envelopeSuccessType,typeof value.success);
+    assert.equal(frame.envelopeSuccess,typeof value.success==='boolean'?value.success:'withheld');
+    assert.equal(frame.envelopeErrorPresent,Object.hasOwn(value,'error'));
+    assert.equal(frame.rootCodePresent,Object.hasOwn(value,'code'));
+    assert.equal(frame.rootCodeKnownUnionMatch,value.code==='mrn_content_target');
+    assert.equal(JSON.stringify(value),originalValue);assert.equal(JSON.stringify(rpc),originalRpc);
+  }
+  for(const isError of [null,'PRIVATE_RPC_CANARY',0,[],{}]){
+    const frame=nativeSeopressProviderResult({success:'PRIVATE_SUCCESS_CANARY',error:{secret:'PRIVATE_ERROR_CANARY'}},op,site,{isError});
+    closedProviderResult(frame);assert.equal(frame.outerIsErrorPresent,true);assert.equal(frame.outerIsError,'withheld');
+    assert.equal(frame.envelopeSuccess,'withheld');assert.equal(frame.nestedErrorCodePresent,false);
+    assert.equal(frame.nestedErrorCodeType,'undefined');assert.equal(frame.errorCode,'withheld');
+  }
+  const absent=nativeSeopressProviderResult({},op,site,{});
+  assert.equal(absent.outerIsErrorPresent,false);assert.equal(absent.outerIsErrorType,'undefined');assert.equal(absent.outerIsError,'withheld');
+});
+test('result observation keeps missing-state refusal and the original parser error channels unchanged',async()=>{
+  const f=boundaryFixture();await completeBoundaryBackup(f);
+  const response=f.result({success:false,error:false,code:'mrn_content_precondition',message:'PRIVATE_MESSAGE_CANARY'});
+  f.response[toolNames.contentExecute]=()=>response;
+  const observed=await captureBoundary(()=>f.session.callTool(f.request(toolNames.contentExecute)));
+  assert.equal(observed.failed,true);assert.equal(observed.error.code,'ERR_ASSERTION');assert.equal(observed.error.actual,undefined);
+  assert.equal(observed.error.expected,'completed');assert.equal(observed.resultFrames.length,1);
+  const frame=observed.resultFrames[0];closedProviderResult(frame);
+  assert.equal(frame.stateType,'undefined');assert.equal(frame.state,'withheld');assert.equal(frame.envelopeSuccess,false);
+  assert.equal(frame.envelopeErrorType,'boolean');assert.equal(frame.rootCodeKnownUnionMatch,true);
+  assert.equal(frame.errorCodeSource,'unrecognized');assert.equal(frame.errorCode,'withheld');
+  for(const [body,isError]of [[{error:'mrn_content_target'},false],[{error:{code:'mrn_content_target',message:'PRIVATE_MESSAGE_CANARY'}},false],[{code:'mrn_content_target'},true]]){
+    const g=boundaryFixture();await completeBoundaryBackup(g);const reply={...g.result(body),isError};
+    g.response[toolNames.contentExecute]=()=>reply;
+    let direct;try{payload(reply);}catch(error){direct=error;}
+    assert.ok(direct,'The unchanged parser must refuse its declared error channel');
+    const denial=await captureBoundary(()=>g.session.callTool(g.request(toolNames.contentExecute)));
+    assert.equal(denial.failed,true);assert.equal(denial.error.name,direct.name);assert.equal(denial.error.code,direct.code);
+    assert.equal(denial.error.message,direct.message);assert.deepEqual(denial.resultFrames,[]);
+    assert.equal(denial.frames.length,1);assert.equal(denial.frames[0].phase,'apply-payload');closedBoundary(denial.frames[0]);
+  }
 });

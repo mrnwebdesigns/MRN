@@ -487,6 +487,52 @@ export function nativeSeopressTaskProgressWitness({ bind, cli, operationId, nonc
   }
 }
 
+// Frozen provider32/Child failure literals only; opaque output is never copied.
+export function nativeSeopressProviderResult(value, operation, site, rpcResult) {
+  const type = item => item === null ? 'null' : Array.isArray(item) ? 'array' : typeof item;
+  const own = (item, key) => item !== null && typeof item === 'object' && Object.hasOwn(item, key);
+  const states = ['prepared','approved','dispatching','completed','failed','uncertain'];
+  const codes = ['', 'mrn_content_target','mrn_content_size','mrn_content_ownership','mrn_content_unsupported',
+    'mrn_content_profile','mrn_content_precondition','mrn_content_uncertain','mrn_native_db_recovery','mrn_write_recovery'];
+  const hash = item => typeof item === 'string' && /^[a-f0-9]{64}$/.test(item);
+  const current = value?.current_sha256, before = value?.before_sha256, candidate = value?.candidate_sha256;
+  // Match the pinned parser's error channel; a bare root code is not one.
+  const parserError = Boolean(rpcResult?.isError || value?.error);
+  const remoteCode = typeof value?.error === 'string' ? value.error : value?.error?.code;
+  const errorCodeSource = own(value, 'error_code') ? 'typed-error-code'
+    : parserError && typeof value?.error === 'string' ? 'transport-error-string'
+      : parserError && own(value?.error, 'code') ? 'transport-error-object'
+        : own(value, 'code') ? 'unrecognized' : 'none';
+  const selectedCode = errorCodeSource === 'typed-error-code' ? value.error_code
+    : ['transport-error-string','transport-error-object'].includes(errorCodeSource) ? remoteCode : undefined;
+  return {
+    schema: 1, scope: 'owned-core-provider-execution-result',
+    resultType: type(value), stateType: type(value?.state),
+    state: states.includes(value?.state) ? value.state : 'withheld',
+    changedType: type(value?.changed),
+    changed: typeof value?.changed === 'boolean' || value?.changed === null ? value.changed : 'withheld',
+    rollbackType: type(value?.rollback_available),
+    rollbackAvailable: typeof value?.rollback_available === 'boolean' ? value.rollback_available : 'withheld',
+    errorCodeType: type(selectedCode),
+    errorCode: selectedCode === null ? null : codes.includes(selectedCode) ? selectedCode : 'withheld',
+    errorCodeSource,
+    outerIsErrorPresent: own(rpcResult, 'isError'), outerIsErrorType: type(rpcResult?.isError),
+    outerIsError: typeof rpcResult?.isError === 'boolean' ? rpcResult.isError : 'withheld',
+    envelopeSuccessPresent: own(value, 'success'), envelopeSuccessType: type(value?.success),
+    envelopeSuccess: typeof value?.success === 'boolean' ? value.success : 'withheld',
+    envelopeErrorPresent: own(value, 'error'), envelopeErrorType: type(value?.error),
+    nestedErrorCodePresent: own(value?.error, 'code'), nestedErrorCodeType: type(value?.error?.code),
+    rootCodePresent: own(value, 'code'), rootCodeType: type(value?.code),
+    rootCodeKnownUnionMatch: codes.includes(value?.code),
+    operationIdMatches: typeof operation?.id === 'string' && value?.operation_id === operation.id,
+    siteIdMatches: Number.isSafeInteger(site?.site_id) && value?.site_id === site.site_id,
+    siteUrlMatches: typeof site?.site_url === 'string' && value?.site_url === site.site_url,
+    beforeHashValid: hash(before), candidateHashValid: hash(candidate), currentHashValid: hash(current),
+    currentMatchesBefore: hash(current) && hash(before) && current === before,
+    currentMatchesCandidate: hash(current) && hash(candidate) && current === candidate,
+  };
+}
+
 // Observe the real guarded session where ContentWorkflow.bind stores its
 // operation. A transport client intentionally has no session-owned binding.
 export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress = null, seopressProgress = null, seopressBeforeBackup = null }) {
@@ -571,7 +617,13 @@ export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopres
         }
         if (request.name === (acf ? toolNames.editExecute : toolNames.contentExecute)) {
           phase = 'apply-payload';
-          const x = payload(result); assert.equal(x.state, 'completed');
+          const x = payload(result);
+          if (seopress && !acf && request.name === toolNames.contentExecute) {
+            try {
+              process.stderr.write(JSON.stringify({ seopressProviderExecuteResult: nativeSeopressProviderResult(x, operation, site, result) }) + '\n');
+            } catch { /* Result observation cannot affect the original assertion. */ }
+          }
+          assert.equal(x.state, 'completed');
           const id = request.arguments.operation_id; assert.match(id, /^[a-f0-9-]{36}$/);
           const selected = [...backups.entries()].filter(([, b]) => b.operation === id);
           assert.equal(selected.length, 1);
