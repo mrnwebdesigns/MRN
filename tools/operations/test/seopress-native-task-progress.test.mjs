@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
-import {nativeEditorialRecoveryObserver,nativeSeopressTaskProgressPhp,editorialFailure} from './runtime/native-editorial.mjs';
+import {nativeEditorialRecoveryObserver,nativeSeopressTaskProgressPhp,nativeSeopressTaskProgressWitness,editorialFailure} from './runtime/native-editorial.mjs';
 import {MainwpSession,toolNames} from '../src/mainwp.mjs';
 import {ContentWorkflow} from '../src/content-workflow.mjs';
 
@@ -647,7 +647,9 @@ test('actual CLI arrow delegates identical arguments and settings with only the 
   const failure=Error('SYNTHETIC_PROPAGATION');
   const denied=runInNewContext('('+match[1]+')',{runtimeCli:'synthetic-cli',guard:'fixed-guard;',privateExec:()=>{throw failure;}});
   assert.throws(()=>denied('fixed-php','seopress-task-progress'),error=>error===failure);
-  assert.ok(source.includes("cli(nativeSeopressTaskProgressPhp({ ...binding, nonce, snapshot_sha256: snapshotSha256 }), 'seopress-task-progress')"));
+  assert.ok(source.includes("nativeSeopressTaskProgressWitness({"));
+  assert.ok(source.includes("bind: () => ({ ...seopressRecoveryBinding(site, seopressRecoveryBaseline, operation, actor), nonce, snapshot_sha256: snapshotSha256 })"));
+  assert.ok(source.includes("cli, operationId: operation.id, nonce,"));
 });
 test('legacy diagnostics and frozen helper/driver source remain unchanged',()=>{
   const value=editorialFailure({status:1,stderr:'RuntimeException: Owned Child only\nCall to undefined function legacy_safe_marker()'},'dashboard-cli');
@@ -657,6 +659,286 @@ test('legacy diagnostics and frozen helper/driver source remain unchanged',()=>{
   assert.equal(editorialFailure({stderr:''},'seopress-task-progress-extra').editorialStage,'private-command');
   assert.equal(sha(readFileSync(helper)),'37346859f6f0858498bc17edbef65f16e521fae7bf9db7f96e2d12dcf384572e');
   const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
-  const start=source.indexOf('export function nativeSeopressTaskProgressPhp(input) {'),end=source.indexOf('\n// Observe the real guarded session');
+  const start=source.indexOf('export function nativeSeopressTaskProgressPhp(input) {'),end=source.indexOf('\n// Observe only the fixed fixture driver boundary');
   assert.ok(start>0&&end>start);assert.equal(sha(source.slice(start,end)),'6f1c35cb5cc8b8d88de8fd63e11ad51d1508d17b5912c04fc245cca854c8c438');
+});
+
+const witnessKeys=['schema','phase','result','stdoutBytes','stdoutSha256','jsonType','predicates','exceptionClass','exceptionCode','sourceFile','sourceLine'].sort();
+const predicateKeys=['backupReceiptIssued','protectedEditQualified','operationSha256','nonceSha256'].sort();
+function witnessFixture(overrides={}){
+  const input=sample().request,frames=[];
+  const proof={backup_receipt_issued:false,protected_edit_qualified:false,
+    operation_sha256:sha(input.operation_id),nonce_sha256:sha(input.nonce)};
+  return {input,proof,frames,options:{bind:()=>input,cli:()=>JSON.stringify(proof),
+    operationId:input.operation_id,nonce:input.nonce,emit:record=>frames.push(record),...overrides}};
+}
+function closedWitness(frame){
+  assert.deepEqual(Object.keys(frame).sort(),witnessKeys);
+  assert.deepEqual(Object.keys(frame.predicates).sort(),predicateKeys);
+  for(const value of Object.values(frame.predicates)){
+    assert.deepEqual(Object.keys(value).sort(),['matches','type']);
+    assert.equal(typeof value.type,'string');assert.equal(typeof value.matches,'boolean');
+  }
+  assert.ok(frame.sourceFile===null||frame.sourceFile==='native-editorial.mjs');
+  assert.ok(frame.sourceLine===null||(Number.isSafeInteger(frame.sourceLine)&&frame.sourceLine>=1&&frame.sourceLine<=9999));
+  assert.equal(frame.sourceFile===null,frame.sourceLine===null);
+}
+test('progress witness delegates the unchanged driver once and emits only a closed terminal success',()=>{
+  const value=witnessFixture(),calls=[];
+  value.proof.extra='PRIVATE_PROOF_VALUE_CANARY';
+  const raw=JSON.stringify(value.proof);
+  value.options.bind=()=>{calls.push('bind');return value.input;};
+  value.options.cli=(...args)=>{calls.push(args);return raw;};
+  assert.equal(nativeSeopressTaskProgressWitness(value.options),undefined);
+  assert.deepEqual(calls,['bind',[nativeSeopressTaskProgressPhp(value.input),'seopress-task-progress']]);
+  assert.equal(value.frames.length,1);const frame=value.frames[0];closedWitness(frame);
+  assert.deepEqual(frame,{schema:1,phase:'proof-check',result:'PASS',stdoutBytes:Buffer.byteLength(raw),
+    stdoutSha256:sha(raw),jsonType:'object',predicates:{
+      backupReceiptIssued:{type:'boolean',matches:true},protectedEditQualified:{type:'boolean',matches:true},
+      operationSha256:{type:'string',matches:true},nonceSha256:{type:'string',matches:true},
+    },exceptionClass:null,exceptionCode:null,sourceFile:null,sourceLine:null});
+  assert.doesNotMatch(JSON.stringify(frame),/PRIVATE_|operation_id|nonce_sha256|backup_receipt_issued/);
+});
+test('progress witness retains binding failures including null and undefined without calling the driver',()=>{
+  for(const original of [Object.assign(Error('PRIVATE_BINDING_MESSAGE_CANARY'),{code:'PRIVATE_CODE_CANARY'}),null,undefined]){
+    const value=witnessFixture();let called=0,caught=false;
+    value.options.bind=()=>{throw original;};value.options.cli=()=>{called++;return '';};
+    try{nativeSeopressTaskProgressWitness(value.options);}catch(error){caught=true;assert.equal(error,original);}
+    assert.equal(caught,true);assert.equal(called,0);assert.equal(value.frames.length,1);
+    const frame=value.frames[0];closedWitness(frame);assert.equal(frame.phase,'binding');assert.equal(frame.result,'FAIL');
+    assert.equal(frame.stdoutBytes,null);assert.equal(frame.stdoutSha256,null);assert.equal(frame.jsonType,'unparsed');
+    assert.equal(frame.exceptionClass,original===null||original===undefined?'withheld':'Error');
+    assert.equal(frame.exceptionCode,'withheld');assert.equal(frame.sourceFile,null);
+    for(const predicate of Object.values(frame.predicates))assert.deepEqual(predicate,{type:'undefined',matches:false});
+    assert.doesNotMatch(JSON.stringify(frame),/PRIVATE_|stack|message/);
+  }
+});
+test('progress witness identifies rejected driver construction before any CLI call without changing validation',()=>{
+  const value=witnessFixture();value.input.nonce='not-a-valid-nonce';let called=0;
+  value.options.cli=()=>{called++;return '';};
+  let direct;try{nativeSeopressTaskProgressPhp(value.input);}catch(error){direct=error;}
+  assert.equal(direct?.code,'ERR_ASSERTION');
+  assert.throws(()=>nativeSeopressTaskProgressWitness(value.options),error=>{
+    assert.equal(error.code,direct.code);assert.equal(error.operator,direct.operator);assert.equal(error.message,direct.message);return true;
+  });
+  assert.equal(called,0);assert.equal(value.frames.length,1);const frame=value.frames[0];closedWitness(frame);
+  assert.equal(frame.phase,'driver-build');assert.equal(frame.result,'FAIL');assert.equal(frame.exceptionClass,'AssertionError');
+  assert.equal(frame.exceptionCode,'ERR_ASSERTION');assert.equal(frame.stdoutBytes,null);assert.equal(frame.jsonType,'unparsed');
+  assert.equal(frame.sourceFile,'native-editorial.mjs');assert.equal(typeof frame.sourceLine,'number');
+  assert.doesNotMatch(JSON.stringify(frame),/not-a-valid-nonce/);
+});
+test('progress witness rethrows exact subprocess errors with fixed class/code metadata and no raw output',()=>{
+  const cases=[
+    Object.assign(Error('EDITORIAL_PRIVATE_FIXTURE_COMMAND_FAILED'),{stdout:'PRIVATE_STDOUT_CANARY',stderr:'PRIVATE_STDERR_CANARY'}),
+    ...['ENOENT','EACCES','ETIMEDOUT','ENOBUFS','ERR_CHILD_PROCESS_STDIO_MAXBUFFER'].map(code=>Object.assign(TypeError('PRIVATE_MESSAGE_CANARY'),{code})),
+    {name:'PRIVATE_CLASS_CANARY',code:'PRIVATE_CODE_CANARY',message:'PRIVATE_MESSAGE_CANARY',
+      stack:'PRIVATE_STACK_CANARY\n    at x (file:///PRIVATE_PATH_CANARY/native-editorial.mjs:27:9)'},
+    {name:'Error',message:'EDITORIAL_PRIVATE_FIXTURE_COMMAND_FAILED_PRIVATE_SUFFIX_CANARY'},
+  ];
+  for(const original of cases){
+    const value=witnessFixture();value.options.cli=()=>{throw original;};
+    assert.throws(()=>nativeSeopressTaskProgressWitness(value.options),error=>error===original);
+    assert.equal(value.frames.length,1);const frame=value.frames[0];closedWitness(frame);
+    assert.equal(frame.phase,'driver-call');assert.equal(frame.result,'FAIL');
+    assert.equal(frame.stdoutBytes,null);assert.equal(frame.stdoutSha256,null);assert.equal(frame.jsonType,'unparsed');
+    assert.equal(frame.exceptionClass,original.name==='PRIVATE_CLASS_CANARY'?'withheld':original.name);
+    assert.equal(frame.exceptionCode,original.code&&original.code!=='PRIVATE_CODE_CANARY'?original.code:
+      original.message==='EDITORIAL_PRIVATE_FIXTURE_COMMAND_FAILED'?'EDITORIAL_PRIVATE_FIXTURE_COMMAND_FAILED':'withheld');
+    assert.equal(frame.sourceFile,null);assert.equal(frame.sourceLine,null);assert.doesNotMatch(JSON.stringify(frame),/PRIVATE_(?:STDOUT|STDERR|MESSAGE|CLASS|CODE|PATH|STACK|SUFFIX)_CANARY|stack|stderr|stdout":/);
+  }
+});
+test('progress witness identifies malformed JSON at the parse boundary without disclosing the private response',()=>{
+  const value=witnessFixture(),raw='{"PRIVATE_JSON_CANARY":';
+  value.options.cli=()=>raw;
+  let caught;try{nativeSeopressTaskProgressWitness(value.options);}catch(error){caught=error;}
+  assert.ok(caught instanceof SyntaxError);assert.equal(value.frames.length,1);
+  const frame=value.frames[0];closedWitness(frame);assert.equal(frame.phase,'json-parse');assert.equal(frame.result,'FAIL');
+  assert.equal(frame.stdoutBytes,Buffer.byteLength(raw));assert.equal(frame.stdoutSha256,sha(raw));
+  assert.equal(frame.jsonType,'unparsed');assert.equal(frame.exceptionClass,'SyntaxError');assert.equal(frame.exceptionCode,'withheld');
+  assert.equal(frame.sourceFile,'native-editorial.mjs');assert.equal(typeof frame.sourceLine,'number');
+  assert.doesNotMatch(JSON.stringify(frame),/PRIVATE_JSON_CANARY|Unexpected|message|stack/);
+});
+test('progress witness preserves each proof assertion and reports only typed match booleans',()=>{
+  const fields=['backup_receipt_issued','protected_edit_qualified','operation_sha256','nonce_sha256'];
+  const expectedKeys=['backupReceiptIssued','protectedEditQualified','operationSha256','nonceSha256'];
+  for(const [index,field]of fields.entries()){
+    const value=witnessFixture();value.proof[field]=index<2?true:'PRIVATE_PROOF_CANARY';
+    assert.throws(()=>nativeSeopressTaskProgressWitness(value.options),error=>error.code==='ERR_ASSERTION');
+    assert.equal(value.frames.length,1);const frame=value.frames[0];closedWitness(frame);
+    assert.equal(frame.phase,'proof-check');assert.equal(frame.result,'FAIL');assert.equal(frame.jsonType,'object');
+    assert.equal(frame.exceptionClass,'AssertionError');assert.equal(frame.exceptionCode,'ERR_ASSERTION');
+    assert.equal(frame.sourceFile,'native-editorial.mjs');assert.equal(typeof frame.sourceLine,'number');
+    for(const key of expectedKeys)assert.equal(frame.predicates[key].matches,key!==expectedKeys[index]);
+    assert.doesNotMatch(JSON.stringify(frame),/PRIVATE_PROOF_CANARY|message|stack/);
+  }
+  for(const [body,jsonType]of [[null,'null'],[[],'array'],['PRIVATE_SCALAR_CANARY','string'],[42,'number'],[false,'boolean']]){
+    const value=witnessFixture(),raw=JSON.stringify(body);value.options.cli=()=>raw;
+    assert.throws(()=>nativeSeopressTaskProgressWitness(value.options));
+    const frame=value.frames[0];closedWitness(frame);assert.equal(frame.phase,'proof-check');assert.equal(frame.jsonType,jsonType);
+    assert.equal(frame.stdoutSha256,sha(raw));assert.equal(frame.result,'FAIL');
+    assert.doesNotMatch(JSON.stringify(frame),/PRIVATE_SCALAR_CANARY/);
+  }
+});
+test('progress witness never lets observer failures replace success or the original refusal',()=>{
+  const observer=Error('PRIVATE_OBSERVER_CANARY');
+  for(const failed of [false,true]){
+    const value=witnessFixture(),original=Error('PRIVATE_ORIGINAL_CANARY');let emitted=0;
+    value.options.emit=()=>{emitted++;throw observer;};
+    if(failed)value.options.cli=()=>{throw original;};
+    if(failed)assert.throws(()=>nativeSeopressTaskProgressWitness(value.options),error=>error===original);
+    else assert.equal(nativeSeopressTaskProgressWitness(value.options),undefined);
+    assert.equal(emitted,1);
+  }
+});
+test('progress witness uses only exact bounded local source frames and withholds foreign or oversized stacks',()=>{
+  const local=new URL('./runtime/native-editorial.mjs',import.meta.url).href;
+  const cases=[
+    ['Error: PRIVATE_MESSAGE_CANARY\n    at x ('+local+':432:8)','native-editorial.mjs',432],
+    ['Error: PRIVATE_MESSAGE_CANARY\n    at x (file:///PRIVATE_FOREIGN_PATH_CANARY/native-editorial.mjs:432:8)',null,null],
+    ['Error: PRIVATE_MESSAGE_CANARY\n    at x ('+local+':10000:8)',null,null],
+    ['Error: PRIVATE_MESSAGE_CANARY\n    at x ('+local+':0:8)',null,null],
+    ['x'.repeat(65537)+'\n    at x ('+local+':432:8)',null,null],
+  ];
+  for(const [stack,sourceFile,sourceLine]of cases){
+    const original={name:'Error',message:'PRIVATE_MESSAGE_CANARY',stack},value=witnessFixture();
+    value.options.cli=()=>{throw original;};
+    assert.throws(()=>nativeSeopressTaskProgressWitness(value.options),error=>error===original);
+    const frame=value.frames[0];closedWitness(frame);assert.equal(frame.sourceFile,sourceFile);assert.equal(frame.sourceLine,sourceLine);
+    assert.doesNotMatch(JSON.stringify(frame),/PRIVATE_|file:|stack|432:8/);
+  }
+});
+
+
+const boundaryKeys=['schema','requestKind','phase','operationPresent','operationIdValid','operationDigestValid','requestSiteMatches',
+  'trackedBindingPresent','trackedSubjectMatches','trackedOperationMatches','trackedDigestMatches','exceptionClass','exceptionCode'].sort();
+function boundaryFixture({seopress=true}={}){
+  const op={id:'12345678-1234-4123-8123-123456789abc',digest:'a'.repeat(64)};
+  const actor={subject:'PRIVATE_SUBJECT_CANARY',googleSubject:'PRIVATE_GOOGLE_CANARY'},events=[],stats={backups:0,claims:0};
+  const nonce='0123456789ab',result=body=>({content:[{type:'text',text:JSON.stringify(body)}]});
+  const response={
+    [toolNames.backup]:()=>result({provider:'mainwp-native',site_id:42,nonce}),
+    [toolNames.backupStatus]:()=>result({site_id:42,nonce,status:'running'}),
+    [toolNames.contentExecute]:()=>result({state:'completed'}),
+  };
+  const audit={actor:actor.subject,google_sub:actor.googleSubject,digest:op.digest,state:'completed',
+    recovery:{provider:'mainwp-native',evidence_sha256:'b'.repeat(64),object_reference:'c'.repeat(64),restore_reference:'d'.repeat(64)}};
+  const behavior={authorize(){},capture(){return {snapshotSha256:'e'.repeat(64)};},progress(){},
+    before(){},restore(){return {synthetic:true};},cli(){return JSON.stringify(audit);}};
+  const session={actor,contentOperation:op,authorize(){return behavior.authorize();},
+    async callTool(...args){events.push({receiver:this,args});return (response[args[0].name]??(()=>result({synthetic:true})))();}};
+  nativeEditorialRecoveryObserver({site:{site_id:42},acf:false,stats,cli:(...args)=>behavior.cli(...args),
+    ...(seopress?{seopress:{capture:(...args)=>behavior.capture(...args),restore:(...args)=>behavior.restore(...args)},
+      seopressBeforeBackup:()=>behavior.before(),seopressProgress:(...args)=>behavior.progress(...args)}:{})})(session);
+  const request=(name,args={})=>({name,arguments:{site_id:42,...args}});
+  return {session,events,stats,response,behavior,audit,op,actor,nonce,result,request};
+}
+async function captureBoundary(run,{observerThrows=false}={}){
+  const frames=[],original=process.stderr.write;let value,error,failed=false;
+  process.stderr.write=chunk=>{
+    if(observerThrows)throw Error('PRIVATE_LOG_SINK_CANARY');
+    const frame=JSON.parse(String(chunk));assert.deepEqual(Object.keys(frame),['seopressRecoveryBoundaryWitness']);
+    frames.push(frame.seopressRecoveryBoundaryWitness);return true;
+  };
+  try{value=await run();}catch(caught){failed=true;error=caught;}
+  finally{process.stderr.write=original;}
+  return {value,error,failed,frames};
+}
+function closedBoundary(frame){
+  assert.deepEqual(Object.keys(frame).sort(),boundaryKeys);assert.equal(frame.schema,1);
+  assert.ok(['backup-start','backup-status','content-execute','other'].includes(frame.requestKind));
+  assert.ok(['operation-bind','tracked-subject','tracked-operation','tracked-digest','progress','backup-capture','original-call',
+    'backup-payload','status-payload','apply-payload','claim-readback','archive-restore'].includes(frame.phase));
+  for(const name of boundaryKeys.filter(key=>!['schema','requestKind','phase','exceptionClass','exceptionCode'].includes(key)))
+    assert.equal(typeof frame[name],'boolean');
+  assert.doesNotMatch(JSON.stringify(frame),/PRIVATE_(?:SUBJECT|GOOGLE|MESSAGE|STDOUT|STDERR|PATH|STACK|CODE|CLASS|NONCE|DIGEST)_CANARY|operation_id|site_id|stdout|stderr|stack/);
+}
+test('outer recovery witness preserves original arguments, receiver, results and successful backup/status/apply paths',async()=>{
+  const f=boundaryFixture(),schema={syntheticSchema:true},settings={syntheticSettings:true},requests=[];
+  let restorations=0;f.behavior.restore=()=>{restorations++;return {synthetic:true};};
+  const observed=await captureBoundary(async()=>{
+    for(const [name,args]of [[toolNames.backup,{}],[toolNames.backupStatus,{nonce:f.nonce}],
+      [toolNames.contentExecute,{operation_id:f.op.id}],['synthetic-other',{}]]){
+      const request=f.request(name,args),expected=f.response[name]?.()??f.result({synthetic:true});
+      f.response[name]=()=>expected;requests.push(request);
+      assert.equal(await f.session.callTool(request,schema,settings),expected);
+    }
+  });
+  assert.equal(observed.failed,false);assert.deepEqual(observed.frames,[]);
+  assert.equal(f.events.length,4);
+  for(const [index,event]of f.events.entries()){
+    assert.equal(event.receiver,f.session);assert.equal(event.args[0],requests[index]);
+    assert.equal(event.args[1],schema);assert.equal(event.args[2],settings);
+  }
+  assert.equal(restorations,1);assert.equal(f.stats.backups,1);assert.equal(f.stats.claims,1);
+});
+test('outer recovery witness locates every existing guarded boundary without exposing private values',async()=>{
+  const cases=[
+    ['operation-bind','backup-start',f=>{f.session.contentOperation=null;},toolNames.backup,{}],
+    ['operation-bind','backup-start',f=>{f.session.contentOperation={...f.op,id:'PRIVATE_OPERATION_CANARY'};},toolNames.backup,{}],
+    ['operation-bind','backup-start',f=>{f.session.contentOperation={...f.op,digest:'PRIVATE_DIGEST_CANARY'};},toolNames.backup,{}],
+    ['operation-bind','backup-start',()=>{},toolNames.backup,{site_id:43}],
+    ['backup-capture','backup-start',f=>{f.behavior.capture=()=>({snapshotSha256:'PRIVATE_DIGEST_CANARY'});},toolNames.backup,{}],
+    ['backup-payload','backup-start',f=>{f.response[toolNames.backup]=()=>f.result({provider:'PRIVATE_PROVIDER_CANARY',site_id:42,nonce:f.nonce});},toolNames.backup,{}],
+    ['tracked-subject','backup-status',()=>{},toolNames.backupStatus,{nonce:'PRIVATE_NONCE_CANARY'}],
+    ['tracked-subject','backup-status',f=>{f.session.actor={...f.actor,subject:'PRIVATE_OTHER_SUBJECT_CANARY'};},toolNames.backupStatus,{}],
+    ['tracked-operation','backup-status',f=>{f.session.contentOperation={...f.op,id:'87654321-1234-4123-8123-123456789abc'};},toolNames.backupStatus,{}],
+    ['tracked-digest','backup-status',f=>{f.session.contentOperation={...f.op,digest:'f'.repeat(64)};},toolNames.backupStatus,{}],
+    ['status-payload','backup-status',f=>{f.response[toolNames.backupStatus]=()=>f.result({nonce:'PRIVATE_NONCE_CANARY'});},toolNames.backupStatus,{}],
+    ['apply-payload','content-execute',f=>{f.response[toolNames.contentExecute]=()=>f.result({state:'PRIVATE_STATE_CANARY'});},toolNames.contentExecute,{}],
+    ['claim-readback','content-execute',f=>{f.audit.actor='PRIVATE_OTHER_SUBJECT_CANARY';},toolNames.contentExecute,{}],
+  ];
+  for(const [phase,kind,change,name,args]of cases){
+    const f=boundaryFixture();
+    if(name!==toolNames.backup)await f.session.callTool(f.request(toolNames.backup));
+    change(f);
+    const callArgs={nonce:f.nonce,operation_id:f.op.id,...args};
+    const observed=await captureBoundary(()=>f.session.callTool(f.request(name,callArgs)));
+    assert.equal(observed.failed,true);assert.equal(observed.frames.length,1);
+    const frame=observed.frames[0];closedBoundary(frame);assert.equal(frame.phase,phase);assert.equal(frame.requestKind,kind);
+    assert.equal(frame.exceptionClass,'AssertionError');assert.equal(frame.exceptionCode,'ERR_ASSERTION');
+  }
+});
+test('outer recovery witness rethrows exact original errors at authorization, capture, progress, call, readback and restore',async()=>{
+  const cases=[
+    ['operation-bind',toolNames.backup,'authorize'],['backup-capture',toolNames.backup,'before'],
+    ['backup-capture',toolNames.backup,'capture'],['progress',toolNames.backupStatus,'progress'],
+    ['original-call','synthetic-other','call'],['claim-readback',toolNames.contentExecute,'cli'],
+    ['archive-restore',toolNames.contentExecute,'restore'],
+  ];
+  for(const [phase,name,method]of cases){
+    const f=boundaryFixture(),original=Object.assign(Error('PRIVATE_MESSAGE_CANARY'),{
+      code:'PRIVATE_CODE_CANARY',stdout:'PRIVATE_STDOUT_CANARY',stderr:'PRIVATE_STDERR_CANARY'});
+    if(name===toolNames.backupStatus||name===toolNames.contentExecute)await f.session.callTool(f.request(toolNames.backup));
+    if(method==='call')f.response[name]=()=>{throw original;};
+    else f.behavior[method]=()=>{throw original;};
+    const observed=await captureBoundary(()=>f.session.callTool(f.request(name,{nonce:f.nonce,operation_id:f.op.id})));
+    assert.equal(observed.failed,true);assert.equal(observed.error,original);assert.equal(observed.frames.length,1);
+    const frame=observed.frames[0];closedBoundary(frame);assert.equal(frame.phase,phase);
+    assert.equal(frame.exceptionClass,'Error');assert.equal(frame.exceptionCode,'withheld');
+  }
+});
+test('outer recovery witness retains strict tracked match flags, fixed error enums and failure isolation',async()=>{
+  const f=boundaryFixture();await f.session.callTool(f.request(toolNames.backup));
+  f.session.contentOperation={...f.op,digest:'f'.repeat(64)};
+  const denied=await captureBoundary(()=>f.session.callTool(f.request(toolNames.backupStatus,{nonce:f.nonce})));
+  assert.equal(denied.failed,true);const frame=denied.frames[0];closedBoundary(frame);
+  assert.equal(frame.trackedBindingPresent,true);assert.equal(frame.trackedSubjectMatches,true);
+  assert.equal(frame.trackedOperationMatches,true);assert.equal(frame.trackedDigestMatches,false);
+  assert.equal(frame.operationPresent,true);assert.equal(frame.operationIdValid,true);assert.equal(frame.operationDigestValid,true);
+  assert.equal(frame.requestSiteMatches,true);
+  for(const original of [null,undefined,{name:'PRIVATE_CLASS_CANARY',code:'PRIVATE_CODE_CANARY',message:'PRIVATE_MESSAGE_CANARY'},
+    Object.assign(TypeError('EDITORIAL_PRIVATE_FIXTURE_COMMAND_FAILED'),{code:'ETIMEDOUT'})]){
+    const g=boundaryFixture();g.behavior.authorize=()=>{throw original;};
+    const observed=await captureBoundary(()=>g.session.callTool(g.request(toolNames.backup)));
+    assert.equal(observed.failed,true);assert.equal(observed.error,original);assert.equal(observed.frames.length,1);
+    closedBoundary(observed.frames[0]);
+    assert.equal(observed.frames[0].exceptionClass,original?.name==='TypeError'?'TypeError':'withheld');
+    assert.equal(observed.frames[0].exceptionCode,original?.code==='ETIMEDOUT'?'ETIMEDOUT':'withheld');
+    const sink=await captureBoundary(()=>g.session.callTool(g.request(toolNames.backup)),{observerThrows:true});
+    assert.equal(sink.failed,true);assert.equal(sink.error,original);
+  }
+  const legacy=boundaryFixture({seopress:false}),error=Error('PRIVATE_LEGACY_CANARY');
+  legacy.behavior.authorize=()=>{throw error;};
+  const unchanged=await captureBoundary(()=>legacy.session.callTool(legacy.request(toolNames.backup)));
+  assert.equal(unchanged.error,error);assert.deepEqual(unchanged.frames,[]);
 });
