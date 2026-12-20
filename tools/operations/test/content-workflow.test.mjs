@@ -426,3 +426,134 @@ test('target-aware policy supports the unchanged content edit and rollback lifec
   assert.deepEqual(f.contentState.snapshot, original);
   assert.ok(f.contentState.policyRequests.every(p => p.name === toolNames.contentTargetPolicy && p.args.target.post_id === target.post_id && p.args.target.field === target.field));
 });
+
+
+// Publication-specific unit coverage, not a native execution or recovery claim.
+function observePreviewSessions(f, {originalAllowSync, failRead = false} = {}) {
+  const sessions = [], calls = [], connect = f.service.session.bind(f.service);
+  f.service.session = async (...args) => {
+    const session = await connect(...args);
+    if (originalAllowSync !== undefined) session.allowSync = originalAllowSync;
+    const entry = {session, actor:args[0].subject, action:args[2], operation:args[3]};
+    sessions.push(entry);
+    const original = session.callTool.bind(session);
+    session.callTool = async (...input) => {
+      calls.push({name:input[0].name, allowSync:session.allowSync, action:session.action, operation:session.operation});
+      return original(...input);
+    };
+    return session;
+  };
+  if (failRead) f.client.data.fail = toolNames.site;
+  return {sessions,calls};
+}
+
+test('editorial core and ACF preparation and qualification retain live exact reads without inventory sync', async t => {
+  for (const kind of ['core','acf']) await t.test(kind, async t => {
+    const f = kind === 'core' ? configured(t) : managed(t);
+    f.service.editorialSurface = true; f.service.writesEnabled = false;
+    f.client.data.fail = toolNames.sync;
+    const observed = observePreviewSessions(f), op = kind === 'core' ? await prepared(f) : await f.prepare();
+    assert.equal(op.status,'prepared',JSON.stringify(op.error));
+    assert.equal(f.client.data.lastSync,undefined);
+    assert.ok(observed.calls.every(x => x.name !== toolNames.sync));
+    const read = kind === 'core' ? toolNames.contentInspect : toolNames.contentRecord;
+    const proposal = kind === 'core' ? toolNames.contentPrepare : toolNames.editPreview;
+    assert.equal(observed.calls.filter(x => x.name === read).length,2);
+    assert.ok(observed.calls.filter(x => x.name === read || x.name === toolNames.site).every(x => x.allowSync === false));
+    assert.deepEqual(observed.calls.filter(x => x.name === proposal).map(x => x.allowSync),[true]);
+    assert.equal(observed.sessions.length,2);
+    assert.ok(observed.sessions.every(x => x.actor === person.subject && x.action === 'content' && x.operation === op.id));
+    assert.equal(observed.sessions[0].session.allowSync,true,'Preparation restores the original proposal capability');
+    assert.equal(observed.sessions[1].session.allowSync,false,'Qualification retains a read-only local session');
+    assert.equal(f.client.data.backups,0);
+    assert.equal((kind === 'core' ? f.contentState : f.state).applied,0);
+  });
+});
+
+test('editorial read-window restrictions restore the exact previous capability on success and failure', async t => {
+  for (const originalAllowSync of [false,true]) for (const failRead of [false,true]) await t.test(String(originalAllowSync)+'-'+String(failRead),async t => {
+    const f = configured(t); f.service.editorialSurface = true;
+    const observed = observePreviewSessions(f,{originalAllowSync,failRead});
+    const op = await prepared(f);
+    assert.equal(observed.sessions[0].session.allowSync,originalAllowSync);
+    assert.ok(observed.calls.every(x => x.name !== toolNames.sync));
+    if (failRead || !originalAllowSync) {
+      assert.equal(op.status,'blocked');
+      assert.equal(f.contentState.prepared.size,0);
+      assert.equal(f.contentState.qa,0);
+      if (!failRead) assert.equal(op.error.code,'CAPABILITY_DENIED');
+    } else assert.equal(op.status,'prepared');
+    assert.equal(f.contentState.applied,0); assert.equal(f.state.backups,0);
+  });
+});
+
+test('editorial no-sync reads still reject stale snapshots and drift before qualification completes', async t => {
+  for (const kind of ['core','acf']) for (const phase of ['prepare','qualify']) await t.test(kind+'-'+phase, async t => {
+    const f = kind === 'core' ? configured(t) : managed(t); f.service.editorialSurface = true;
+    const observed = observePreviewSessions(f), workflow = f.service.contentWorkflow;
+    if (phase === 'qualify') {
+      const original = workflow.qa.receipt.bind(workflow.qa);
+      workflow.qa.receipt = async (...args) => {
+        const proof = await original(...args);
+        if (kind === 'core') f.contentState.snapshot.post_title = 'Concurrent title drift';
+        else f.state.snapshot.core.post_title = 'Concurrent ACF core drift';
+        return proof;
+      };
+    }
+    const input = {website:'example',target:kind === 'core' ? target : f.recordTarget,
+      expectedSnapshotSha256:phase === 'prepare' ? '0'.repeat(64) : delegationDigest(kind === 'core' ? f.contentState.snapshot : f.state.snapshot),
+      reason:'Exact no-sync baseline',requestKey:'no-sync-stale',
+      ...(kind === 'core' ? {newValue:'Scoped update'} : {acfPatch:{path:f.leaf,value:'Scoped update'}})};
+    const pending = await f.service.prepareContent(person,input); await f.service.jobs.get(pending.id);
+    const op = f.service.get(person,pending.id);
+    assert.equal(op.status,'blocked'); assert.equal(op.error.code,'CONTENT_PRECONDITION');
+    assert.ok(observed.calls.some(x => x.name === (kind === 'core' ? toolNames.contentInspect : toolNames.contentRecord)));
+    assert.ok(observed.calls.every(x => x.name !== toolNames.sync));
+    assert.equal((kind === 'core' ? f.contentState : f.state).applied,0);assert.equal(f.client.data.backups,0);
+  });
+});
+
+test('editorial preparation and qualification preserve authenticated membership and admission checks', async t => {
+  for (const mode of ['not-google','reader','revoked','revoked-during-qa']) await t.test(mode,async t => {
+    const f = configured(t); f.service.editorialSurface = true;
+    const observed = observePreviewSessions(f);
+    if (mode === 'revoked') f.contentState.revoked = true;
+    if (mode === 'revoked-during-qa') {
+      const qa = f.service.contentWorkflow.qa, receipt = qa.receipt.bind(qa);
+      qa.receipt = async (...args) => { const proof=await receipt(...args);f.contentState.revoked=true;return proof; };
+    }
+    const actor = mode === 'reader' ? {...person,subject:'reader'}
+      : mode === 'not-google' ? {...person,identityProvider:'unapproved'} : person;
+    const prepare = () => f.service.prepareContent(actor,{website:'example',target,
+      expectedSnapshotSha256:delegationDigest(f.contentState.snapshot),newValue:'Scoped update',
+      reason:'Authenticated baseline',requestKey:'no-sync-auth'});
+    if (mode === 'revoked-during-qa') {
+      const pending = await prepare();await f.service.jobs.get(pending.id);
+      assert.equal(f.store.get(pending.id).status,'blocked');
+      assert.equal(observed.sessions.length,1,'Revocation prevents qualification read session creation');
+    } else {
+      await assert.rejects(prepare);assert.equal(observed.sessions.length,0);
+    }
+    assert.ok(observed.calls.every(x => x.name !== toolNames.sync));
+    assert.equal(f.contentState.applied,0);assert.equal(f.state.backups,0);
+  });
+});
+
+test('legacy preview sync and editorial approval, execution and backup sessions keep their original controls', async t => {
+  const legacy = configured(t), legacyObserved = observePreviewSessions(legacy), legacyPlan = await prepared(legacy);
+  assert.equal(legacyPlan.status,'prepared');
+  assert.equal(legacyObserved.calls.filter(x => x.name === toolNames.sync).length,2);
+  const f = configured(t);f.service.editorialSurface=true;f.service.writesEnabled=false;
+  const observed=observePreviewSessions(f),op=await prepared(f);
+  assert.equal(op.status,'prepared');assert.ok(observed.calls.every(x => x.name !== toolNames.sync));
+  await assert.rejects(()=>f.service.execute(person,{operationId:op.id}),{code:'WRITES_DISABLED'});
+  assert.equal(f.state.backups,0);assert.equal(f.contentState.applied,0);
+  f.service.writesEnabled=true;
+  const at=observed.calls.length;
+  const result=await execute(f,op);assert.equal(result.status,'verified');
+  const executionCalls=observed.calls.slice(at);
+  assert.ok(executionCalls.some(x => x.name === toolNames.sync));
+  assert.ok(executionCalls.some(x => x.name === toolNames.backup));
+  assert.ok(executionCalls.every(x => x.allowSync === true));
+  assert.equal(f.state.backups,1);assert.equal(f.contentState.applied,1);
+});
