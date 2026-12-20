@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import seopressSupervisor from './runtime/native-seopress-supervisor.cjs';
 import { digest } from '../src/contracts.mjs';
-import { checkNativeEditorial, editorialFailure } from './runtime/native-editorial.mjs';
+import { checkNativeEditorial, editorialFailure, nativeSeopressProfileDiagnosticFrames, nativeSeopressProfileDiagnostic } from './runtime/native-editorial.mjs';
 import { contentQaInput } from '../src/content-qa.mjs';
 import { makePlan, original as coreOriginal } from './fixtures/content.mjs';
 import { seopressProviderCommit, seopressPublicToggleKeys, seopressPublicToggle, seopressRuntimeSources,
@@ -779,4 +779,298 @@ test('private preimage initializer diagnostics expose only its exact stage class
   const wrongStage=editorialFailure(error,'seopress-private-preimage-custody-other');
   assert.equal(wrongStage.editorialStage,'private-command');assert.equal(wrongStage.privatePreimageCode,undefined);
   assert.equal(editorialFailure({...error,stderr:'SEOPRESS_NATIVE_TASK_PROGRESS_REFUSED'},stage).privatePreimageCode,'withheld');
+});
+
+
+function profileDiagnosticFrame(change={}){
+  return {schema:1,stage:'packet',flags:{sourceVerified:true,writerPreserved:true},sections:{},metadata:{},
+    counts:{originalBytes:42,instrumentedBytes:84},hashes:{compilerSha256:hash},exceptionClass:null,...change};
+}
+test('instrumented profile log reader accepts only bounded closed metadata and is silent by default',()=>{
+  assert.deepEqual(nativeSeopressProfileDiagnosticFrames('unrelated PRIVATE_LOG_CANARY\n'),[]);
+  const frame=profileDiagnosticFrame(),raw='[fixed PHP prefix] MRN_SEOPRESS_PROFILE_DIAGNOSTIC '+JSON.stringify(frame)+'\n';
+  assert.deepEqual(nativeSeopressProfileDiagnosticFrames(raw),[frame]);
+  for(const stage of ['packet','parity-pre','parity-post','parity-extra','compat-after','compat-branch','keyword-actual','keyword-expected','keyword-extra']){
+    const item=profileDiagnosticFrame({stage});assert.deepEqual(nativeSeopressProfileDiagnosticFrames('MRN_SEOPRESS_PROFILE_DIAGNOSTIC '+JSON.stringify(item)),[item]);
+  }
+  const unknown=[
+    profileDiagnosticFrame({stage:'PRIVATE_STAGE_CANARY'}),profileDiagnosticFrame({secret:'PRIVATE_CONTENT_CANARY'}),
+    profileDiagnosticFrame({flags:{sourceVerified:'PRIVATE_CONTENT_CANARY'}}),
+    profileDiagnosticFrame({flags:{PRIVATE_FLAG_CANARY:true}}),profileDiagnosticFrame({sections:{PRIVATE_SECTION_CANARY:true}}),
+    profileDiagnosticFrame({metadata:{PRIVATE_META_CANARY:{presentMatch:true,valueHashMatches:true,typesMatch:true,countMatches:true}}}),
+    profileDiagnosticFrame({metadata:{[hash]:{presentMatch:true,valueHashMatches:true,typesMatch:true,countMatches:true,secret:'PRIVATE_CONTENT_CANARY'}}}),
+    profileDiagnosticFrame({metadata:{[hash]:{presentMatch:true,valueHashMatches:true,typesMatch:true,countMatches:'PRIVATE_CONTENT_CANARY'}}}),
+    profileDiagnosticFrame({counts:{sourceLine:-1}}),profileDiagnosticFrame({counts:{sourceLine:60001}}),
+    profileDiagnosticFrame({hashes:{compilerSha256:'PRIVATE_HASH_CANARY'}}),profileDiagnosticFrame({exceptionClass:'PRIVATE_CLASS_CANARY'}),
+  ];
+  for(const item of unknown)assert.throws(()=>nativeSeopressProfileDiagnosticFrames('MRN_SEOPRESS_PROFILE_DIAGNOSTIC '+JSON.stringify(item)),/SEOPRESS_PROFILE_DIAGNOSTIC_REFUSED/);
+  assert.throws(()=>nativeSeopressProfileDiagnosticFrames(null),/SEOPRESS_PROFILE_DIAGNOSTIC_REFUSED/);
+  assert.throws(()=>nativeSeopressProfileDiagnosticFrames('x'.repeat(1048577)),/SEOPRESS_PROFILE_DIAGNOSTIC_REFUSED/);
+  assert.throws(()=>nativeSeopressProfileDiagnosticFrames('MRN_SEOPRESS_PROFILE_DIAGNOSTIC not-json'),/SEOPRESS_PROFILE_DIAGNOSTIC_REFUSED/);
+  assert.throws(()=>nativeSeopressProfileDiagnosticFrames(Array.from({length:33},()=>raw).join('')),/SEOPRESS_PROFILE_DIAGNOSTIC_REFUSED/);
+  const metadata=count=>Object.fromEntries(Array.from({length:count},(_,index)=>[digest('synthetic-metadata-'+index),
+    {presentMatch:true,valueHashMatches:true,typesMatch:true,countMatches:true}]));
+  const oversized=JSON.stringify(profileDiagnosticFrame({metadata:metadata(64)}));
+  assert.ok(Buffer.byteLength(oversized)>8192);
+  assert.throws(()=>nativeSeopressProfileDiagnosticFrames('MRN_SEOPRESS_PROFILE_DIAGNOSTIC '+oversized),/SEOPRESS_PROFILE_DIAGNOSTIC_REFUSED/);
+  const bounded=JSON.stringify(profileDiagnosticFrame({metadata:metadata(24)})),copies=Math.floor(65536/Buffer.byteLength(bounded))+1;
+  assert.ok(Buffer.byteLength(bounded)<=8192&&copies<=32);
+  assert.throws(()=>nativeSeopressProfileDiagnosticFrames(Array.from({length:copies},()=>'MRN_SEOPRESS_PROFILE_DIAGNOSTIC '+bounded+'\n').join('')),/SEOPRESS_PROFILE_DIAGNOSTIC_REFUSED/);
+  const safe=JSON.stringify(nativeSeopressProfileDiagnosticFrames(raw));assert.doesNotMatch(safe,/PRIVATE_|fixed PHP prefix/);
+});
+function profileDiagnosticPhp(program,{marker='1',environment='local'}={}){
+  const path=fileURLToPath(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url));
+  const setup="function wp_get_environment_type(){return getenv('MRN_SYNTHETIC_ENVIRONMENT');}function need($v){if(!$v)throw new RuntimeException('SYNTHETIC_DIAGNOSTIC_ASSERTION_FAILED');}require $argv[1];";
+  const run=spawnSync('php',['-d','display_errors=0','-d','log_errors=1','-r',setup+program,path],{
+    encoding:'utf8',timeout:10000,maxBuffer:1048576,env:{...process.env,MRN_DISPOSABLE_API_FIXTURE:marker,MRN_SYNTHETIC_ENVIRONMENT:environment}});
+  assert.equal(run.status,0,run.stderr);
+  assert.doesNotMatch(run.stderr,/PRIVATE_[A-Z_]+_CANARY/);
+  return {value:JSON.parse(run.stdout),frames:nativeSeopressProfileDiagnosticFrames(run.stderr),stderr:run.stderr};
+}
+test('real measure and compat-after wrappers preserve one invocation, exact return identity and original throwables',()=>{
+  const program=String.raw`
+$n=0;$returned=['success'=>false,'manifest'=>[],'secret'=>'PRIVATE_RETURN_CANARY'];$post=(object)['ID'=>5];$options=['secret'=>'PRIVATE_OPTION_CANARY'];
+$measure=static function($p,$o)use(&$n,$post,$options,$returned){++$n;need($p===$post&&$o===$options);return $returned;};
+$wrapped=MRN_Seopress_Operational_Observer::diagnostic_measure($measure,[]);
+need($wrapped($post,$options)===$returned&&$n===1);need($wrapped($post,$options)===$returned&&$n===2);need($wrapped($post,$options)===$returned&&$n===3);
+$afterCount=0;$locked=(object)['secret'=>'PRIVATE_LOCKED_CANARY'];$after=MRN_Seopress_Operational_Observer::diagnostic_after(static function($v)use(&$afterCount,$locked,$returned){++$afterCount;need($v===$locked);return $returned;});
+need($after($locked)===$returned&&$afterCount===1);
+$falseCount=0;$false=MRN_Seopress_Operational_Observer::diagnostic_after(static function($v)use(&$falseCount){++$falseCount;return false;});need($false($locked)===false&&$falseCount===1);
+$original=new RuntimeException('PRIVATE_EXCEPTION_CANARY');$throws=0;
+foreach(['measure','after']as$kind){
+ $fn=static function(...$args)use(&$throws,$original){++$throws;throw $original;};
+ $decorated=$kind==='measure'?MRN_Seopress_Operational_Observer::diagnostic_measure($fn,[]):MRN_Seopress_Operational_Observer::diagnostic_after($fn);
+ try{$decorated($post,$options);need(false);}catch(Throwable$e){need($e===$original);}
+}
+need($throws===2);
+echo json_encode(['measureCalls'=>$n,'afterCalls'=>$afterCount,'falseCalls'=>$falseCount,'throwCalls'=>$throws,'returnIdentity'=>true,'errorIdentity'=>true]);
+`;
+  const result=profileDiagnosticPhp(program);assert.deepEqual(result.value,{measureCalls:3,afterCalls:1,falseCalls:1,throwCalls:2,returnIdentity:true,errorIdentity:true});
+  assert.deepEqual(result.frames.map(x=>x.stage),['parity-pre','parity-post','parity-extra','compat-after','compat-after','parity-pre','compat-after']);
+  assert.equal(result.frames.filter(x=>x.flags.threw).length,2);
+  assert.equal(result.frames.filter(x=>x.stage==='compat-after'&&x.flags.returnedFalse===true).length,1);
+  const silent=profileDiagnosticPhp(program,{marker:'0'});assert.deepEqual(silent.value,result.value);assert.deepEqual(silent.frames,[]);assert.equal(silent.stderr,'');
+});
+test('parity instrumentation hashes secret metadata and malformed observations cannot change original measure returns',()=>{
+  const program=String.raw`
+$manifest=['schema'=>1,'render_options'=>[['key'=>'seopress_toggle','value'=>'PRIVATE_OPTION_CANARY']], 'target_meta'=>[['key'=>'PRIVATE_META_CANARY','values'=>[['type'=>'string','value'=>'PRIVATE_CONTENT_CANARY']]]]];
+$expected=['parity_sha256'=>str_repeat('a',64),'sections'=>[],'metadata'=>[hash('sha256',json_encode('PRIVATE_META_CANARY'))=>['sha256'=>str_repeat('b',64),'types'=>['string']]]];
+$v=['success'=>true,'sha256'=>str_repeat('a',64),'manifest'=>$manifest];$n=0;
+$f=MRN_Seopress_Operational_Observer::diagnostic_measure(static function()use(&$n,$v){++$n;return $v;},$expected);need($f(null,[])===$v&&$n===1);
+$bad=['success'=>true,'manifest'=>['render_options'=>'PRIVATE_MALFORMED_CANARY','target_meta'=>[null,'PRIVATE_MALFORMED_CANARY']]];
+$g=MRN_Seopress_Operational_Observer::diagnostic_measure(static function()use(&$n,$bad){++$n;return $bad;},$expected);need($g(null,[])===$bad&&$n===2);
+$object=(object)['secret'=>'PRIVATE_OBJECT_CANARY'];$h=MRN_Seopress_Operational_Observer::diagnostic_measure(static function()use(&$n,$object){++$n;return$object;},$expected);need($h(null,[])===$object&&$n===3);
+echo json_encode(['calls'=>$n,'unchangedReturns'=>true]);
+`;
+  const result=profileDiagnosticPhp(program);assert.deepEqual(result.value,{calls:3,unchangedReturns:true});
+  assert.ok(result.frames.some(x=>x.stage==='parity-pre'&&x.flags.measuredHashMatches===true));
+  for(const frame of result.frames)for(const key of Object.keys(frame.metadata))assert.match(key,/^[a-f0-9]{64}$/);
+});
+test('keyword wrapper observes each actual invocation once and emits only count/hash metadata',()=>{
+  const program=String.raw`
+$n=0;$rows=[['secret'=>'PRIVATE_ROW_CANARY']];$value=['PRIVATE_KEYWORD_CANARY'=>['PRIVATE_VALUE_CANARY']];
+$wrapped=MRN_Seopress_Operational_Observer::diagnostic_keyword_map(static function($r)use(&$n,$rows,$value){++$n;need($r===$rows);return$value;});
+need($wrapped($rows)===$value&&$n===1);need($wrapped($rows)===$value&&$n===2);need($wrapped($rows)===$value&&$n===3);
+$original=new RuntimeException('PRIVATE_MAP_EXCEPTION_CANARY');$failed=MRN_Seopress_Operational_Observer::diagnostic_keyword_map(static function()use(&$n,$original){++$n;throw$original;});
+try{$failed($rows);need(false);}catch(Throwable$e){need($e===$original);}need($n===4);
+echo json_encode(['calls'=>$n,'unchangedReturns'=>true,'errorIdentity'=>true]);`;
+  const result=profileDiagnosticPhp(program);assert.deepEqual(result.value,{calls:4,unchangedReturns:true,errorIdentity:true});
+  assert.deepEqual(result.frames.map(x=>x.stage),['keyword-actual','keyword-expected','keyword-extra']);
+  assert.ok(result.frames.every(x=>x.counts.mapRows===1&&x.flags.mapValid===true&&/^[a-f0-9]{64}$/.test(x.hashes.mapSha256)));
+});
+
+
+test('PHP diagnostic emitter rejects content-bearing or unknown fields before logging and retains strict frame budgets',()=>{
+  const program=String.raw`
+MRN_Seopress_Operational_Observer::diagnostic_emit('packet',['sourceVerified'=>true]);
+MRN_Seopress_Operational_Observer::diagnostic_emit('PRIVATE_STAGE_CANARY');
+MRN_Seopress_Operational_Observer::diagnostic_emit('packet',['sourceVerified'=>'PRIVATE_CONTENT_CANARY']);
+MRN_Seopress_Operational_Observer::diagnostic_emit('packet',['PRIVATE_FLAG_CANARY'=>true]);
+MRN_Seopress_Operational_Observer::diagnostic_emit('packet',[],['PRIVATE_SECTION_CANARY'=>true]);
+MRN_Seopress_Operational_Observer::diagnostic_emit('packet',[],[],['PRIVATE_META_CANARY'=>['secret'=>'PRIVATE_CONTENT_CANARY']]);
+MRN_Seopress_Operational_Observer::diagnostic_emit('packet',[],[],[],['sourceLine'=>60001]);
+MRN_Seopress_Operational_Observer::diagnostic_emit('packet',[],[],[],[],['helperSha256'=>'PRIVATE_HASH_CANARY']);
+MRN_Seopress_Operational_Observer::diagnostic_emit('compat-branch',[],[],[],['sourceLine'=>42],[],'PRIVATE_CLASS_CANARY');
+echo json_encode(['rawInputWithheld'=>true]);
+`;
+  const result=profileDiagnosticPhp(program);assert.deepEqual(result.value,{rawInputWithheld:true});
+  assert.equal(result.frames.length,2);assert.equal(result.frames[0].stage,'packet');
+  assert.equal(result.frames[1].exceptionClass,'withheld');assert.equal(result.frames[1].counts.sourceLine,42);
+  const capped=profileDiagnosticPhp("for($i=0;$i<40;++$i)MRN_Seopress_Operational_Observer::diagnostic_emit('packet');echo json_encode(['calls'=>40]);");
+  assert.equal(capped.frames.length,32);assert.equal(capped.value.calls,40);
+  const quiet=profileDiagnosticPhp(program,{environment:'production'});assert.equal(quiet.stderr,'');assert.deepEqual(quiet.frames,[]);
+});
+
+
+test('factory instrumentation invokes the original once and changes only the returned after callable',()=>{
+  const program=String.raw`
+$n=0;$afterN=0;$locked=(object)['secret'=>'PRIVATE_LOCKED_CANARY'];$token=(object)['secret'=>'PRIVATE_FACTORY_CANARY'];
+$before=static function()use($token){return$token;};$after=static function($v)use(&$afterN,$locked,$token){++$afterN;need($v===$locked);return$token;};
+$factory=static function(...$args)use(&$n,$token,$before,$after){++$n;need($args===[$token,17]);return['before'=>$before,'after'=>$after,'other'=>$token];};
+$wrapped=MRN_Seopress_Operational_Observer::diagnostic_factory($factory);$value=$wrapped($token,17);
+need($n===1&&$afterN===0&&$value['before']===$before&&$value['other']===$token);
+need($value['after']($locked)===$token&&$afterN===1);
+$obj=MRN_Seopress_Operational_Observer::diagnostic_factory(static function()use(&$n,$token){++$n;return$token;});need($obj()===$token&&$n===2);
+$original=new RuntimeException('PRIVATE_FACTORY_EXCEPTION_CANARY');$fail=MRN_Seopress_Operational_Observer::diagnostic_factory(static function()use(&$n,$original){++$n;throw$original;});
+try{$fail();need(false);}catch(Throwable$e){need($e===$original);}need($n===3);
+echo json_encode(['factoryCalls'=>$n,'afterCalls'=>$afterN,'unchangedOtherIdentity'=>true,'errorIdentity'=>true]);
+`;
+  const result=profileDiagnosticPhp(program);assert.deepEqual(result.value,{factoryCalls:3,afterCalls:1,unchangedOtherIdentity:true,errorIdentity:true});
+  assert.deepEqual(result.frames.map(x=>x.stage),['compat-after']);
+});
+const diagnosticHelperSource=process.env.MRN_SEOPRESS_DIAGNOSTIC_HELPER_SOURCE;
+test('pinned helper decoration rejects source/seam drift and preserves synthetic surrounding writer bytes',
+  {skip:!diagnosticHelperSource},()=>{
+    assert.equal(digest(readFileSync(diagnosticHelperSource)),'f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872');
+    const program=String.raw`
+$helper=file_get_contents(getenv('MRN_SEOPRESS_DIAGNOSTIC_HELPER_SOURCE'));
+$ref=new ReflectionMethod('MRN_Seopress_Operational_Observer','diagnostic_compact');$ref->setAccessible(true);
+$compact=$ref->invoke(null,$helper);$old='$mrn_content_compat_factory=(static function(){'.substr($compact,5).'})();';
+$prefix='$writer=static function($post){return $post;};';$suffix='$untouched=17;';$code=$prefix.$old.$suffix;
+$keys=['schema','wordpress_version','php_version','php_extensions','stylesheet','template','active_plugins','mu_plugins','core_php','roots','render_options','target_meta','render_dependencies'];
+foreach(['WPLANG','blog_charset','blogdescription','blogname','html_type','mainwp_child_changes_logs_enabled','mainwp_child_recent_custom_cpt_ids_limit','permalink_structure','show_on_front','seopress_toggle']as$key)$keys[]='render_options:'.$key;
+$expected=['schema'=>1,'site_id'=>1,'site_url'=>'https://child.fixture.example.invalid','target_id'=>5,'parity_sha256'=>str_repeat('a',64),'sections'=>array_fill_keys($keys,str_repeat('b',64)),'metadata'=>[]];
+$out=MRN_Seopress_Operational_Observer::diagnostic_packet($code,$code,$helper,$expected);
+need(str_starts_with($out,$prefix)&&str_ends_with($out,$suffix));need(substr_count($out,$prefix)===1&&substr_count($out,$suffix)===1);
+token_get_all('<?php '.$out,TOKEN_PARSE);
+preg_match_all('/diagnostic_branch\(([0-9]+),/',$out,$markers);$actual=array_map('intval',$markers[1]);$wanted=[];
+foreach(explode("\n",$helper)as$i=>$line)if(strpos($line,'return false;')!==false)$wanted[]=$i+1;
+need($actual===$wanted&&count($actual)>=3);
+$cases=[[$code.' ',$code,$helper,$expected],[$code.$old,$code.$old,$helper,$expected],[$prefix.$suffix,$prefix.$suffix,$helper,$expected],[$code,$code,$helper.' ',$expected],[$code,$code,$helper,array_merge($expected,['target_id'=>6])],[$code,$code,$helper,array_merge($expected,['site_id'=>2])],[$code,$code,$helper,array_merge($expected,['private'=>'PRIVATE_EXPECTED_CANARY'])],[$code,$code,$helper,array_merge($expected,['metadata'=>[str_repeat('a',64)=>['sha256'=>str_repeat('b',64),'types'=>['string'],'private'=>'PRIVATE_EXPECTED_CANARY']]])]];
+$refused=0;foreach($cases as$args){try{MRN_Seopress_Operational_Observer::diagnostic_packet(...$args);need(false);}catch(RuntimeException$e){need($e->getMessage()==='SEOPRESS_PROFILE_DIAGNOSTIC_SOURCE');++$refused;}}
+need(preg_match('/try\{MRN_Seopress_Operational_Observer::diagnostic_branch\(291,.*?return false;/s',$out,$branch)===1);
+$after=['proof'=>['schema_sha256'=>'a','state_sha256'=>'b'],'other'=>[]];$locked=$after;$jsonCalls=0;
+$json=static function()use(&$jsonCalls){++$jsonCalls;throw new RuntimeException('PRIVATE_JSON_ARGUMENT_CANARY');};
+eval('$branch_test=static function()use($after,$locked,$json){'.$branch[0].'};');
+need($branch_test()===false&&$jsonCalls===1);
+need(strlen($out)<=60000);echo json_encode(['syntheticPacketOnly'=>true,'nativeQualification'=>false,'writerBytesPreserved'=>true,'allFalseBranchLinesMarked'=>$actual,'refusals'=>$refused,'originalBytes'=>strlen($code),'instrumentedBytes'=>strlen($out)]);
+`;
+    const result=profileDiagnosticPhp(program);assert.equal(result.value.syntheticPacketOnly,true);
+    assert.equal(result.value.nativeQualification,false);assert.equal(result.value.writerBytesPreserved,true);
+    assert.equal(result.value.refusals,8);assert.ok(result.value.allFalseBranchLinesMarked.length>=3);
+    assert.equal(result.frames.filter(x=>x.stage==='packet').length,1);
+    const frame=result.frames.find(x=>x.stage==='packet');assert.equal(frame.flags.sourceVerified,true);assert.equal(frame.flags.writerPreserved,true);
+    assert.ok(result.value.instrumentedBytes>result.value.originalBytes);
+  });
+
+
+function profileDiagnosticInput(){
+  const directory=mkdtempSync(join(tmpdir(),'mrn-profile-diagnostic-'));chmodSync(directory,0o700);
+  const runtimeCli=join(directory,'wp-fixture-cli'),container='mrn-api-1234-5678-cli';
+  const wrapper='#!/usr/bin/env bash\nset -euo pipefail\ndocker exec "'+container+'" wp --allow-root --path=/var/www/html "$@"\n';
+  writeFileSync(runtimeCli,wrapper,{mode:0o700});chmodSync(runtimeCli,0o700);
+  const names=['schema','wordpress_version','php_version','php_extensions','stylesheet','template','active_plugins','mu_plugins','core_php','roots','render_options','target_meta','render_dependencies',
+    ...['WPLANG','blog_charset','blogdescription','blogname','html_type','mainwp_child_changes_logs_enabled','mainwp_child_recent_custom_cpt_ids_limit','permalink_structure','show_on_front','seopress_toggle'].map(x=>'render_options:'+x)];
+  const calls=[],input={site:{site_id:1,site_url:'https://child.fixture.example.invalid'},postId:5,runtimeCli,privateDirectory:directory,
+    parityMeasurement:{sha256:hash,sections:Object.fromEntries(names.map(name=>[name,hash])),metadata:{}},
+    privateExec(...args){calls.push(args);return 'PASS';}};
+  return {directory,runtimeCli,wrapper,calls,input};
+}
+test('diagnostic setup uses only exact owned CLI and hash-only projection with real private write refusal',()=>{
+  const f=profileDiagnosticInput();
+  try{
+    const diagnostic=nativeSeopressProfileDiagnostic(f.input);
+    assert.equal(diagnostic.mode,'INSTRUMENTED_DIAGNOSTIC_ONLY');assert.equal(diagnostic.fullAcceptance,false);
+    assert.equal(f.calls.length,1);const [command,args,settings,stage]=f.calls[0];
+    assert.equal(command,'docker');assert.deepEqual(args.slice(0,6),['exec','--user','www-data','mrn-api-1234-5678-wp','php','-r']);
+    assert.equal(stage,'seopress-profile-diagnostic-setup');
+    assert.deepEqual(settings,{encoding:'utf8',maxBuffer:16384,timeout:30000,stdio:['ignore','pipe','pipe']});
+    const encoded=/base64_decode\('([A-Za-z0-9+/=]+)',true\)/.exec(args[6]);assert.ok(encoded);
+    const expected=JSON.parse(Buffer.from(encoded[1],'base64').toString('utf8'));
+    assert.deepEqual(Object.keys(expected).sort(),['metadata','parity_sha256','schema','sections','site_id','site_url','target_id']);
+    assert.deepEqual(expected.sections,f.input.parityMeasurement.sections);assert.deepEqual(expected.metadata,{});
+    const control=join(f.directory,'control'),observer=join(f.directory,'observer.php');
+    mkdirSync(control,{mode:0o700});chmodSync(control,0o700);
+    writeFileSync(observer,readFileSync(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url)),{mode:0o600});
+    const php=args[6].replaceAll('/fixture-control/seopress-operations',control).replaceAll('/tmp/mrn-seopress-operational.php',observer);
+    const run=()=>spawnSync('php',['-d','display_errors=0','-r',php],{encoding:'utf8',timeout:10000,maxBuffer:65536,
+      env:{...process.env,MRN_DISPOSABLE_API_FIXTURE:'1'}});
+    const written=run();assert.equal(written.status,0,written.stderr);assert.equal(written.stdout,'PASS');
+    const saved=join(control,'profile-expected.json'),before=lstatSync(saved),bytes=readFileSync(saved);
+    assert.equal(before.mode&0o777,0o600);assert.equal(before.nlink,1);assert.equal(before.uid,process.getuid());
+    assert.deepEqual(JSON.parse(bytes),expected);
+    const refused=run();assert.notEqual(refused.status,0);assert.equal(refused.stdout,'');assert.deepEqual(readFileSync(saved),bytes);
+    for(const key of ['ino','dev','uid','gid','mode','nlink','mtimeMs','size'])assert.equal(lstatSync(saved)[key],before[key]);
+    for(const change of [
+      x=>{x.site.site_id=2;},x=>{x.site.site_url='https://other.fixture.example.invalid';},x=>{x.postId=6;},
+      x=>{x.runtimeCli+='-other';},
+    ]){
+      const value={...f.input,site:{...f.input.site}};change(value);const count=f.calls.length;
+      assert.throws(()=>nativeSeopressProfileDiagnostic(value));assert.equal(f.calls.length,count);
+    }
+    chmodSync(f.runtimeCli,0o755);assert.throws(()=>nativeSeopressProfileDiagnostic(f.input));chmodSync(f.runtimeCli,0o700);
+    assert.equal(f.calls.length,1);
+  }finally{rmSync(f.directory,{recursive:true,force:true});}
+});
+test('diagnostic collector invokes only fixed local log reads and returns closed metadata without raw log content',()=>{
+  const f=profileDiagnosticInput(),savedPath=process.env.PATH;
+  try{
+    const diagnostic=nativeSeopressProfileDiagnostic(f.input),bin=join(f.directory,'bin');mkdirSync(bin,{mode:0o700});
+    const fake=join(bin,'docker'),mode=join(bin,'mode');writeFileSync(mode,'good',{mode:0o600});
+    const packet=profileDiagnosticFrame(),parity=profileDiagnosticFrame({stage:'parity-pre',flags:{measuredSuccess:true},counts:{callIndex:1},hashes:{}});
+    const program='#!'+process.execPath+'\n'+
+      "const fs=require('node:fs'),path=require('node:path');const args=process.argv.slice(2),mode=fs.readFileSync(path.join(__dirname,'mode'),'utf8');"+
+      "if(args.length!==4||args[0]!=='logs'||args[1]!=='--tail'||args[2]!=='1000'||!['mrn-api-1234-5678-wp','mrn-api-1234-5678-child-wp'].includes(args[3]))process.exit(77);"+
+      "if(mode==='exit')process.exit(3);if(mode==='oversized'){process.stdout.write('x'.repeat(1100000));process.exit(0);}"+
+      "if(mode==='excess'){for(let i=0;i<2;i++)console.log('MRN_SEOPRESS_PROFILE_DIAGNOSTIC '+JSON.stringify("+JSON.stringify(packet)+"));process.exit(0);}if(mode==='none')process.exit(0);if(mode==='malformed'){console.log('MRN_SEOPRESS_PROFILE_DIAGNOSTIC '+JSON.stringify({secret:'PRIVATE_LOG_CANARY'}));process.exit(0);}"+
+      "console.log('unrelated PRIVATE_LOG_CANARY');const value=args[3].endsWith('-5678-wp')?"+JSON.stringify(packet)+":"+JSON.stringify(parity)+";"+
+      "console.log('MRN_SEOPRESS_PROFILE_DIAGNOSTIC '+JSON.stringify(value));";
+    writeFileSync(fake,program,{mode:0o700});chmodSync(fake,0o700);process.env.PATH=bin+':'+savedPath;
+    const frames=diagnostic.collect();assert.deepEqual(frames,[packet,parity]);assert.doesNotMatch(JSON.stringify(frames),/PRIVATE_|unrelated/);
+    assert.equal(f.calls.length,1,'Collection must not call the setup transport again');
+    for(const value of ['exit','oversized','none','malformed','excess']){
+      writeFileSync(mode,value);
+      assert.throws(()=>diagnostic.collect());assert.equal(f.calls.length,1);
+    }
+  }finally{process.env.PATH=savedPath;rmSync(f.directory,{recursive:true,force:true});}
+});
+async function syntheticDiagnosticEditorial(options={}){
+  const {executionFailure,collectionFailure,diagnostic=true}=options,failExecution=Object.hasOwn(options,'executionFailure');
+  const report={},events=[],original='Original synthetic title',after='Reviewed native MCP title';let executed=false,collections=0,executions=0;
+  const fixture={profiles:[{target:{field:'post_title'}},{target:{field:'post_content'}}],stats:{evidence:[],recovery:{}},fingerprint(){return 'synthetic';},
+    ...(diagnostic?{seopressProfileDiagnostic:{collect(){collections++;if(collectionFailure)throw collectionFailure;return [profileDiagnosticFrame()];}}}:{})};
+  const service={editorialSurface:false,jobs:{async get(){}}};
+  const call=async(subject,method,request)=>{
+    const name=request.name,args=request.arguments;events.push({subject,name,args});
+    if(subject==='222222')return {body:{result:{isError:true}}};
+    if(name==='inspect_content_record')return {snapshot:{post_title:executed?after:original},snapshot_sha256:hash};
+    if(name==='prepare_content_edit')return {id:'synthetic-operation'};
+    if(name==='get_operation'){
+      const inverse=args.operationId==='synthetic-inverse',done=inverse?executions>=2:executions>=1;
+      return done?{id:args.operationId,status:'verified',result:{contentSnapshotVerified:true,publicHtmlContentVerified:true}}:
+        {id:args.operationId,status:'prepared',planDigest:hash,preview:{after:inverse?original:after}};
+    }
+    if(name==='prepare_rollback')return {id:'synthetic-inverse'};
+    if(name==='approve_operation')return {};
+    if(name==='execute_operation'){if(failExecution)throw executionFailure;executions++;executed=executions===1;return {};}
+    throw new Error('SYNTHETIC_UNEXPECTED_INVERSE_OR_BODY');
+  };
+  let error,failed=false;
+  try{await checkNativeEditorial({fixture,service,report,token:async subject=>subject,call,toolResult:x=>x,
+    pass(){throw Error('SYNTHETIC_QUALIFICATION_PASS_FORBIDDEN');},network:()=>[],store:{}});}
+  catch(caught){failed=true;error=caught;}
+  return {report,events,collections,error,failed};
+}
+test('instrumented workflow always stays diagnostic-only, collects once and preserves title inverse and cannot proceed to body or qualification',async()=>{
+  const saved=process.env.MRN_EDITORIAL_PREVIEW_ONLY;process.env.MRN_EDITORIAL_PREVIEW_ONLY='0';
+  try{
+    const value=await syntheticDiagnosticEditorial();assert.equal(value.failed,true);
+    assert.equal(value.error.message,'SEOPRESS_INSTRUMENTED_DIAGNOSTIC_NOT_FULL_ACCEPTANCE');
+    assert.equal(value.collections,1);assert.equal(value.report.instrumentedDiagnosticOnly,true);assert.equal(value.report.fullAcceptance,false);
+    assert.equal(value.report.contentWriteVerified,false);assert.equal(value.report.protectedQaVerified,false);assert.equal(value.report.nativeRecoveryVerified,false);
+    assert.equal(value.report.seopressProfileDiagnostic.mode,'INSTRUMENTED_DIAGNOSTIC_ONLY');
+    assert.equal(value.report.seopressProfileDiagnostic.collection,'PASS');assert.equal(value.report.seopressProfileDiagnostic.frames.length,1);
+    assert.equal(value.events.filter(x=>x.name==='execute_operation').length,2);
+    assert.equal(value.events.filter(x=>x.name==='inspect_content_record').length,3);
+    assert.equal(value.events.filter(x=>x.name==='prepare_rollback').length,1);
+    assert.deepEqual(value.events.filter(x=>x.name==='prepare_content_edit').map(x=>x.args.target.field),['post_title']);
+    for(const original of [Error('PRIVATE_EXECUTION_CANARY'),null,undefined,false]){
+      const denied=await syntheticDiagnosticEditorial({executionFailure:original,collectionFailure:Error('PRIVATE_COLLECTION_CANARY')});
+      assert.equal(denied.failed,true);assert.equal(denied.error,original);assert.equal(denied.collections,1);
+      assert.equal(denied.report.seopressProfileDiagnostic.collection,'FAIL');assert.equal(denied.report.fullAcceptance,false);
+    }
+    const normal=await syntheticDiagnosticEditorial({executionFailure:Error('PRIVATE_DEFAULT_CANARY'),diagnostic:false});
+    assert.equal(normal.collections,0);assert.equal(Object.hasOwn(normal.report,'instrumentedDiagnosticOnly'),false);
+    assert.equal(Object.hasOwn(normal.report,'seopressProfileDiagnostic'),false);
+  }finally{if(saved===undefined)delete process.env.MRN_EDITORIAL_PREVIEW_ONLY;else process.env.MRN_EDITORIAL_PREVIEW_ONLY=saved;}
 });

@@ -14,6 +14,268 @@ final class MRN_Seopress_Operational_Observer {
 		'theme.php'                      => 'b32dd01a7df72ad34fd6770ace7db730759fc0e5bd06b9ed82a3c7c92da428e9',
 		'global-styles-and-settings.php' => '45b501595e73a72b29719b141ff27b8c8b926409052f3e6ec6c5e957bdbaddfb',
 	);
+
+	/** Diagnostic-only packet state; never part of the captured profile. */
+	private static $diagnostic_count = 0;
+	private static $diagnostic_bytes = 0;
+	private static $diagnostic_expected = array();
+	private static $diagnostic_map_count = 0;
+	private static $diagnostic_maps = array();
+
+	/** Emit only the closed diagnostic frame; logging cannot affect execution. */
+	public static function diagnostic_emit( $stage, $flags = array(), $sections = array(), $metadata = array(), $counts = array(), $hashes = array(), $exception = null ) {
+		try {
+			if ( ! self::owned() || self::$diagnostic_count >= 32 ) {
+				return;
+			}
+			if ( ! self::diagnostic_shape( $stage, $flags, $sections, $metadata, $counts, $hashes ) ) { return; }
+			$classes = array( 'Error', 'Exception', 'RuntimeException', 'TypeError', 'ParseError', 'ValueError', 'withheld' );
+			$frame = array( 'schema' => 1, 'stage' => $stage, 'flags' => (object) $flags, 'sections' => (object) $sections, 'metadata' => (object) $metadata, 'counts' => (object) $counts, 'hashes' => (object) $hashes, 'exceptionClass' => null === $exception ? null : ( in_array( $exception, $classes, true ) ? $exception : 'withheld' ) );
+			$json = json_encode( $frame, JSON_UNESCAPED_SLASHES );
+			if ( ! is_string( $json ) || strlen( $json ) > 8192 || self::$diagnostic_bytes + strlen( $json ) > 65536 ) {
+				return;
+			}
+			++self::$diagnostic_count;
+			self::$diagnostic_bytes += strlen( $json );
+			error_log( 'MRN_SEOPRESS_PROFILE_DIAGNOSTIC ' . $json );
+		} catch ( Throwable $ignored ) {
+			return;
+		}
+	}
+
+
+	/** Refuse unknown or content-bearing diagnostic fields before logging. */
+	public static function diagnostic_shape( $stage, $flags, $sections, $metadata, $counts, $hashes ) {
+		if ( ! in_array( $stage, array( 'packet', 'parity-pre', 'parity-post', 'parity-extra', 'compat-after', 'compat-branch', 'keyword-actual', 'keyword-expected', 'keyword-extra' ), true ) ) { return false; }
+		$allowed_flags = array( 'sourceVerified', 'writerPreserved', 'measuredSuccess', 'measuredHashMatches', 'sectionKeysMatch', 'metadataKeysMatch', 'returnedFalse', 'threw', 'schemaMatches', 'stateMatches', 'unrelatedMatches', 'ownRowsMatch', 'stateAvailable', 'lockedAvailable', 'disabled', 'actualMapValid', 'expectedMapValid', 'keywordMapMatches', 'keywordRowLimit', 'mapValid', 'originalCodeMatches', 'helperSourceMatches' );
+		$allowed_sections = array( 'schema', 'wordpress_version', 'php_version', 'php_extensions', 'stylesheet', 'template', 'active_plugins', 'mu_plugins', 'core_php', 'roots', 'render_options', 'target_meta', 'render_dependencies' );
+		foreach ( array( 'WPLANG', 'blog_charset', 'blogdescription', 'blogname', 'html_type', 'mainwp_child_changes_logs_enabled', 'mainwp_child_recent_custom_cpt_ids_limit', 'permalink_structure', 'show_on_front', 'seopress_toggle' ) as $option ) { $allowed_sections[] = 'render_options:' . $option; }
+		if ( ! is_array( $flags ) || ! is_array( $sections ) || ! is_array( $metadata ) || ! is_array( $counts ) || ! is_array( $hashes ) || count( $metadata ) > 64 ) { return false; }
+		foreach ( $flags as $key => $value ) { if ( ! in_array( $key, $allowed_flags, true ) || ! is_bool( $value ) ) { return false; } }
+		foreach ( $sections as $key => $value ) { if ( ! in_array( $key, $allowed_sections, true ) || ! is_bool( $value ) ) { return false; } }
+		foreach ( $counts as $key => $value ) { if ( ! in_array( $key, array( 'callIndex', 'sourceLine', 'mapRows', 'actualRows', 'metadataKeys', 'sectionCount', 'originalBytes', 'instrumentedBytes' ), true ) || ! is_int( $value ) || $value < 0 || $value > 60000 ) { return false; } }
+		foreach ( $hashes as $key => $value ) { if ( ! in_array( $key, array( 'compilerSha256', 'originalPacketSha256', 'instrumentedPacketSha256', 'helperSha256', 'writerSha256', 'mapSha256' ), true ) || ( null !== $value && ( ! is_string( $value ) || ! preg_match( '/^[a-f0-9]{64}$/D', $value ) ) ) ) { return false; } }
+		foreach ( $metadata as $key => $values ) {
+			if ( ! is_string( $key ) || ! preg_match( '/^[a-f0-9]{64}$/D', $key ) || ! is_array( $values ) ) { return false; }
+			$keys = array_keys( $values ); sort( $keys, SORT_STRING );
+			if ( array( 'countMatches', 'presentMatch', 'typesMatch', 'valueHashMatches' ) !== $keys ) { return false; }
+			foreach ( $values as $value ) { if ( ! is_bool( $value ) ) { return false; } }
+		}
+		return true;
+	}
+
+
+	/** Read the existing signed capture's hash-only expected projection. */
+	public static function diagnostic_expected() {
+		$dir = self::DIR;
+		$path = $dir . '/profile-expected.json';
+		$d = lstat( $dir ); $f = lstat( $path );
+		if ( ! is_array( $d ) || ! is_array( $f ) || is_link( $dir ) || is_link( $path ) || ! is_dir( $dir ) || ! is_file( $path ) || 0700 !== ( $d['mode'] & 0777 ) || 0600 !== ( $f['mode'] & 0777 ) || 1 !== $f['nlink'] || $f['uid'] !== $d['uid'] || $f['size'] > 32768 ) { throw new RuntimeException( 'SEOPRESS_PROFILE_DIAGNOSTIC_EXPECTED' ); }
+		$raw = file_get_contents( $path );
+		$v = is_string( $raw ) ? json_decode( $raw, true ) : null;
+		if ( ! self::diagnostic_expected_valid( $v ) ) { throw new RuntimeException( 'SEOPRESS_PROFILE_DIAGNOSTIC_EXPECTED' ); }
+		return $v;
+	}
+
+	/** Validate the already-captured parity projection and its frame budget. */
+	public static function diagnostic_expected_valid( $v ) {
+		if ( ! is_array( $v ) || ( $v['schema'] ?? null ) !== 1 || ( $v['site_id'] ?? null ) !== 1 || ( $v['site_url'] ?? null ) !== 'https://child.fixture.example.invalid' || ( $v['target_id'] ?? null ) !== 5 || ! is_string( $v['parity_sha256'] ?? null ) || ! preg_match( '/^[a-f0-9]{64}$/D', $v['parity_sha256'] ) || ! is_array( $v['sections'] ?? null ) || ! is_array( $v['metadata'] ?? null ) || count( $v['metadata'] ) > 64 ) { return false; }
+		$root_keys = array_keys( $v ); sort( $root_keys, SORT_STRING );
+		if ( array( 'metadata', 'parity_sha256', 'schema', 'sections', 'site_id', 'site_url', 'target_id' ) !== $root_keys ) { return false; }
+		$wanted = array( 'schema', 'wordpress_version', 'php_version', 'php_extensions', 'stylesheet', 'template', 'active_plugins', 'mu_plugins', 'core_php', 'roots', 'render_options', 'target_meta', 'render_dependencies' );
+		foreach ( array( 'WPLANG', 'blog_charset', 'blogdescription', 'blogname', 'html_type', 'mainwp_child_changes_logs_enabled', 'mainwp_child_recent_custom_cpt_ids_limit', 'permalink_structure', 'show_on_front', 'seopress_toggle' ) as $key ) { $wanted[] = 'render_options:' . $key; }
+		$actual = array_keys( $v['sections'] ); sort( $actual, SORT_STRING ); sort( $wanted, SORT_STRING );
+		if ( $actual !== $wanted ) { return false; }
+		foreach ( $v['sections'] as $hash ) { if ( ! is_string( $hash ) || ! preg_match( '/^[a-f0-9]{64}$/D', $hash ) ) { return false; } }
+		$meta = array();
+		foreach ( $v['metadata'] as $key => $value ) {
+			if ( ! is_string( $key ) || ! preg_match( '/^[a-f0-9]{64}$/D', $key ) || ! is_array( $value ) || ! is_string( $value['sha256'] ?? null ) || ! preg_match( '/^[a-f0-9]{64}$/D', $value['sha256'] ) || ! is_array( $value['types'] ?? null ) || count( $value['types'] ) > 256 ) { return false; }
+			$entry_keys = array_keys( $value ); sort( $entry_keys, SORT_STRING );
+			if ( array( 'sha256', 'types' ) !== $entry_keys ) { return false; }
+			foreach ( $value['types'] as $type ) { if ( ! is_string( $type ) || ! preg_match( '/^[a-z_]{1,32}$/D', $type ) ) { return false; } }
+			$meta[ $key ] = array( 'presentMatch' => false, 'valueHashMatches' => false, 'typesMatch' => false, 'countMatches' => false );
+		}
+		$sample = array( 'schema' => 1, 'stage' => 'parity-post', 'flags' => (object) array( 'measuredSuccess' => false, 'measuredHashMatches' => false, 'sectionKeysMatch' => false, 'metadataKeysMatch' => false, 'threw' => false ), 'sections' => (object) array_fill_keys( $wanted, false ), 'metadata' => (object) $meta, 'counts' => (object) array( 'callIndex' => 2 ), 'hashes' => (object) array(), 'exceptionClass' => 'RuntimeException' );
+		return strlen( json_encode( $sample ) ) <= 8192;
+	}
+
+	/** Compact identically to the pinned compiler. */
+	private static function diagnostic_compact( $source ) {
+		$out = '';
+		foreach ( token_get_all( $source ) as $token ) { $out .= is_array( $token ) ? ( in_array( $token[0], array( T_COMMENT, T_DOC_COMMENT, T_WHITESPACE ), true ) ? ' ' : $token[1] ) : $token; }
+		return $out;
+	}
+
+	/** Replace one attested generated segment; no writer bytes are changed. */
+	public static function diagnostic_packet( $code, $expected_code, $helper, $expected ) {
+		if ( ! is_string( $code ) || ! is_string( $expected_code ) || ! hash_equals( $expected_code, $code ) || strlen( $code ) > 60000 || ! is_string( $helper ) || hash( 'sha256', $helper ) !== 'f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872' || ! self::diagnostic_expected_valid( $expected ) ) { throw new RuntimeException( 'SEOPRESS_PROFILE_DIAGNOSTIC_SOURCE' ); }
+		$old = '$mrn_content_compat_factory=(static function(){' . substr( self::diagnostic_compact( $helper ), 5 ) . '})();';
+		if ( 1 !== substr_count( $code, $old ) ) { throw new RuntimeException( 'SEOPRESS_PROFILE_DIAGNOSTIC_SOURCE' ); }
+		$lines = explode( "
+", $helper );
+		$false_count = 0;
+		foreach ( $lines as $index => &$line ) {
+			if ( false !== strpos( $line, 'return false;' ) ) {
+				$flags = 'array()';
+				if ( 291 === $index + 1 ) { $flags = 'array(\'stateAvailable\'=>is_array($after),\'lockedAvailable\'=>is_array($locked),\'schemaMatches\'=>is_array($after)&&$after[\'proof\'][\'schema_sha256\']===$locked[\'proof\'][\'schema_sha256\'],\'stateMatches\'=>is_array($after)&&$after[\'proof\'][\'state_sha256\']===$locked[\'proof\'][\'state_sha256\'],\'unrelatedMatches\'=>is_array($after)&&$json($after[\'other\'])===$json($locked[\'other\']))'; }
+				if ( 294 === $index + 1 ) { $flags = 'array(\'disabled\'=>true,\'ownRowsMatch\'=>$json($after[\'own\'])===$json($locked[\'own\']))'; }
+				if ( 311 === $index + 1 ) { $flags = 'array(\'actualMapValid\'=>false!==$actual,\'keywordRowLimit\'=>count($after[\'own\'])<=20,\'expectedMapValid\'=>MRN_Seopress_Operational_Observer::diagnostic_map_valid(2),\'keywordMapMatches\'=>MRN_Seopress_Operational_Observer::diagnostic_maps_match())'; }
+				$line = str_replace( 'return false;', 'try{MRN_Seopress_Operational_Observer::diagnostic_branch(' . ( $index + 1 ) . ',' . $flags . ');}catch(Throwable $mrn_profile_diagnostic_ignored){}return false;', $line, $count );
+				if ( 1 !== $count ) { throw new RuntimeException( 'SEOPRESS_PROFILE_DIAGNOSTIC_SOURCE' ); }
+				++$false_count;
+			}
+		}
+		unset( $line );
+		if ( $false_count !== substr_count( $helper, 'return false;' ) || $false_count < 3 ) { throw new RuntimeException( 'SEOPRESS_PROFILE_DIAGNOSTIC_SOURCE' ); }
+		$instrumented = implode( "
+", $lines );
+		$from = '$actual = $map( $after[\'own\'] );';
+		if ( 1 !== substr_count( $instrumented, $from ) ) { throw new RuntimeException( 'SEOPRESS_PROFILE_DIAGNOSTIC_SOURCE' ); }
+		$instrumented = str_replace( $from, '$map=MRN_Seopress_Operational_Observer::diagnostic_keyword_map($map);' . $from, $instrumented );
+		$new = '$mrn_content_measure=MRN_Seopress_Operational_Observer::diagnostic_measure($mrn_content_measure,' . var_export( $expected, true ) . ');$mrn_content_compat_factory=(static function(){' . substr( self::diagnostic_compact( $instrumented ), 5 ) . '})();$mrn_content_compat_factory=MRN_Seopress_Operational_Observer::diagnostic_factory($mrn_content_compat_factory);';
+		$out = str_replace( $old, $new, $code, $count );
+		if ( 1 !== $count || strlen( $out ) > 60000 || str_replace( $new, $old, $out ) !== $code ) { throw new RuntimeException( 'SEOPRESS_PROFILE_DIAGNOSTIC_SOURCE' ); }
+		self::diagnostic_emit( 'packet', array( 'sourceVerified' => true, 'writerPreserved' => true, 'originalCodeMatches' => true, 'helperSourceMatches' => true ), array(), array(), array( 'originalBytes' => strlen( $code ), 'instrumentedBytes' => strlen( $out ) ), array( 'compilerSha256' => 'adc3bc8dacc2db10764bbc31419986a254c40ae4a74af838277d91cf04397448', 'originalPacketSha256' => hash( 'sha256', $code ), 'instrumentedPacketSha256' => hash( 'sha256', $out ), 'helperSha256' => hash( 'sha256', $helper ), 'writerSha256' => '4336234f588fa7192a46429c775daa75b7b99776f70df1274419b93920cab6b3' ) );
+		return $out;
+	}
+
+	/** Wrap only the existing after callable returned by the real factory. */
+	public static function diagnostic_factory( $factory ) {
+		return static function ( ...$args ) use ( $factory ) {
+			$value = $factory( ...$args );
+			if ( is_array( $value ) && is_callable( $value['after'] ?? null ) ) { $value['after'] = self::diagnostic_after( $value['after'] ); }
+			return $value;
+		};
+	}
+	public static function diagnostic_map_valid( $index ) { return is_string( self::$diagnostic_maps[ $index ] ?? null ); }
+	public static function diagnostic_maps_match() { return self::diagnostic_map_valid( 1 ) && self::diagnostic_map_valid( 2 ) && self::$diagnostic_maps[1] === self::$diagnostic_maps[2]; }
+
+	/** Decorate only the actual pinned compiler's owned first title apply. */
+	public static function diagnostic_sender( $data, $website, $what, $params ) {
+		if ( 'code_snippet' !== $what || ! is_array( $params ) || ! is_string( $params['request'] ?? null ) ) { return $data; }
+		$frame = null;
+		// phpcs:ignore PHPCompatibility.FunctionUse.ArgumentFunctionsReportCurrentValue.NeedsInspection -- The pinned compiler's current server-generated arguments are the exact inputs being attested; original caller values are not assumed.
+		foreach ( debug_backtrace( 0, 20 ) as $candidate ) {
+			if ( ( $candidate['class'] ?? null ) === 'MRN_MainWP_Content' && ( $candidate['function'] ?? null ) === 'child' ) { $frame = $candidate; break; }
+		}
+		if ( ! is_array( $frame ) || ! is_array( $frame['args'][1] ?? null ) || ( $frame['args'][1]['mode'] ?? null ) !== 'apply' ) { return $data; }
+		$request = $frame['args'][1]; $operation = $frame['args'][2] ?? null;
+		$source = WP_PLUGIN_DIR . '/mrn-mainwp-operations-api/includes/class-mrn-mainwp-content.php';
+		$writer = WP_PLUGIN_DIR . '/mrn-mainwp-operations-api/child/content-posts.php';
+		$helper_file = WP_PLUGIN_DIR . '/mrn-mainwp-operations-api/child/content-seopress-compat.php';
+		$packet = json_decode( $params['request'], true );
+		if ( ! self::owned() || ! is_object( $website ) || (int) $website->id !== 1 || rtrim( $website->url, '/' ) !== 'https://child.fixture.example.invalid' || ( $request['site_id'] ?? null ) !== 1 || ( $request['site_url'] ?? null ) !== 'https://child.fixture.example.invalid' || ( $request['target']['post_id'] ?? null ) !== 5 || ( $request['target']['field'] ?? null ) !== 'post_title' || ! is_string( $operation ) || ! preg_match( '/^[a-f0-9-]{36}$/D', $operation ) || ! is_file( $source ) || is_link( $source ) || hash_file( 'sha256', $source ) !== 'adc3bc8dacc2db10764bbc31419986a254c40ae4a74af838277d91cf04397448' || ! is_file( $writer ) || is_link( $writer ) || hash_file( 'sha256', $writer ) !== '4336234f588fa7192a46429c775daa75b7b99776f70df1274419b93920cab6b3' || ! is_file( $helper_file ) || is_link( $helper_file ) || ! is_array( $packet ) || ( $packet['protocol_version'] ?? null ) !== 2 || ( $packet['slug'] ?? null ) !== 'mrn_content_ops' || ( $packet['type'] ?? null ) !== 'R' || ! is_string( $packet['code'] ?? null ) || ( $data['request'] ?? null ) !== $params['request'] ) { throw new RuntimeException( 'SEOPRESS_PROFILE_DIAGNOSTIC_SOURCE' ); }
+		$expected = self::diagnostic_expected();
+		if ( ( $request['parity_sha256'] ?? null ) !== $expected['parity_sha256'] ) { throw new RuntimeException( 'SEOPRESS_PROFILE_DIAGNOSTIC_EXPECTED' ); }
+		$parity_method = new ReflectionMethod( 'MRN_MainWP_Content', 'parity_source' );
+		$template_method = new ReflectionMethod( 'MRN_MainWP_Content', 'editorial_source' );
+		$parity = $parity_method->invoke( null, $website, $request );
+		$template = $template_method->invoke( null, $website, $request, $operation );
+		if ( ! is_string( $parity ) || ! is_string( $template ) || strpos( $parity, '<?php' ) !== 0 || strpos( $template, '<?php' ) !== 0 ) { throw new RuntimeException( 'SEOPRESS_PROFILE_DIAGNOSTIC_SOURCE' ); }
+		$expected_code = '$runner=(static function(){$mrn_content_measure=(static function(){' . substr( $parity, 5 ) . '})();' . substr( $template, 5 ) . '})();echo wp_json_encode($runner(json_decode(' . var_export( wp_json_encode( $request, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_LINE_TERMINATORS ), true ) . ',true)),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_LINE_TERMINATORS);';
+		$packet['code'] = self::diagnostic_packet( $packet['code'], $expected_code, file_get_contents( $helper_file ), $expected );
+		$data['request'] = wp_json_encode( $packet );
+		return $data;
+	}
+
+	/** Wrap the real measure once and preserve its exact return or throwable. */
+	public static function diagnostic_measure( $measure, $expected ) {
+		$index = 0;
+		return static function ( $post, $options ) use ( $measure, $expected, &$index ) {
+			++$index;
+			$stage = 1 === $index ? 'parity-pre' : ( 2 === $index ? 'parity-post' : 'parity-extra' );
+			try {
+				$value = $measure( $post, $options );
+			} catch ( Throwable $error ) {
+				self::diagnostic_emit( $stage, array( 'threw' => true ), array(), array(), array( 'callIndex' => $index ), array(), get_class( $error ) );
+				throw $error;
+			}
+			try { self::diagnostic_parity( $stage, $value, $expected, $index ); } catch ( Throwable $ignored ) { /* Observation cannot replace the actual return. */ }
+			return $value;
+		};
+	}
+
+	/** Preserve one actual after invocation, including its returned false. */
+	public static function diagnostic_after( $after ) {
+		return static function ( $locked ) use ( $after ) {
+			self::$diagnostic_map_count = 0;
+			self::$diagnostic_maps = array();
+			try {
+				$value = $after( $locked );
+			} catch ( Throwable $error ) {
+				self::diagnostic_emit( 'compat-after', array( 'threw' => true ), array(), array(), array(), array(), get_class( $error ) );
+				throw $error;
+			}
+			self::diagnostic_emit( 'compat-after', array( 'returnedFalse' => false === $value, 'threw' => false ) );
+			return $value;
+		};
+	}
+
+	/** Observe the existing pure keyword map, never run it twice. */
+	public static function diagnostic_keyword_map( $map ) {
+		return static function ( $rows ) use ( $map ) {
+			++self::$diagnostic_map_count;
+			$value = $map( $rows );
+			try {
+			$valid = is_array( $value );
+			$hash = $valid ? hash( 'sha256', json_encode( $value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS ) ) : null;
+			self::$diagnostic_maps[ self::$diagnostic_map_count ] = $hash;
+			self::diagnostic_emit( 1 === self::$diagnostic_map_count ? 'keyword-actual' : ( 2 === self::$diagnostic_map_count ? 'keyword-expected' : 'keyword-extra' ), array( 'mapValid' => $valid ), array(), array(), array( 'mapRows' => is_array( $rows ) ? count( $rows ) : 0 ), array( 'mapSha256' => $hash ) );
+			} catch ( Throwable $ignored ) { /* Observation cannot replace the actual return. */ }
+			return $value;
+		};
+	}
+
+	/** Source-defined false branch marker; no raw local values are returned. */
+	public static function diagnostic_branch( $line, $flags = array() ) {
+		self::diagnostic_emit( 'compat-branch', $flags, array(), array(), array( 'sourceLine' => $line ) );
+	}
+
+	/** Compare only captured section hashes and hashed metadata identities. */
+	public static function diagnostic_parity( $stage, $value, $expected, $index ) {
+		$canonical = static function ( $item ) use ( &$canonical ) {
+			if ( is_array( $item ) ) {
+				if ( array_keys( $item ) !== range( 0, count( $item ) - 1 ) ) {
+					ksort( $item, SORT_STRING );
+				}
+				foreach ( $item as &$entry ) {
+					$entry = $canonical( $entry );
+				}
+			}
+			return $item;
+		};
+		$hash = static function ( $item ) use ( $canonical ) {
+			return hash( 'sha256', json_encode( $canonical( $item ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS ) );
+		};
+		$sections = array();
+		$metadata = array();
+		$manifest = is_array( $value['manifest'] ?? null ) ? $value['manifest'] : array();
+		foreach ( array( 'schema', 'wordpress_version', 'php_version', 'php_extensions', 'stylesheet', 'template', 'active_plugins', 'mu_plugins', 'core_php', 'roots', 'render_options', 'target_meta', 'render_dependencies' ) as $name ) {
+			$sections[ $name ] = array_key_exists( $name, $manifest ) && isset( $expected['sections'][ $name ] ) && hash_equals( $expected['sections'][ $name ], $hash( $manifest[ $name ] ) );
+		}
+		$options = array( 'WPLANG', 'blog_charset', 'blogdescription', 'blogname', 'html_type', 'mainwp_child_changes_logs_enabled', 'mainwp_child_recent_custom_cpt_ids_limit', 'permalink_structure', 'show_on_front', 'seopress_toggle' );
+		foreach ( $options as $name ) {
+			$key = 'render_options:' . $name;
+			$matches = array_values( array_filter( $manifest['render_options'] ?? array(), static function ( $item ) use ( $name ) { return ( $item['key'] ?? null ) === $name; } ) );
+			$sections[ $key ] = 1 === count( $matches ) && isset( $expected['sections'][ $key ] ) && hash_equals( $expected['sections'][ $key ], $hash( $matches[0] ) );
+		}
+		$actual_meta = array();
+		foreach ( $manifest['target_meta'] ?? array() as $item ) {
+			if ( ! is_string( $item['key'] ?? null ) || count( $actual_meta ) >= 64 ) { continue; }
+			$key = $hash( $item['key'] );
+			$actual_meta[ $key ] = array( 'sha256' => $hash( $item ), 'types' => array_column( $item['values'] ?? array(), 'type' ) );
+		}
+		foreach ( $expected['metadata'] ?? array() as $key => $item ) {
+			if ( ! is_string( $key ) || ! preg_match( '/^[a-f0-9]{64}$/D', $key ) || count( $metadata ) >= 64 ) { continue; }
+			$actual = $actual_meta[ $key ] ?? null;
+			$metadata[ $key ] = array( 'presentMatch' => null !== $actual, 'valueHashMatches' => null !== $actual && ( $item['sha256'] ?? null ) === $actual['sha256'], 'typesMatch' => null !== $actual && ( $item['types'] ?? null ) === $actual['types'], 'countMatches' => null !== $actual && count( $item['types'] ?? array() ) === count( $actual['types'] ) );
+		}
+		$keys = array_keys( $manifest ); sort( $keys, SORT_STRING );
+		$expected_keys = array( 'schema', 'wordpress_version', 'php_version', 'php_extensions', 'stylesheet', 'template', 'active_plugins', 'mu_plugins', 'core_php', 'roots', 'render_options', 'target_meta', 'render_dependencies' ); sort( $expected_keys, SORT_STRING );
+		$a = array_keys( $actual_meta ); $b = array_keys( $expected['metadata'] ?? array() ); sort( $a, SORT_STRING ); sort( $b, SORT_STRING );
+		self::diagnostic_emit( $stage, array( 'measuredSuccess' => true === ( $value['success'] ?? null ), 'measuredHashMatches' => is_string( $value['sha256'] ?? null ) && ( $expected['parity_sha256'] ?? null ) === $value['sha256'], 'sectionKeysMatch' => $keys === $expected_keys, 'metadataKeysMatch' => count( $manifest['target_meta'] ?? array() ) === count( $actual_meta ) && $a === $b, 'threw' => false ), $sections, $metadata, array( 'callIndex' => $index ) );
+	}
+
 	/**
 	 * Exact metadata captured before an observed update.
 	 *
@@ -448,6 +710,7 @@ final class MRN_Seopress_Operational_Observer {
 			self::unadmitted_sender( $data, $website, $what, $verified );
 			return $data;
 		}
+		$data = self::diagnostic_sender( $data, $website, $what, $params );
 		$nonce  = $data['nonce'] ?? null;
 		$packet = is_array( $params ) && is_string( $params['request'] ?? null ) ? json_decode( $params['request'], true ) : null;
 		if ( false !== $verified || ! is_string( $nonce ) || ! preg_match( '/^[a-f0-9]{32}$/D', $nonce ) || ( ! $is_stack && ! is_string( $packet['request_ref'] ?? null ) ) ) {
