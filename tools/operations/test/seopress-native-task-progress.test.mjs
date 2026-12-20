@@ -170,7 +170,8 @@ source=p.with_name('seopress-native-task-progress.php');sha=hashlib.sha256(sourc
 with tempfile.TemporaryDirectory() as d:
  private=pathlib.Path(d);calls=[];boot=[];stages=[]
  initialized={'result':'PASS','before':{'dev':1,'ino':2,'mode':0o40755,'nlink':3,'uid':0,'gid':0},'after':{'dev':1,'ino':2,'mode':0o40700,'nlink':3,'uid':0,'gid':0},'entries_count':1,'entries_sha256':'a'*64,'mode_only_changed':True}
- def command(args,timeout=120):
+ def command(args,timeout=120,public_probe=False):
+  assert public_probe==(m.STAGE=='protected-http-helper-readability')
   calls.append(args);stages.append(m.STAGE)
   if args[:4]==['docker','exec','--user','0:0'] and args[-1]==m.task_progress_private_root():
    assert args[4]=='mrn-api-1-1-cli'
@@ -203,8 +204,8 @@ with tempfile.TemporaryDirectory() as d:
  try:m.task_progress_bootstrap('untrusted');raise AssertionError('unhashed helper admitted')
  except ValueError:pass
  original=command
- def wrong_hash(args,timeout=120):
-  return b'wrong  fixed\n' if args[:2]==['docker','exec'] and args[3]=='sha256sum' else original(args,timeout)
+ def wrong_hash(args,timeout=120,public_probe=False):
+  return b'wrong  fixed\n' if args[:2]==['docker','exec'] and args[3]=='sha256sum' else original(args,timeout,public_probe)
  m.command=wrong_hash
  with contextlib.redirect_stdout(io.StringIO()):
   try:m.stage_task_progress(p.parent,private,'mrn-api-1-1-wp','mrn-api-1-1-cli');raise AssertionError('copy hash ignored')
@@ -212,10 +213,10 @@ with tempfile.TemporaryDirectory() as d:
  expected_stages=stages[:14]
  for failed_at,expected in enumerate(expected_stages):
   index=[0]
-  def refused(args,timeout=120):
+  def refused(args,timeout=120,public_probe=False):
    index[0]+=1
    if index[0]==failed_at+1:raise ValueError('SYNTHETIC_STAGE_REFUSAL')
-   return original(args,timeout)
+   return original(args,timeout,public_probe)
   m.command=refused
   with contextlib.redirect_stdout(io.StringIO()):
    try:m.stage_task_progress(p.parent,private,'mrn-api-1-1-wp','mrn-api-1-1-cli');raise AssertionError('stage failure ignored')
@@ -398,4 +399,97 @@ test('private mount initialization preserves entries and identity and the unchan
     assert.notEqual(run(initialize.replaceAll(root,notDirectory)).status,0);assert.equal(readFileSync(notDirectory,'utf8'),'SYNTHETIC_OTHER');
     assert.deepEqual(readdirSync(root),entries);
   }finally{rmSync(directory,{recursive:true,force:true});}
+});
+
+
+test('same-process public helper refusal retains the original probe and exposes only exact operand metadata',()=>{
+  const file=fileURLToPath(new URL('./runtime/setup-seopress-editorial.py',import.meta.url));
+  const py=[
+    'import ast,importlib.util,json,pathlib,sys',
+    'p=pathlib.Path(sys.argv[1]);spec=importlib.util.spec_from_file_location("setup",p)',
+    'm=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)',
+    'func=next(n for n in ast.parse(p.read_text()).body if isinstance(n,ast.FunctionDef) and n.name=="stage_task_progress")',
+    'probe=next(ast.literal_eval(n.value) for n in ast.walk(func) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="probe" for t in n.targets))',
+    'wrapped=m.task_progress_public_probe(probe);assert wrapped.count(probe)==1',
+    'print(json.dumps({"original":probe,"wrapped":wrapped}))',
+  ].join('\n');
+  const captured=spawnSync('python3',['-c',py,file],{encoding:'utf8',timeout:10000,maxBuffer:65536});
+  assert.equal(captured.status,0,captured.stderr);assert.equal(captured.stderr,'');
+  const source=JSON.parse(captured.stdout),directory=mkdtempSync(join(tmpdir(),'mrn-public-probe-'));chmodSync(directory,0o700);
+  const helperCopy=join(directory,'helper.php'),bootstrap=join(directory,'bootstrap.php'),uid=process.getuid();
+  const values=['SYNTHETIC_HELPER_PUBLIC','SYNTHETIC_BOOTSTRAP_PUBLIC'];
+  for(const [i,path]of[helperCopy,bootstrap].entries()){writeFileSync(path,values[i],{mode:0o644});chmodSync(path,0o644);}
+  // Remap only these two owned test files and their test identity, never hosted
+  // source expectations or PHP configuration.
+  const located=program=>program.replaceAll('/tmp/mrn-seopress-native-task-progress.php',helperCopy)
+    .replaceAll('/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php',bootstrap)
+    .replaceAll("$s['uid']!==0","$s['uid']!=="+uid).replaceAll("$s['uid']===0","$s['uid'] ==="+uid);
+  const original=located(source.original),wrapped=located(source.wrapped),hashes=values.map(sha);
+  const run=(program,args=hashes,ini=[])=>spawnSync('php',[...ini,'-r',program,...args],{encoding:'utf8',timeout:10000,maxBuffer:65536});
+  const witness=result=>{
+    assert.notEqual(result.status,0);assert.match(result.stderr,/SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED/);
+    const rows=result.stdout.split('\n').filter(x=>x.startsWith('MRN_SEOPRESS_PUBLIC_PROBE_DIAGNOSTIC='));
+    assert.equal(rows.length,1);return JSON.parse(rows[0].split('=',2)[1]);
+  };
+  try{
+    for(const program of[original,wrapped]){const result=run(program);assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,'PASS');assert.equal(result.stderr,'');}
+    chmodSync(helperCopy,0o600);const mode=witness(run(wrapped));assert.equal(mode.file,'helper');assert.equal(mode.failed_operand,'mode');
+    assert.equal(mode.mode&0o777,0o600);assert.equal(mode.hash_matches,null);assert.equal(mode.euid,uid);assert.equal(mode.argc,3);
+    assert.equal(mode.argument_present,true);assert.equal(mode.argument_sha256_shape,true);assert.equal(mode.register_argc_argv_enabled,true);
+    assert.notEqual(run(original).status,0);chmodSync(helperCopy,0o644);
+    const hash=witness(run(wrapped,['a'.repeat(64),hashes[1]]));assert.equal(hash.failed_operand,'source-hash');assert.equal(hash.hash_matches,false);
+    const missing=witness(run(wrapped,[]));assert.equal(missing.failed_operand,'argument-missing');assert.equal(missing.argc,1);
+    const disabled=witness(run(wrapped,hashes,['-d','register_argc_argv=0']));
+    assert.equal(disabled.failed_operand,'argument-missing');assert.equal(disabled.argc,null);assert.equal(disabled.register_argc_argv_enabled,false);
+    const shape=witness(run(wrapped,['SYNTHETIC_ARGUMENT_SECRET',hashes[1]]));assert.equal(shape.failed_operand,'argument-shape');
+    assert.doesNotMatch(JSON.stringify(shape),/SYNTHETIC_ARGUMENT_SECRET|mrn-public-probe-/);
+    const hard=join(directory,'hard');linkSync(helperCopy,hard);const links=witness(run(wrapped));assert.equal(links.failed_operand,'link-count');assert.equal(links.nlink,2);unlinkSync(hard);
+    const saved=join(directory,'saved');writeFileSync(saved,values[0],{mode:0o644});chmodSync(saved,0o644);
+    unlinkSync(helperCopy);symlinkSync(saved,helperCopy);const alias=witness(run(wrapped));assert.equal(alias.failed_operand,'symlink');assert.equal(alias.hash_matches,null);unlinkSync(helperCopy);
+    writeFileSync(helperCopy,values[0],{mode:0o644});chmodSync(helperCopy,0o644);
+    writeFileSync(bootstrap,'SYNTHETIC_CHANGED_SOURCE');const changed=witness(run(wrapped));assert.equal(changed.file,'bootstrap');assert.equal(changed.failed_operand,'source-hash');
+    for(const key of Object.keys(changed))assert.doesNotMatch(key,/stdout|stderr|path|content|arguments|environment/);
+  }finally{rmSync(directory,{recursive:true,force:true});}
+});
+
+test('only the exact protected web probe emits validated closed subprocess diagnostics and preserves original results/refusals',()=>{
+  const file=fileURLToPath(new URL('./runtime/setup-seopress-editorial.py',import.meta.url));
+  const py=[
+    'import contextlib,hashlib,importlib.util,io,json,pathlib,subprocess,sys',
+    'p=pathlib.Path(sys.argv[1]);spec=importlib.util.spec_from_file_location("setup",p)',
+    'm=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);m.STAGE="protected-http-helper-readability"',
+    'args=["docker","exec","--user","www-data","mrn-api-1-1-wp","php","-r","FIXED_PROBE","a"*64,"b"*64]',
+    'w={"file":"helper","failed_operand":"mode","exception_class":"RuntimeException","euid":33,"stat_available":True,"regular_file":True,"symlink":False,"readable":True,"uid":0,"gid":0,"mode":0o100600,"nlink":1,"hash_matches":None,"argc":3,"argument_present":True,"argument_sha256_shape":True,"register_argc_argv_enabled":True}',
+    'marker=b"MRN_SEOPRESS_PUBLIC_PROBE_DIAGNOSTIC="',
+    'calls=[];result=None',
+    'def fake(given,**kwargs):',
+    ' assert given is args and kwargs=={"capture_output":True,"timeout":120};calls.append(given);return result',
+    'm.subprocess.run=fake',
+    'def invoke(code,out,err,enabled=True):',
+    ' global result',
+    ' result=subprocess.CompletedProcess(args,code,out,err);log=io.StringIO()',
+    ' with contextlib.redirect_stderr(log):',
+    '  try:',
+    '   value=m.command(args,public_probe=enabled);assert value is result.stdout;accepted=True',
+    '  except ValueError as error:assert str(error)=="SEOPRESS_FIXTURE_REFUSED";accepted=False',
+    ' return accepted,log.getvalue()',
+    'ok,log=invoke(0,b"PASS",b"");assert ok and log==""',
+    'body=marker+json.dumps(w).encode()+b"\\n";err=b"PHP Fatal error: SYNTHETIC_STDERR_SECRET SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED"',
+    'ok,log=invoke(255,body,err);assert not ok;value=json.loads(log)["seopress_task_progress_probe_refused"]',
+    'assert value["witness"]==w and value["exit_code"]==255 and value["stdout_sha256"]==hashlib.sha256(body).hexdigest()',
+    'assert value["classifications"]==["php-fatal-error","custody-refusal"] and "SYNTHETIC_STDERR_SECRET" not in log',
+    'for invalid in [dict(w,unexpected="SYNTHETIC_EXTRA_SECRET"),dict(w,file="SYNTHETIC_PATH_SECRET"),dict(w,failed_operand="unknown-secret"),dict(w,argc=True),dict(w,mode="600"),dict(w,hash_matches="true")]:',
+    ' ok,log=invoke(255,marker+json.dumps(invalid).encode(),err);assert not ok and json.loads(log)["seopress_task_progress_probe_refused"]["witness"]is None and "SYNTHETIC_"not in log',
+    'ok,log=invoke(255,body+body,err);assert not ok and json.loads(log)["seopress_task_progress_probe_refused"]["witness"]is None',
+    'ok,log=invoke(255,b"",b"PHP Parse error: SYNTHETIC_SOURCE_SECRET");assert not ok and json.loads(log)["seopress_task_progress_probe_refused"]["classifications"]==["php-parse-error"] and "SYNTHETIC_SOURCE_SECRET"not in log',
+    'ok,log=invoke(0,b"SYNTHETIC_STDOUT_SECRET",b"");assert ok and json.loads(log)["seopress_task_progress_probe_refused"]["witness"]is None and "SYNTHETIC_STDOUT_SECRET"not in log',
+    'ok,log=invoke(255,b"SYNTHETIC_STDOUT_SECRET",err,False);assert not ok and log==""',
+    'm.STAGE="private-free-integrity";before=len(calls)',
+    'try:m.command(args,public_probe=True);raise AssertionError("Wrong stage admitted")',
+    'except ValueError:assert len(calls)==before',
+    'print(json.dumps({"originalDelegation":True,"strictFailure":True,"closedRedaction":True,"noGenericCommandDump":True}))',
+  ].join('\n');
+  const result=spawnSync('python3',['-c',py,file],{encoding:'utf8',timeout:10000,maxBuffer:65536});
+  assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');
+  assert.deepEqual(JSON.parse(result.stdout),{originalDelegation:true,strictFailure:true,closedRedaction:true,noGenericCommandDump:true});
 });

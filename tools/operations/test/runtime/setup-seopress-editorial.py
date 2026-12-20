@@ -17,8 +17,15 @@ def need(value):
     if not value:
         raise ValueError('SEOPRESS_FIXTURE_REFUSED')
 
-def command(args, timeout=120):
+def command(args, timeout=120, public_probe=False):
+    if public_probe:
+        need(STAGE == 'protected-http-helper-readability'
+             and args[:4] == ['docker', 'exec', '--user', 'www-data']
+             and len(args) == 10 and re.fullmatch(r'mrn-api-[0-9]+-[0-9]+-wp', args[4])
+             and args[5:7] == ['php', '-r'])
     result = subprocess.run(args, capture_output=True, timeout=timeout)
+    if public_probe and (result.returncode != 0 or result.stdout != b'PASS'):
+        task_progress_probe_failure(result)
     need(result.returncode == 0 and len(result.stdout) <= 65536 and len(result.stderr) <= 65536)
     return result.stdout
 
@@ -65,12 +72,73 @@ foreach(array('dev','ino','nlink','uid','gid')as$key)if($after[$key]!==$s[$key])
 echo json_encode(array('result'=>'PASS','before'=>$before,'after'=>array_intersect_key($after,array_flip($keys)),'entries_count'=>count($entries)-2,'entries_sha256'=>hash('sha256',$encoded),'mode_only_changed'=>true));"""
 
 
+
+def task_progress_public_probe(probe):
+    """Observe an original refusal in the same PHP process, then rethrow it."""
+    return "try{" + probe + """}catch(Throwable $failure){
+$entry=isset($i)&&is_int($i)&&in_array($i,array(0,1),true)?$i:null;
+$known=$entry!==null&&isset($p)&&$p===array('/tmp/mrn-seopress-native-task-progress.php','/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php')[$entry];
+$stat=$known&&isset($s)&&is_array($s);$regular=$stat&&($s['mode']&0170000)===0100000;$link=$known&&is_link($p);$readable=$known&&!$link&&is_readable($p);
+$available=isset($argv)&&is_array($argv);$present=$available&&$entry!==null&&array_key_exists($entry+1,$argv);
+$shape=$present&&is_string($argv[$entry+1])&&preg_match('/^[a-f0-9]{64}$/D',$argv[$entry+1])===1;
+$custody=$stat&&$regular&&!$link&&$s['uid']===0&&$s['nlink']===1&&($s['mode']&0777)===0644&&$readable;
+$matches=$custody&&$shape?hash_file('sha256',$p)===$argv[$entry+1]:null;
+$operand='unknown';
+if(!$known)$operand='unknown';elseif(!$stat)$operand='stat';elseif($link)$operand='symlink';elseif(!$regular)$operand='file-type';
+elseif($s['uid']!==0)$operand='owner';elseif($s['nlink']!==1)$operand='link-count';elseif(($s['mode']&0777)!==0644)$operand='mode';
+elseif(!$readable)$operand='readability';elseif(!$present)$operand='argument-missing';elseif(!$shape)$operand='argument-shape';elseif($matches===false)$operand='source-hash';
+$facts=array('file'=>$entry===0?'helper':($entry===1?'bootstrap':'unknown'),'failed_operand'=>$operand,
+'exception_class'=>in_array(get_class($failure),array('RuntimeException','TypeError','Error'),true)?get_class($failure):'withheld',
+'euid'=>function_exists('posix_geteuid')?posix_geteuid():null,'stat_available'=>$stat,'regular_file'=>$regular,'symlink'=>$link,'readable'=>$readable,
+'uid'=>$stat?$s['uid']:null,'gid'=>$stat?$s['gid']:null,'mode'=>$stat?$s['mode']:null,'nlink'=>$stat?$s['nlink']:null,
+'hash_matches'=>$matches,'argc'=>$available?count($argv):null,'argument_present'=>$present,'argument_sha256_shape'=>$shape,
+'register_argc_argv_enabled'=>in_array(strtolower(trim((string)ini_get('register_argc_argv'))),array('1','on','yes','true'),true));
+echo "\\nMRN_SEOPRESS_PUBLIC_PROBE_DIAGNOSTIC=".json_encode($facts)."\\n";throw $failure;}"""
+
+
+def task_progress_probe_failure(result):
+    """Only closed metadata from the single fixed www-data probe may escape."""
+    marker = b'MRN_SEOPRESS_PUBLIC_PROBE_DIAGNOSTIC='
+    witness = None
+    keys = {'file', 'failed_operand', 'exception_class', 'euid', 'stat_available', 'regular_file', 'symlink', 'readable',
+            'uid', 'gid', 'mode', 'nlink', 'hash_matches', 'argc', 'argument_present', 'argument_sha256_shape', 'register_argc_argv_enabled'}
+    lines = [line[len(marker):] for line in result.stdout.splitlines() if line.startswith(marker)] if len(result.stdout) <= 65536 else []
+    if len(lines) == 1 and len(lines[0]) <= 4096:
+        try:
+            value = json.loads(lines[0])
+            need(isinstance(value, dict) and set(value) == keys
+                 and value['file'] in ['helper', 'bootstrap', 'unknown']
+                 and value['failed_operand'] in ['unknown', 'stat', 'file-type', 'symlink', 'owner', 'link-count', 'mode', 'readability', 'argument-missing', 'argument-shape', 'source-hash']
+                 and value['exception_class'] in ['RuntimeException', 'TypeError', 'Error', 'withheld']
+                 and all(type(value[key]) is bool for key in ['stat_available', 'regular_file', 'symlink', 'readable', 'argument_present', 'argument_sha256_shape', 'register_argc_argv_enabled'])
+                 and all(value[key] is None or type(value[key]) is int and 0 <= value[key] <= 4294967295 for key in ['euid', 'uid', 'gid', 'mode', 'nlink'])
+                 and (value['argc'] is None or type(value['argc']) is int and 0 <= value['argc'] <= 128)
+                 and (value['hash_matches'] is None or type(value['hash_matches']) is bool))
+            witness = value
+        except (ValueError, TypeError, KeyError):
+            pass
+    classifications = []
+    for label, literal in [('php-parse-error', b'PHP Parse error:'), ('php-fatal-error', b'PHP Fatal error:'),
+                           ('undefined-argv', b'Undefined variable $argv'),
+                           ('custody-refusal', b'SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED')]:
+        if literal in result.stderr or literal in result.stdout:
+            classifications.append(label)
+    code = result.returncode
+    need(type(code) is int and -255 <= code <= 255)
+    print(json.dumps({'seopress_task_progress_probe_refused': {
+        'stage': 'protected-http-helper-readability', 'exit_code': code,
+        'stdout_bytes': len(result.stdout), 'stderr_bytes': len(result.stderr),
+        'stdout_sha256': hashlib.sha256(result.stdout).hexdigest() if len(result.stdout) <= 65536 else None,
+        'stderr_sha256': hashlib.sha256(result.stderr).hexdigest() if len(result.stderr) <= 65536 else None,
+        'classifications': classifications, 'witness': witness}}), file=sys.stderr)
+
+
 def stage_task_progress(base, private, dashboard_http, dashboard_cli):
     """Stage only fixture infrastructure; never Child/profile/product sources."""
     def run(stage, args):
         global STAGE
         STAGE = stage
-        return command(args)
+        return command(args, public_probe=True) if stage == 'protected-http-helper-readability' else command(args)
 
     initialized = json.loads(run('protected-private-root-initialize',
                                  ['docker', 'exec', '--user', '0:0', dashboard_cli, 'php', '-r', task_progress_private_root()]))
@@ -103,7 +171,7 @@ def stage_task_progress(base, private, dashboard_http, dashboard_cli):
     # Each container has its own /tmp; prove both independent fixed copies and
     # the shared public bootstrap from the actual web/CLI execution identities.
     probe = "$paths=array('/tmp/mrn-seopress-native-task-progress.php','/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php');foreach($paths as$i=>$p){$s=lstat($p);if(!is_array($s)||!is_file($p)||is_link($p)||$s['uid']!==0||$s['nlink']!==1||($s['mode']&0777)!==0644||!is_readable($p)||hash_file('sha256',$p)!==$argv[$i+1])throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED');}echo 'PASS';"
-    need(run('protected-http-helper-readability', ['docker', 'exec', '--user', 'www-data', dashboard_http, 'php', '-r', probe, helper_sha256, bootstrap_sha256]) == b'PASS')
+    need(run('protected-http-helper-readability', ['docker', 'exec', '--user', 'www-data', dashboard_http, 'php', '-r', task_progress_public_probe(probe), helper_sha256, bootstrap_sha256]) == b'PASS')
     private_probe = "if(function_exists('posix_geteuid')&&posix_geteuid()!==0)throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED');$s=lstat('/fixture-private');if(!is_array($s)||!is_dir('/fixture-private')||is_link('/fixture-private')||$s['uid']!==0||($s['mode']&0777)!==0700)throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED');"
     need(run('protected-cli-private-readability', ['docker', 'exec', '--user', '0:0', dashboard_cli, 'php', '-r', private_probe + probe, helper_sha256, bootstrap_sha256]) == b'PASS')
 
