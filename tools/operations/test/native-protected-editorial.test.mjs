@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync, mkdirSync, chmodSync, truncateSync, symlinkSync, unlinkSync, linkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ProtectedContentQa, contentQaPolicySchema } from '../src/content-qa.mjs';
 import { GithubApp } from '../src/github.mjs';
-import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedApproval, nativeFixtureOwnerApproval, takeNativeProtectedCredential, nativeSeopressProtectedRunnerCommit, nativeProtectedSeopressRuntimeRunner, stageNativeProtectedSeopressProfile } from './runtime/native-protected-editorial.mjs';
+import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedApproval, nativeFixtureOwnerApproval, takeNativeProtectedCredential, nativeSeopressProtectedRunnerCommit, nativeProtectedSeopressRuntimeRunner, stageNativeProtectedSeopressProfile, nativeProtectedSeopressFixtureDirectory } from './runtime/native-protected-editorial.mjs';
 import { profile } from './fixtures/content.mjs';
 // Unit data only. This proves composition guards, not hosted approval or QA.
 const key=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
@@ -254,4 +254,31 @@ test('actual workflow pins only protected SEOPress to its qualified runner and p
     assert.deepEqual(got.values,expected);
   }
   const denied=run('false','true','true');assert.notEqual(denied.status,0);assert.equal(denied.values.runtimeRunner,undefined);
+});
+
+
+test('Gateway-owned public-stager namespace keeps exact private custody separate from the Runner job namespace',()=>{
+  // Sparse synthetic files exercise descriptor custody only; no ZIP/profile/QA claim.
+  const root=mkdtempSync(join(tmpdir(),'mrn-gateway-stager-')),directory=join(root,'mrn-private-fixtures.abcdefgh');
+  mkdirSync(directory,{mode:0o700});const free=join(directory,'wp-seopress.10.3.zip'),pro=join(directory,'wp-seopress-pro-10-3.zip');
+  for(const [file,size]of [[free,2896155],[pro,4706682]]){writeFileSync(file,'',{mode:0o600});truncateSync(file,size);}
+  try{
+    assert.equal(nativeProtectedSeopressFixtureDirectory(free,pro,root),directory);
+    for(const args of [
+      [free,pro,undefined],[free,pro,join(root,'other')],
+      [join(root,'mrn-native-seopress.abcdefgh','wp-seopress.10.3.zip'),join(root,'mrn-native-seopress.abcdefgh','wp-seopress-pro-10-3.zip'),root],
+      [join(directory,'other.zip'),pro,root],[free,join(directory,'other.zip'),root],
+      [join(root,'nested','mrn-private-fixtures.abcdefgh','wp-seopress.10.3.zip'),pro,root],
+    ])assert.throws(()=>nativeProtectedSeopressFixtureDirectory(...args));
+    chmodSync(directory,0o755);assert.throws(()=>nativeProtectedSeopressFixtureDirectory(free,pro,root));chmodSync(directory,0o700);
+    chmodSync(free,0o644);assert.throws(()=>nativeProtectedSeopressFixtureDirectory(free,pro,root));chmodSync(free,0o600);
+    truncateSync(free,1);assert.throws(()=>nativeProtectedSeopressFixtureDirectory(free,pro,root));truncateSync(free,2896155);
+    const linked=join(root,'hardlink');linkSync(free,linked);assert.throws(()=>nativeProtectedSeopressFixtureDirectory(free,pro,root));unlinkSync(linked);
+    unlinkSync(free);symlinkSync(pro,free);assert.throws(()=>nativeProtectedSeopressFixtureDirectory(free,pro,root));unlinkSync(free);
+    writeFileSync(free,'',{mode:0o600});truncateSync(free,2896155);
+    const alias=join(root,'mrn-private-fixtures.ijklmnop');symlinkSync(directory,alias,'dir');assert.throws(()=>nativeProtectedSeopressFixtureDirectory(join(alias,'wp-seopress.10.3.zip'),join(alias,'wp-seopress-pro-10-3.zip'),root));
+    const parentAlias=join(root,'root-alias');symlinkSync(root,parentAlias,'dir');const nested=join(parentAlias,'mrn-private-fixtures.abcdefgh');
+    assert.throws(()=>nativeProtectedSeopressFixtureDirectory(join(nested,'wp-seopress.10.3.zip'),join(nested,'wp-seopress-pro-10-3.zip'),parentAlias));
+    assert.equal(nativeProtectedSeopressFixtureDirectory(free,pro,root),directory);
+  }finally{rmSync(root,{recursive:true,force:true});}
 });

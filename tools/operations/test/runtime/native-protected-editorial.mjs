@@ -6,7 +6,7 @@ import { GithubApp } from '../../src/github.mjs';
 import { digest } from '../../src/contracts.mjs';
 import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { readFileSync, lstatSync, writeFileSync } from 'node:fs';
-import { join, dirname, basename } from 'node:path';
+import { join, dirname, basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 export const nativeProtectedSigner = Object.freeze({
   actor: 'mrn-enhanced-mcp-qa[bot]', keyId: 'mrn-content-qa-20261205',
@@ -205,12 +205,28 @@ export async function nativeProtectedSeopressEnrollment(root) {
   assert.equal(enrolled.profiles.length,2);
   return enrolled;
 }
+export function nativeProtectedSeopressFixtureDirectory(freeArchive,proArchive,tempRoot) {
+  assert.ok([freeArchive,proArchive,tempRoot].every(x=>typeof x==='string'&&x.length>0),'NATIVE_SEOPRESS_PRIVATE_CUSTODY');
+  const root=resolve(tempRoot),directory=resolve(dirname(freeArchive));
+  assert.equal(dirname(directory),root,'NATIVE_SEOPRESS_PRIVATE_CUSTODY');
+  assert.match(basename(directory),/^mrn-private-fixtures\.[A-Za-z0-9_]{8}$/,'NATIVE_SEOPRESS_PRIVATE_CUSTODY');
+  assert.equal(freeArchive,join(directory,'wp-seopress.10.3.zip'),'NATIVE_SEOPRESS_PRIVATE_CUSTODY');
+  assert.equal(proArchive,join(directory,'wp-seopress-pro-10-3.zip'),'NATIVE_SEOPRESS_PRIVATE_CUSTODY');
+  for(let path=directory;;path=dirname(path)) {
+    const stat=lstatSync(path);assert.ok(stat.isDirectory()&&!stat.isSymbolicLink(),'NATIVE_SEOPRESS_PRIVATE_CUSTODY');
+    if(path===dirname(path))break;
+  }
+  const stat=lstatSync(directory);assert.ok(stat.uid===process.getuid()&&(stat.mode&0o7777)===0o700,'NATIVE_SEOPRESS_PRIVATE_CUSTODY');
+  for(const [path,size]of [[freeArchive,2896155],[proArchive,4706682]]) {
+    const file=lstatSync(path);assert.ok(file.isFile()&&!file.isSymbolicLink()&&file.nlink===1&&file.uid===process.getuid()
+      &&(file.mode&0o7777)===0o600&&file.size===size,'NATIVE_SEOPRESS_PRIVATE_CUSTODY');
+  }
+  return directory;
+}
 export async function stageNativeProtectedSeopressProfile(root,freeArchive,proArchive,observedBytes) {
-  assert.equal(basename(freeArchive),'wp-seopress.10.3.zip');assert.equal(basename(proArchive),'wp-seopress-pro-10-3.zip');
-  assert.equal(dirname(freeArchive),dirname(proArchive),'NATIVE_SEOPRESS_PRIVATE_CUSTODY');
-  const {seopressPrivateDirectory,reconstructSeopressPrivateProfile,readSeopressProfileBytes}=await import(pathToFileURL(join(root,'test/native-seopress-staging.mjs')));
-  seopressPrivateDirectory(dirname(freeArchive),process.env.RUNNER_TEMP);
-  const staged=reconstructSeopressPrivateProfile(root,dirname(freeArchive));
+  const directory=nativeProtectedSeopressFixtureDirectory(freeArchive,proArchive,process.env.RUNNER_TEMP);
+  const {reconstructSeopressPrivateProfile,readSeopressProfileBytes}=await import(pathToFileURL(join(root,'test/native-seopress-staging.mjs')));
+  const staged=reconstructSeopressPrivateProfile(root,directory);
   assert.equal(staged.profile,'profiles/native-editorial-seopress-child.json');
   assert.equal(staged.profileSha256,'12546f7577ddc340d9eb7dfbcf59659c8c0ff57d966bfb45b7da15d5b1701de1');
   assert.equal(staged.qualified,false);assert.equal(staged.executionAuthority,false);assert.equal(staged.signing,false);
