@@ -219,8 +219,9 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
       allTablesUnchanged:seopressQualification.allTablesUnchanged,closuresInvoked:false,protectedEditingQualified:seopressQualification.protectedEditingQualified,
       targetKeywordRows:seopressQualification.targetKeywordRows,unrelatedKeywordRows:seopressQualification.unrelatedKeywordRows,
       baselineSha256:seopressQualification.baselineSha256,providerSourceMapSha256:seopressQualification.providerSourceMapSha256}})+'\n');
-    verifySeopressNoMutation = () => {
+    verifySeopressNoMutation = retainFrame => {
       const after = readFrame();
+      retainFrame(after);
       return {...qualifySeopressOperationalChanges(seopressQualification,after,site.site_id),
         backupsStarted:stats.backups,protectedExecutionQualified:false};
     };
@@ -636,7 +637,7 @@ export async function checkNativeEditorial({ fixture, token, call, toolResult, p
   if(fixture.ssh)report.independentSshAudit=fixture.verifySshAudit(auditRequests);
   if (previewOnly) {
     assert.equal(fixture.stats.qa, 2); assert.equal(fixture.stats.backups, 0); assert.equal(fixture.stats.claims, 0);
-    if (fixture.seopress) report.seopressNoMutation = fixture.verifySeopressNoMutation();
+    if (fixture.seopress) report.seopressNoMutation = fixture.verifySeopressNoMutation(after => { report.seopressFinalObservedFrame = after; });
     if (fixture.seopressCapture) {
       assert.equal(fixture.seopressCapture.forwardVectors.length, 2); assert.equal(fixture.seopressCapture.inverseExpectations.length, 2);
       assert.equal(fixture.seopressCapture.actualQaReferences.length, 2);

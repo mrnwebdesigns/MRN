@@ -395,6 +395,26 @@ test('closed diagnostic saves real after-state before strict failure and cannot 
   assert.deepEqual(report.seopressSevenReadObservedFrame,after);assert.equal(report.seopressSevenReadOperationalChanges,undefined);assert.equal(calls,0);
  }finally{if(previous===undefined)delete process.env.MRN_EDITORIAL_PREVIEW_ONLY;else process.env.MRN_EDITORIAL_PREVIEW_ONLY=previous;}
 });
+test('final preview failure retains the actual after-frame before unchanged strict option assertions',async()=>{
+  // Synthetic lifecycle unit only: no MCP, browser, producer, backup or native request is executed.
+  const before=operationalFrame(),seven=withReplay(before),after=structuredClone(seven),report={};
+  after.optionSnapshot.fixture_public[2]='b'.repeat(64);
+  const previous=process.env.MRN_EDITORIAL_PREVIEW_ONLY;process.env.MRN_EDITORIAL_PREVIEW_ONLY='1';
+  let observations=0;
+  try{
+    await assert.rejects(checkNativeEditorial({fixture:{seopress:before,site:{site_id:42},profiles:[],
+      observeSeopressOptions(){return seven;},stats:{qa:2,backups:0,claims:0,evidence:[],recovery:{}},auditRequests(){return 0;},
+      verifySeopressNoMutation(retain){observations++;retain(after);return qualifySeopressOperationalChanges(before,after,42);}},
+      service:{editorialSurface:false},report,network:()=>[],token:async()=>{throw new Error('No synthetic authentication');},
+      call:async()=>{throw new Error('No synthetic QA execution');}}),/SEOPRESS_OLD_OPTIONS_CHANGED/);
+    assert.equal(observations,1);assert.deepEqual(report.seopressFinalObservedFrame,after);
+    assert.equal(report.seopressNoMutation,undefined);assert.equal(report.actualQaRuns,undefined);assert.deepEqual(report.qaEvidence,[]);
+    const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
+    const body=source.slice(source.indexOf('    verifySeopressNoMutation = retainFrame => {'),source.indexOf('    verifySeopressNoMutation = retainFrame => {')+400);
+    assert.ok(body.indexOf('retainFrame(after);')<body.indexOf('qualifySeopressOperationalChanges('));
+  }finally{if(previous===undefined)delete process.env.MRN_EDITORIAL_PREVIEW_ONLY;else process.env.MRN_EDITORIAL_PREVIEW_ONLY=previous;}
+});
+
 test('healthy strict observations may continue to the normal preview path without claiming QA',async()=>{
   const before=operationalFrame(),after=withReplay(before),report={};let calls=0;
   const previous=process.env.MRN_EDITORIAL_PREVIEW_ONLY;process.env.MRN_EDITORIAL_PREVIEW_ONLY='1';
