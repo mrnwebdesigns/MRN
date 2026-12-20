@@ -390,7 +390,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   } : null;
   const seopressParityDiagnostic = seopressRecovery && protectedQa
     ? nativeSeopressPreExecutionParity({ expected: parityMeasurement, observe: observeSeopressOptions,
-      measure: () => measureParity(true), qualify: (before, after) => qualifySeopressOperationalChanges(before, after, site.site_id) }) : null;
+      measure: () => measureParity(true), qualify: (before, after) => qualifySeopressOperationalChanges(before, after, site.site_id, true) }) : null;
   const observeRecovery = nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress: seopressRecovery, seopressProgress, seopressBeforeBackup,
     seopressBeforeExecute: seopressParityDiagnostic ? () => seopressParityDiagnostic.run() : null });
 
@@ -537,18 +537,49 @@ export function nativeSeopressProviderResult(value, operation, site, rpcResult) 
   };
 }
 
+/** Retain bounded table hashes even when the strict interval check rejects. */
+export function nativeSeopressDiagnosticTables(frame) {
+  const tables = frame?.tableFingerprints;
+  assert.ok(tables && typeof tables === 'object' && !Array.isArray(tables));
+  assert.ok(Object.keys(tables).length >= 1 && Object.keys(tables).length <= 120);
+  const out = {};
+  for (const [name, value] of Object.entries(tables)) {
+    assert.match(name, /^[A-Za-z0-9_]{1,128}$/);
+    assert.ok(value && Object.keys(value).sort().join(',') === 'data_sha256,rows,schema_sha256');
+    assert.ok(Number.isSafeInteger(value.rows) && value.rows >= 0 && value.rows <= 50000);
+    assert.match(value.schema_sha256, /^[a-f0-9]{64}$/); assert.match(value.data_sha256, /^[a-f0-9]{64}$/);
+    out[name] = { rows: value.rows, schema_sha256: value.schema_sha256, data_sha256: value.data_sha256 };
+  }
+  return out;
+}
+
 /** Existing signed read only; never replace or dispatch a provider mutation. */
 export function nativeSeopressPreExecutionParity({ expected, observe, measure, qualify }) {
   const evidence = { mode: 'READ_ONLY_PRE_EXECUTION_PARITY_DIAGNOSTIC', fullAcceptance: false,
     providerExecutionDispatched: false, phase: 'not-started', readRetryPolicy: 'existing-fetch-retry-true-not-apply-equivalence' };
   return { evidence, run() {
     evidence.phase = 'before-observation'; const before = observe();
+    evidence.tablesBefore = nativeSeopressDiagnosticTables(before);
     let actual, readFailed = false;
-    try { evidence.phase = 'signed-read-measurement'; actual = measure(); }
-    catch (error) { readFailed = true; throw error; }
+    try {
+      evidence.phase = 'signed-read-measurement'; actual = measure();
+      if (actual?.success !== true) {
+        assert.equal(actual?.success, false);
+        assert.ok(['input','activation','core','extensions','roots','render_options','metadata','encoding','withheld'].includes(actual.stage));
+        evidence.measurement = { result: 'REFUSED', stage: actual.stage };
+      } else {
+        assert.match(expected.sha256, /^[a-f0-9]{64}$/); assert.match(actual.sha256, /^[a-f0-9]{64}$/);
+        const sections = editorialParityFailure(expected.sections, actual.sections, true);
+        const metadata = editorialMetadataDifference(expected.metadata, actual.metadata);
+        const runtime = editorialRuntimeDifference(expected.runtime, actual.runtime);
+        assert.ok(sections && metadata && runtime);
+        evidence.measurement = { result: 'MEASURED', parityMatches: expected.sha256 === actual.sha256, sections, metadata, runtime };
+      }
+    } catch (error) { readFailed = true; throw error; }
     finally {
       try {
         evidence.phase = 'after-observation'; const after = observe();
+        evidence.tablesAfter = nativeSeopressDiagnosticTables(after);
         evidence.phase = 'strict-no-mutation-verification'; const unchanged = qualify(before, after);
         assert.equal(unchanged.result, 'PASS'); assert.equal(unchanged.protectedTablesIdentical, true);
         assert.equal(unchanged.allOldAndUnrelatedOptionsIdentical, true); assert.equal(unchanged.tableCount, 19);
@@ -556,19 +587,19 @@ export function nativeSeopressPreExecutionParity({ expected, observe, measure, q
         evidence.noMutation = { result: 'PASS', tableCount: 19, protectedTablesIdentical: true,
           allOldAndUnrelatedOptionsIdentical: true, authenticatedReplayRows: unchanged.authenticatedReplayRows.length,
           before: unchanged.rawTableFingerprintsBefore, after: unchanged.rawTableFingerprintsAfter };
-      } catch (error) { evidence.noMutation = { result: 'FAIL' }; if (!readFailed) throw error; }
-    }
-    if (actual?.success !== true) {
-      assert.equal(actual?.success, false);
-      assert.ok(['input','activation','core','extensions','roots','render_options','metadata','encoding','withheld'].includes(actual.stage));
-      evidence.measurement = { result: 'REFUSED', stage: actual.stage };
-    } else {
-      assert.match(expected.sha256, /^[a-f0-9]{64}$/); assert.match(actual.sha256, /^[a-f0-9]{64}$/);
-      const sections = editorialParityFailure(expected.sections, actual.sections, true);
-      const metadata = editorialMetadataDifference(expected.metadata, actual.metadata);
-      const runtime = editorialRuntimeDifference(expected.runtime, actual.runtime);
-      assert.ok(sections && metadata && runtime);
-      evidence.measurement = { result: 'MEASURED', parityMatches: expected.sha256 === actual.sha256, sections, metadata, runtime };
+      } catch (error) {
+        evidence.noMutation = { result: 'FAIL' };
+        try {
+          const labels = ['SEOPRESS_PROTECTED_TABLE_MUTATION','SEOPRESS_OPTIONS_SCHEMA_CHANGED','SEOPRESS_OPTIONS_DELETED',
+            'SEOPRESS_OLD_OPTIONS_CHANGED','SEOPRESS_REPLAY_FUNCTION','SEOPRESS_REPLAY_DUPLICATE','SEOPRESS_REPLAY_ID_ACCOUNTING','SEOPRESS_AUTO_INCREMENT_ACCOUNTING'];
+          evidence.noMutation.failure = { code: error?.code === 'ERR_ASSERTION' ? 'ERR_ASSERTION' : 'withheld',
+            label: labels.find(x => error?.message === x || error?.message?.startsWith(x + '\n')) ?? 'UNLABELED',
+            sourceLine: Number(/native-seopress\.mjs:([0-9]{1,6}):/.exec(error?.stack ?? '')?.[1]) || null,
+            actualCount: Number.isSafeInteger(error?.actual) && error.actual >= 0 && error.actual <= 50000 ? error.actual : null,
+            expectedCount: Number.isSafeInteger(error?.expected) && error.expected >= 0 && error.expected <= 50000 ? error.expected : null };
+        } catch { /* Evidence cannot replace the strict comparison or original error. */ }
+        if (!readFailed) throw error;
+      }
     }
     evidence.phase = 'stopped-before-provider-execution';
     throw new Error('SEOPRESS_READ_ONLY_PARITY_DIAGNOSTIC_STOP');

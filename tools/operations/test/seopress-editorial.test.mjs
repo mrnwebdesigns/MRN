@@ -10,7 +10,7 @@ import {toolNames} from '../src/mainwp.mjs';
 import {contentSchemas} from '../src/content-contract.mjs';
 import seopressSupervisor from './runtime/native-seopress-supervisor.cjs';
 import { digest } from '../src/contracts.mjs';
-import { checkNativeEditorial, editorialFailure, nativeSeopressPreExecutionParity, nativeEditorialRecoveryObserver, nativeEditorialParityProjectionPhp } from './runtime/native-editorial.mjs';
+import { checkNativeEditorial, editorialFailure, nativeSeopressPreExecutionParity, nativeSeopressDiagnosticTables, nativeEditorialRecoveryObserver, nativeEditorialParityProjectionPhp } from './runtime/native-editorial.mjs';
 import { contentQaInput } from '../src/content-qa.mjs';
 import { makePlan, original as coreOriginal } from './fixtures/content.mjs';
 import { seopressProviderCommit, seopressPublicToggleKeys, seopressPublicToggle, seopressRuntimeSources,
@@ -855,7 +855,8 @@ test('unexpected protected or unrelated option mutations fail strict read qualif
   ]){
     const f=preExecutionDiagnostic({mutateAfter});assert.throws(()=>f.diagnostic.run());
     assert.deepEqual(f.events,['observe','measure','observe','qualify']);
-    assert.deepEqual(f.diagnostic.evidence.noMutation,{result:'FAIL'});assert.equal(f.diagnostic.evidence.measurement,undefined);
+    assert.equal(f.diagnostic.evidence.noMutation.result,'FAIL');assert.equal(f.diagnostic.evidence.measurement.result,'MEASURED');
+    assert.deepEqual(f.diagnostic.evidence.tablesBefore,f.before.tableFingerprints);assert.deepEqual(f.diagnostic.evidence.tablesAfter,f.after.tableFingerprints);
     assert.equal(f.diagnostic.evidence.providerExecutionDispatched,false);
   }
 });
@@ -946,4 +947,105 @@ test('diagnostic report binds evidence before invocation and never declares edit
   assert.equal(report.seopressParityDiagnostic.providerExecutionDispatched,false);
   assert.equal(report.seopressParityDiagnostic.mode,'READ_ONLY_PRE_EXECUTION_PARITY_DIAGNOSTIC');
   assert.equal(report.seopressParityDiagnostic.phase,'not-started');
+});
+
+
+function intervalReadFrames(){
+  const base=operationalFrame(),before=withReplay(base,1),after=withReplay(base,2);
+  const backup={kind:'native-unadmitted-sender',nativeAction:'withheld',nonceSha256:digest('prior-authenticated-backup-nonce')};
+  before.operationalJournal.dashboard.push(backup);
+  after.operationalJournal.dashboard.splice(1,0,structuredClone(backup));
+  return {before,after,backup};
+}
+test('interval-only read qualification preserves immutable prior backup history while the default still rejects it',()=>{
+  const {before,after}=intervalReadFrames(),saved=[JSON.stringify(before),JSON.stringify(after)];
+  assert.throws(()=>qualifySeopressOperationalChanges(before,after,42));
+  assert.throws(()=>qualifySeopressOperationalChanges(before,after,42,false));
+  const result=qualifySeopressOperationalChanges(before,after,42,true);
+  assert.equal(result.result,'PASS');assert.equal(result.tableCount,19);
+  assert.equal(result.protectedTablesIdentical,true);assert.equal(result.allOldAndUnrelatedOptionsIdentical,true);
+  assert.equal(result.authenticatedReplayRows.length,1);assert.equal(result.matchedNativeReturns.length,1);
+  assert.equal(result.matchedNativeReturns[0].nonceSha256,after.operationalJournal.dashboard[2].nonceSha256);
+  assert.deepEqual(result.rawTableFingerprintsBefore,before.tableFingerprints);
+  assert.deepEqual(result.rawTableFingerprintsAfter,after.tableFingerprints);
+  const quiet=qualifySeopressOperationalChanges(before,structuredClone(before),42,true);
+  assert.equal(quiet.authenticatedReplayRows.length,0);assert.equal(quiet.matchedNativeReturns.length,0);
+  assert.deepEqual([JSON.stringify(before),JSON.stringify(after)],saved);
+  for(const mode of [null,undefined,0,1,'true',{},[]]){
+    if(mode===undefined)continue;
+    assert.throws(()=>qualifySeopressOperationalChanges(before,after,42,mode),/SEOPRESS_INTERVAL_MODE/);
+  }
+});
+test('interval-only qualification still rejects changed prefixes, new unknown actions and nonce or signature reuse',()=>{
+  const mutations=[
+    x=>{x.after.operationalJournal.dashboard[1].nativeAction='changed';},
+    x=>{x.after.operationalJournal.dashboard.splice(1,1);},
+    x=>{x.after.operationalJournal.child[0].createdAt++;},
+    x=>{x.after.operationalJournal.dashboard[2].kind='native-unadmitted-sender';},
+    x=>{x.after.operationalJournal.dashboard[2].nonceSha256=x.backup.nonceSha256;
+      x.after.operationalJournal.child[1].nonceSha256=x.backup.nonceSha256;},
+    x=>{x.after.operationalJournal.dashboard[2].nonceSha256=x.before.operationalJournal.dashboard[0].nonceSha256;
+      x.after.operationalJournal.child[1].nonceSha256=x.before.operationalJournal.child[0].nonceSha256;},
+    x=>{x.after.operationalJournal.child[1].signatureBytesSha256=x.before.operationalJournal.child[0].signatureBytesSha256;},
+    x=>{x.after.operationalJournal.child[1].requestRefSha256=x.before.operationalJournal.child[0].requestRefSha256;},
+    x=>{x.after.operationalJournal.dashboard.push({...x.after.operationalJournal.dashboard[2]});},
+  ];
+  for(const mutate of mutations){const frame=intervalReadFrames();mutate(frame);
+    assert.throws(()=>qualifySeopressOperationalChanges(frame.before,frame.after,42,true));}
+});
+test('interval-only qualification retains every protected-table old-option schema and accounting rejection',()=>{
+  const mutations=[
+    x=>{x.after.tableFingerprints.wp_posts.data_sha256='b'.repeat(64);},
+    x=>{x.after.optionSnapshot.fixture_public[2]='b'.repeat(64);},
+    x=>{delete x.after.optionSnapshot.fixture_public;},
+    x=>{x.after.optionSnapshot.unrelated=[999,1,hash,hash,'off'];},
+    x=>{x.after.optionSchema.templateSha256='b'.repeat(64);},
+    x=>{x.after.optionSchema.autoIncrement++;},
+    x=>{x.after.operationalJournal.child[1].row[0]++;},
+    x=>{x.after.operationalJournal.child[1].row[4]='on';},
+    x=>{x.after.operationalJournal.dashboard[2].siteId=43;},
+  ];
+  for(const mutate of mutations){const frame=intervalReadFrames();mutate(frame);
+    assert.throws(()=>qualifySeopressOperationalChanges(frame.before,frame.after,42,true));}
+});
+test('bounded table evidence preserves all hashes and counts and refuses raw row data or invalid table snapshots',()=>{
+  const frame=operationalFrame(),saved=JSON.stringify(frame),projected=nativeSeopressDiagnosticTables(frame);
+  assert.equal(Object.keys(projected).length,19);assert.deepEqual(projected,frame.tableFingerprints);
+  assert.notEqual(projected,frame.tableFingerprints);assert.equal(JSON.stringify(frame),saved);
+  for(const mutate of [
+    x=>{x.tableFingerprints.wp_posts.raw='PRIVATE_ROW_CANARY';},
+    x=>{x.tableFingerprints.wp_posts.rows=50001;},
+    x=>{x.tableFingerprints.wp_posts.data_sha256='PRIVATE_HASH_CANARY';},
+    x=>{x.tableFingerprints['PRIVATE TABLE CANARY']=x.tableFingerprints.wp_posts;},
+    x=>{x.tableFingerprints={};},
+    x=>{x.tableFingerprints=[];},
+  ]){
+    const changed=structuredClone(frame);mutate(changed);assert.throws(()=>nativeSeopressDiagnosticTables(changed));
+  }
+});
+test('measurement and both19-table maps survive the real strict qualifier failure without accepting a mutation',()=>{
+  const {before,after}=intervalReadFrames(),actual=preExecutionMeasurement(),events=[];
+  actual.sha256='b'.repeat(64);actual.sections.target_meta='b'.repeat(64);
+  const stopped=nativeSeopressPreExecutionParity({expected:preExecutionMeasurement(),
+    observe(){events.push('observe');return events.filter(x=>x==='observe').length===1?before:after;},
+    measure(){events.push('measure');return actual;},
+    qualify:(first,last)=>qualifySeopressOperationalChanges(first,last,42)});
+  assert.throws(()=>stopped.run());
+  assert.equal(stopped.evidence.phase,'strict-no-mutation-verification');
+  assert.equal(stopped.evidence.noMutation.result,'FAIL');assert.equal(stopped.evidence.measurement.result,'MEASURED');
+  assert.equal(stopped.evidence.measurement.parityMatches,false);
+  assert.deepEqual(stopped.evidence.measurement.sections.changedSections,['target_meta']);
+  assert.deepEqual(stopped.evidence.tablesBefore,before.tableFingerprints);
+  assert.deepEqual(stopped.evidence.tablesAfter,after.tableFingerprints);
+  assert.equal(Object.keys(stopped.evidence.tablesBefore).length,19);assert.equal(Object.keys(stopped.evidence.tablesAfter).length,19);
+  assert.equal(stopped.evidence.noMutation.failure.code,'ERR_ASSERTION');
+  assert.equal(stopped.evidence.noMutation.failure.label,'UNLABELED');
+  assert.ok(Number.isInteger(stopped.evidence.noMutation.failure.sourceLine));
+  assert.deepEqual(Object.keys(stopped.evidence.noMutation.failure).sort(),['actualCount','code','expectedCount','label','sourceLine']);
+  assert.equal(stopped.evidence.providerExecutionDispatched,false);assert.equal(stopped.evidence.fullAcceptance,false);
+  const interval=nativeSeopressPreExecutionParity({expected:preExecutionMeasurement(),
+    observe:(()=>{let count=0;return()=>++count===1?before:after;})(),measure:()=>({success:false,stage:'metadata'}),
+    qualify:(first,last)=>qualifySeopressOperationalChanges(first,last,42,true)});
+  assert.throws(()=>interval.run(),/SEOPRESS_READ_ONLY_PARITY_DIAGNOSTIC_STOP/);
+  assert.equal(interval.evidence.noMutation.result,'PASS');assert.deepEqual(interval.evidence.measurement,{result:'REFUSED',stage:'metadata'});
 });
