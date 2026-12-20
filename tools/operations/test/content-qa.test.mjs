@@ -10,6 +10,7 @@ import { contentSchemas, validateContentPlan, validateContentMigration, contentS
 import { contentCandidate, verifyContentReceipt, ProtectedContentQa, contentQaPolicySchema, managementQaInput, managementReportFromZip, assertFixtureOwnerScope, contentQaInput } from '../src/content-qa.mjs';
 import { managementCandidate, managementCandidateHash } from '../src/content-management-contract.mjs';
 import { digest } from '../src/contracts.mjs';
+import { ContentWorkflow } from '../src/content-workflow.mjs';
 import {ownerRequest, ownerInverseRequest} from './fixtures/native-owner-request.mjs';
 import {nativeFixtureOwnerApproval} from './runtime/native-protected-editorial.mjs';
 import { delegationCanonical, delegationDigest } from '../src/delegation.mjs';
@@ -270,7 +271,7 @@ function queuedContentStatusFixture() {
       workflow_run: { id: 7, head_sha: ticket.workflowCommit } }] };
   };
   const qa = new ProtectedContentQa({ repositories: { [repository]: 99 }, scoped: async () => api }, f.policy);
-  return { qa, ticket, run, calls };
+  return { qa, ticket, run, calls, request: f.request };
 }
 
 test('queued GitHub content workflow-name placeholder waits without trusting artifacts, then requires the exact request name', async () => {
@@ -294,7 +295,7 @@ test('content metadata initialization never tolerates foreign provenance, reques
     { head_sha: '0'.repeat(40) }, { workflow_id: 43 }, { path: '.github/workflows/code-qa.yml' },
     { display_title: 'MRN Content QA ' + '2'.repeat(32) }, { name: 'Untrusted workflow' },
     { status: 'in_progress' }, { status: 'completed', conclusion: 'success' }, { conclusion: 'success' },
-    { created_at: 'invalid' }, { created_at: new Date(Date.now() - 31000).toISOString() },
+    { created_at: 'invalid' }, { created_at: new Date(Date.now() - 900001).toISOString() },
     { created_at: new Date(Date.now() + 60000).toISOString() },
   ];
   for (const change of changes) {
@@ -304,12 +305,63 @@ test('content metadata initialization never tolerates foreign provenance, reques
   }
 });
 
-test('content metadata placeholder has a fixed thirty-second boundary', async t => {
+test('content metadata placeholder has the existing fixed fifteen-minute qualification boundary', async t => {
   let now = 1700000000000; t.mock.method(Date, 'now', () => now);
-  const f = queuedContentStatusFixture(); f.run.created_at = new Date(now - 30000).toISOString();
+  const f = queuedContentStatusFixture(); f.run.created_at = new Date(now - 15 * 60000).toISOString();
   assert.equal((await f.qa.status(f.ticket, async () => {})).status, 'running');
   now++;
   await assert.rejects(() => f.qa.status(f.ticket, async () => {}), { code: 'QA_PROVENANCE' });
+});
+
+
+test('a queued content title beyond thirty seconds stays unqualified and only the exact canonical title permits artifact lookup', async t => {
+  const now=1700000000000;t.mock.method(Date,'now',()=>now);
+  const f=queuedContentStatusFixture();f.run.created_at=new Date(now-90000).toISOString();
+  assert.deepEqual(await f.qa.receipt(f.ticket,f.request,async()=>{}),{status:'running',url:f.ticket.url});
+  assert.deepEqual(f.calls,['/actions/runs/7']);
+  f.run.status='completed';f.run.conclusion='success';
+  await assert.rejects(()=>f.qa.status(f.ticket,async()=>{}),{code:'QA_PROVENANCE'});
+  assert.ok(!f.calls.some(route=>route.includes('artifacts')));
+  f.run.display_title='MRN Content QA '+f.ticket.requestId;
+  assert.equal((await f.qa.status(f.ticket,async()=>{})).status,'receipt_available');
+  assert.equal(f.calls.filter(route=>route.includes('artifacts')).length,1);
+});
+
+test('pending title metadata never renews its age or admits future or substituted workflow/request facts', async t => {
+  let now=1700000000000;t.mock.method(Date,'now',()=>now);
+  const f=queuedContentStatusFixture();f.run.created_at=new Date(now-15*60000).toISOString();
+  assert.equal((await f.qa.status(f.ticket,async()=>{})).status,'running');now++;
+  await assert.rejects(()=>f.qa.status(f.ticket,async()=>{}),{code:'QA_PROVENANCE'});
+  assert.ok(!f.calls.some(route=>route.includes('artifacts')));
+  for(const change of [
+    {created_at:new Date(now+5001).toISOString()},
+    {display_title:'MRN Content QA '+'2'.repeat(32)},
+    {display_title:'MRN content qualification '},
+    {name:'MRN Content QA '+f.ticket.requestId},
+    {status:'waiting'},{status:'pending'},{status:'in_progress'},
+    {status:'completed',conclusion:'cancelled'},
+  ]){
+    const g=queuedContentStatusFixture();g.run.created_at=new Date(now-60000).toISOString();Object.assign(g.run,change);
+    await assert.rejects(()=>g.qa.receipt(g.ticket,g.request,async()=>{}),{code:'QA_PROVENANCE'});
+    assert.ok(!g.calls.some(route=>route.includes('artifacts')));
+  }
+});
+
+test('the existing qualification loop stops queued metadata at earlier plan expiry and its fifteen-minute cap without any approval or write', async t => {
+  let now=1700000000000;t.mock.method(Date,'now',()=>now);
+  for(const [remaining,elapsed,polls] of [[20000,20000,2],[30*60000,15*60000,90]]){
+    const start=now,f=queuedContentStatusFixture();f.run.created_at=new Date(now).toISOString();
+    let dispatched=0,verified=0,saved=0;
+    const service={registry:{current(){verified++;}},verifyStaff:async()=>{},store:{save(){saved++;}},
+      session:async()=>assert.fail('Unqualified metadata cannot open a content execution session')};
+    const qa={dispatch:async()=>{dispatched++;return f.ticket;},receipt:(...args)=>f.qa.receipt(...args)};
+    const workflow=new ContentWorkflow(service,{qa,delay:async ms=>{assert.equal(ms,10000);now+=ms;}});
+    const op={id:'pending-fixture-only',target:{website:'unit'},plan:{provider:{expires_at:(start+remaining)/1000}},qaRequest:f.request};
+    await workflow.qualify({identityProvider:'google-oauth2'},op);
+    assert.equal(op.status,'blocked');assert.equal(op.error.code,'QA_PENDING');assert.equal(now-start,elapsed);
+    assert.equal(dispatched,1);assert.equal(verified,1);assert.ok(saved>=2);assert.equal(op.qaProof,undefined);
+    assert.equal(f.calls.length,polls);assert.ok(f.calls.every(route=>route==='/actions/runs/7'));
+  }
 });
 
 function nativeOwnerUnit() {

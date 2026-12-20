@@ -100,13 +100,14 @@ export class ProtectedCodeQa {
     const mismatches = Object.keys(context).filter(name => !context[name]);
     requireThat(mismatches.length === 0, 'QA_PROVENANCE', 'QA run provenance mismatch: ' + mismatches.join(', ') + '.');
     if (run.display_title !== this.runName(ticket.requestId)) {
-      // GitHub briefly exposes the workflow name before evaluating run-name.
-      // This exact queued placeholder is pending for at most 30 seconds. No
-      // artifacts, receipt or execution are trusted until the exact name binds.
+      // GitHub can retain the workflow-name placeholder while the run queues.
+      // Keep it unqualified within the existing content qualification wait.
+      // Its caller still applies any earlier operation expiry. No artifacts,
+      // receipt or execution are trusted until the exact request name binds.
       const created = typeof run.created_at === 'string' ? Date.parse(run.created_at) : NaN, at = Date.now();
       requireThat(this.workflowFile() === 'content-qa.yml' && run.name === 'MRN content qualification'
         && run.display_title === 'MRN content qualification' && run.status === 'queued' && run.conclusion === null
-        && Number.isFinite(created) && created <= at + 5000 && at - created <= 30000,
+        && Number.isFinite(created) && created <= at + 5000 && at - created <= 15 * 60000,
       'QA_PROVENANCE', 'QA run provenance mismatch: display_title.');
       return { status: 'running', url: ticket.url };
     }
