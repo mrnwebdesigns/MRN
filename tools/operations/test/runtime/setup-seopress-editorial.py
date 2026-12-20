@@ -47,29 +47,65 @@ def task_progress_bootstrap(helper_sha256):
             "},PHP_INT_MAX);\n")
 
 
+
+# Build only fixed-path fixture infrastructure; no WordPress boot or contents read.
+def task_progress_private_root():
+    """Initialize the existing root-owned mount, preserving its directory identity."""
+    return """$p='/fixture-private';
+$refuse=static function(){throw new RuntimeException('SEOPRESS_NATIVE_PRIVATE_ROOT_REFUSED');};
+if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!function_exists('posix_geteuid')||posix_geteuid()!==0)$refuse();
+clearstatcache(true,$p);$s=lstat($p);
+if(!is_array($s)||is_link($p)||!is_dir($p)||($s['mode']&0170000)!==0040000||$s['uid']!==0||$s['gid']!==0||!in_array($s['mode']&07777,array(0755,0700),true))$refuse();
+$entries=scandir($p);if(!is_array($entries)||count($entries)>4096)$refuse();$encoded=json_encode($entries);if(!is_string($encoded)||strlen($encoded)>65536)$refuse();
+$keys=array('dev','ino','mode','nlink','uid','gid');$before=array_intersect_key($s,array_flip($keys));
+if(($s['mode']&07777)!==0700&&!chmod($p,0700))$refuse();
+clearstatcache(true,$p);$after=lstat($p);
+if(!is_array($after)||is_link($p)||!is_dir($p)||$after['mode']!==(($s['mode']&~0777)|0700)||scandir($p)!==$entries)$refuse();
+foreach(array('dev','ino','nlink','uid','gid')as$key)if($after[$key]!==$s[$key])$refuse();
+echo json_encode(array('result'=>'PASS','before'=>$before,'after'=>array_intersect_key($after,array_flip($keys)),'entries_count'=>count($entries)-2,'entries_sha256'=>hash('sha256',$encoded),'mode_only_changed'=>true));"""
+
+
 def stage_task_progress(base, private, dashboard_http, dashboard_cli):
     """Stage only fixture infrastructure; never Child/profile/product sources."""
+    def run(stage, args):
+        global STAGE
+        STAGE = stage
+        return command(args)
+
+    initialized = json.loads(run('protected-private-root-initialize',
+                                 ['docker', 'exec', '--user', '0:0', dashboard_cli, 'php', '-r', task_progress_private_root()]))
+    need(isinstance(initialized, dict) and set(initialized) == {'result', 'before', 'after', 'entries_count', 'entries_sha256', 'mode_only_changed'}
+         and initialized['result'] == 'PASS' and initialized['mode_only_changed'] is True
+         and type(initialized['entries_count']) is int and 0 <= initialized['entries_count'] <= 4094
+         and re.fullmatch(r'[a-f0-9]{64}', initialized['entries_sha256']))
+    for state in ['before', 'after']:
+        need(isinstance(initialized[state], dict) and set(initialized[state]) == {'dev', 'ino', 'mode', 'nlink', 'uid', 'gid'}
+             and all(type(value) is int and value >= 0 for value in initialized[state].values())
+             and initialized[state]['uid'] == 0 and initialized[state]['gid'] == 0)
+    need(initialized['before']['mode'] in [0o40755, 0o40700] and initialized['after']['mode'] == 0o40700
+         and all(initialized['before'][key] == initialized['after'][key] for key in ['dev', 'ino', 'nlink', 'uid', 'gid']))
+    print(json.dumps({'seopress_private_root_initialized': initialized}))
     source = base / 'seopress-native-task-progress.php'
     helper_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
     name = '/tmp/mrn-seopress-native-task-progress.php'
-    for container in [dashboard_http, dashboard_cli]:
-        command(['docker', 'cp', str(source), container + ':' + name])
-        command(['docker', 'exec', container, 'chmod', '644', name])
-        need(command(['docker', 'exec', container, 'sha256sum', name]).decode().split()[0] == helper_sha256)
+    for role, container in [('http', dashboard_http), ('cli', dashboard_cli)]:
+        run('protected-' + role + '-helper-copy', ['docker', 'cp', str(source), container + ':' + name])
+        run('protected-' + role + '-helper-mode', ['docker', 'exec', container, 'chmod', '644', name])
+        need(run('protected-' + role + '-helper-hash', ['docker', 'exec', container, 'sha256sum', name]).decode().split()[0] == helper_sha256)
     driver_bootstrap = private / 'task-progress-bootstrap.php'
     driver_bootstrap.write_text(task_progress_bootstrap(helper_sha256))
     name = '/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php'
     bootstrap_sha256 = hashlib.sha256(driver_bootstrap.read_bytes()).hexdigest()
-    command(['docker', 'cp', str(driver_bootstrap), dashboard_http + ':' + name])
-    for container in [dashboard_http, dashboard_cli]:
-        command(['docker', 'exec', container, 'chmod', '644', name])
-        need(command(['docker', 'exec', container, 'sha256sum', name]).decode().split()[0] == bootstrap_sha256)
+    run('protected-http-bootstrap-copy', ['docker', 'cp', str(driver_bootstrap), dashboard_http + ':' + name])
+    for role, container in [('http', dashboard_http), ('cli', dashboard_cli)]:
+        run('protected-' + role + '-bootstrap-mode', ['docker', 'exec', container, 'chmod', '644', name])
+        need(run('protected-' + role + '-bootstrap-hash', ['docker', 'exec', container, 'sha256sum', name]).decode().split()[0] == bootstrap_sha256)
     # Each container has its own /tmp; prove both independent fixed copies and
     # the shared public bootstrap from the actual web/CLI execution identities.
     probe = "$paths=array('/tmp/mrn-seopress-native-task-progress.php','/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php');foreach($paths as$i=>$p){$s=lstat($p);if(!is_array($s)||!is_file($p)||is_link($p)||$s['uid']!==0||$s['nlink']!==1||($s['mode']&0777)!==0644||!is_readable($p)||hash_file('sha256',$p)!==$argv[$i+1])throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED');}echo 'PASS';"
-    need(command(['docker', 'exec', '--user', 'www-data', dashboard_http, 'php', '-r', probe, helper_sha256, bootstrap_sha256]) == b'PASS')
+    need(run('protected-http-helper-readability', ['docker', 'exec', '--user', 'www-data', dashboard_http, 'php', '-r', probe, helper_sha256, bootstrap_sha256]) == b'PASS')
     private_probe = "if(function_exists('posix_geteuid')&&posix_geteuid()!==0)throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED');$s=lstat('/fixture-private');if(!is_array($s)||!is_dir('/fixture-private')||is_link('/fixture-private')||$s['uid']!==0||($s['mode']&0777)!==0700)throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED');"
-    need(command(['docker', 'exec', '--user', '0:0', dashboard_cli, 'php', '-r', private_probe + probe, helper_sha256, bootstrap_sha256]) == b'PASS')
+    need(run('protected-cli-private-readability', ['docker', 'exec', '--user', '0:0', dashboard_cli, 'php', '-r', private_probe + probe, helper_sha256, bootstrap_sha256]) == b'PASS')
 
 
 def main():

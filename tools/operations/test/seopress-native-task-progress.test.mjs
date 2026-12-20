@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {readFileSync,mkdtempSync,writeFileSync,chmodSync,symlinkSync,linkSync,unlinkSync,rmSync} from 'node:fs';
+import {readFileSync,mkdtempSync,writeFileSync,chmodSync,symlinkSync,linkSync,unlinkSync,rmSync,lstatSync,readdirSync,mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -163,14 +163,18 @@ echo json_encode(['realWordPressHttpRequestsPreempted'=>$count,'unrelatedPreempt
 test('protected setup composes pinned Dashboard bootstrap only, before the backup harness can start',()=>{
   const file=fileURLToPath(new URL('./runtime/setup-seopress-editorial.py',import.meta.url));
   const script=String.raw`
-import ast,hashlib,importlib.util,json,pathlib,sys,tempfile
+import ast,contextlib,hashlib,importlib.util,io,json,pathlib,sys,tempfile
 p=pathlib.Path(sys.argv[1]);spec=importlib.util.spec_from_file_location('setup',p)
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 source=p.with_name('seopress-native-task-progress.php');sha=hashlib.sha256(source.read_bytes()).hexdigest()
 with tempfile.TemporaryDirectory() as d:
- private=pathlib.Path(d);calls=[];boot=[]
+ private=pathlib.Path(d);calls=[];boot=[];stages=[]
+ initialized={'result':'PASS','before':{'dev':1,'ino':2,'mode':0o40755,'nlink':3,'uid':0,'gid':0},'after':{'dev':1,'ino':2,'mode':0o40700,'nlink':3,'uid':0,'gid':0},'entries_count':1,'entries_sha256':'a'*64,'mode_only_changed':True}
  def command(args,timeout=120):
-  calls.append(args)
+  calls.append(args);stages.append(m.STAGE)
+  if args[:4]==['docker','exec','--user','0:0'] and args[-1]==m.task_progress_private_root():
+   assert args[4]=='mrn-api-1-1-cli'
+   return json.dumps(initialized).encode()
   if args[:2]==['docker','cp'] and args[2].endswith('task-progress-bootstrap.php'):
    boot.append(pathlib.Path(args[2]).read_text())
   if args[:2]==['docker','exec'] and args[3]=='sha256sum':
@@ -183,8 +187,13 @@ with tempfile.TemporaryDirectory() as d:
    return b'PASS'
   return b''
  m.command=command
- m.stage_task_progress(p.parent,private,'mrn-api-1-1-wp','mrn-api-1-1-cli')
- assert len(calls)==13
+ captured=io.StringIO()
+ with contextlib.redirect_stdout(captured):
+  m.stage_task_progress(p.parent,private,'mrn-api-1-1-wp','mrn-api-1-1-cli')
+ assert json.loads(captured.getvalue())=={'seopress_private_root_initialized':initialized}
+ assert len(calls)==14 and len(stages)==len(set(stages))
+ assert stages[0]=='protected-private-root-initialize' and stages[-1]=='protected-cli-private-readability'
+ assert all(stage.startswith('protected-') for stage in stages)
  assert all(('mrn-api-1-1-wp:' in x[3] or 'mrn-api-1-1-cli:' in x[3])for x in calls if x[1]=='cp')
  assert sum(x[1]=='cp' and x[2]==str(source) for x in calls)==2
  assert len(boot)==1 and "add_action('plugins_loaded'" in boot[0] and '},PHP_INT_MAX);' in boot[0]
@@ -193,9 +202,24 @@ with tempfile.TemporaryDirectory() as d:
  assert boot[0].index("hash_file('sha256',$p)")<boot[0].index('require_once $p;')<boot[0].index('::install()')
  try:m.task_progress_bootstrap('untrusted');raise AssertionError('unhashed helper admitted')
  except ValueError:pass
- m.command=lambda args,timeout=120:b'wrong  fixed\n'
- try:m.stage_task_progress(p.parent,private,'mrn-api-1-1-wp','mrn-api-1-1-cli');raise AssertionError('copy hash ignored')
- except ValueError:pass
+ original=command
+ def wrong_hash(args,timeout=120):
+  return b'wrong  fixed\n' if args[:2]==['docker','exec'] and args[3]=='sha256sum' else original(args,timeout)
+ m.command=wrong_hash
+ with contextlib.redirect_stdout(io.StringIO()):
+  try:m.stage_task_progress(p.parent,private,'mrn-api-1-1-wp','mrn-api-1-1-cli');raise AssertionError('copy hash ignored')
+  except ValueError:assert m.STAGE=='protected-http-helper-hash'
+ expected_stages=stages[:14]
+ for failed_at,expected in enumerate(expected_stages):
+  index=[0]
+  def refused(args,timeout=120):
+   index[0]+=1
+   if index[0]==failed_at+1:raise ValueError('SYNTHETIC_STAGE_REFUSAL')
+   return original(args,timeout)
+  m.command=refused
+  with contextlib.redirect_stdout(io.StringIO()):
+   try:m.stage_task_progress(p.parent,private,'mrn-api-1-1-wp','mrn-api-1-1-cli');raise AssertionError('stage failure ignored')
+   except ValueError:assert m.STAGE==expected
  text=p.read_text();anchor="if env.get('MRN_EDITORIAL_PREVIEW_ONLY') != '1':"
  assert text.count(anchor)==1
  assert text.index(anchor)<text.index('            stage_task_progress(base, private, dashboard_http, dashboard_cli)')
@@ -315,4 +339,63 @@ test('generated driver invocation has exact bounded data and helper pin, never a
     x=>{x.target_id=x.sentinel_id;},x=>{x.extra=true;},x=>{x.nonce='wrong';},x=>{x.snapshot_sha256='wrong';},x=>{x.operation_id='wrong';}]){
     const copy=structuredClone(input);change(copy);assert.throws(()=>nativeSeopressTaskProgressPhp(copy));
   }
+});
+
+
+test('private mount initialization preserves entries and identity and the unchanged actual probe rejects 0755 until initialization',()=>{
+  const file=fileURLToPath(new URL('./runtime/setup-seopress-editorial.py',import.meta.url));
+  const script=[
+    'import ast,importlib.util,json,pathlib,sys',
+    'p=pathlib.Path(sys.argv[1]);spec=importlib.util.spec_from_file_location("setup",p)',
+    'm=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)',
+    'tree=ast.parse(p.read_text());func=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=="stage_task_progress")',
+    'probe=next(ast.literal_eval(n.value) for n in ast.walk(func) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="private_probe" for t in n.targets))',
+    'print(json.dumps({"initialize":m.task_progress_private_root(),"probe":probe}))',
+  ].join('\n');
+  const capture=spawnSync('python3',['-c',script,file],{encoding:'utf8',timeout:10000,maxBuffer:65536});
+  assert.equal(capture.status,0,capture.stderr);assert.equal(capture.stderr,'');
+  const source=JSON.parse(capture.stdout),directory=mkdtempSync(join(tmpdir(),'mrn-private-root-'));
+  chmodSync(directory,0o700);
+  const root=join(directory,'private'),uid=process.getuid(),gid=process.getgid();
+  mkdirSync(root,{mode:0o755});chmodSync(root,0o755);
+  const item=join(root,'synthetic-private-canary');writeFileSync(item,'SYNTHETIC_PRIVATE_CONTENT',{mode:0o600});
+  const child=join(root,'nested-private');mkdirSync(child,{mode:0o700});
+  // Only the owned temporary path/test identity is remapped. Hosted source is
+  // still literally /fixture-private, UID0/GID0, root CLI and marker1.
+  function located(program){
+    for(const literal of ["posix_geteuid()!==0","$s['uid']!==0"])assert.equal(program.split(literal).length,2);
+    return program.replaceAll('/fixture-private',root).replace('posix_geteuid()!==0','posix_geteuid()!=='+uid)
+      .replace("$s['uid']!==0","$s['uid']!=="+uid).replace("$s['gid']!==0","$s['gid']!=="+gid);
+  }
+  const initialize=located(source.initialize),probe=located(source.probe);
+  function run(program,marker='1'){
+    return spawnSync('php',['-d','display_errors=0','-r',program],{env:{...process.env,MRN_DISPOSABLE_API_FIXTURE:marker},encoding:'utf8',timeout:10000,maxBuffer:65536});
+  }
+  try{
+    assert.notEqual(run(probe).status,0,'Original strict probe must reject a fresh0755 mount');
+    const before=lstatSync(root),entries=readdirSync(root),itemBefore=lstatSync(item),childBefore=lstatSync(child);
+    const actual=run(initialize);assert.equal(actual.status,0,actual.stderr);assert.equal(actual.stderr,'');
+    const receipt=JSON.parse(actual.stdout),after=lstatSync(root);
+    assert.equal(receipt.result,'PASS');assert.equal(receipt.before.mode,0o40755);assert.equal(receipt.after.mode,0o40700);
+    assert.equal(receipt.mode_only_changed,true);assert.equal(receipt.entries_count,2);assert.match(receipt.entries_sha256,/^[a-f0-9]{64}$/);
+    for(const key of ['dev','ino','nlink','uid','gid'])assert.equal(after[key],before[key],key);
+    assert.deepEqual(readdirSync(root),entries);assert.equal(readFileSync(item,'utf8'),'SYNTHETIC_PRIVATE_CONTENT');
+    for(const [path,previous] of [[item,itemBefore],[child,childBefore]])for(const key of ['dev','ino','mode','nlink','uid','gid','size','mtimeMs','ctimeMs'])assert.equal(lstatSync(path)[key],previous[key],key);
+    assert.equal(after.mode&0o7777,0o700);assert.equal(run(probe).status,0,'Unchanged strict probe must accept initialized0700');
+    assert.equal(run(initialize).status,0,'Already0700 initialization is idempotent');
+    assert.doesNotMatch(actual.stdout,/synthetic-private-canary|SYNTHETIC_PRIVATE_CONTENT|nested-private|mrn-private-root-/);
+    for(const mode of [0o777,0o750,0o1755]){
+      chmodSync(root,mode);assert.notEqual(run(initialize).status,0);assert.equal(lstatSync(root).mode&0o7777,mode);
+    }
+    chmodSync(root,0o755);
+    for(const program of [initialize.replace("$s['uid']!=="+uid,"$s['uid']!=="+(uid+1)),initialize.replace("$s['gid']!=="+gid,"$s['gid']!=="+(gid+1))]){
+      assert.notEqual(run(program).status,0);assert.equal(lstatSync(root).mode&0o7777,0o755);
+    }
+    assert.notEqual(run(initialize,'0').status,0);assert.equal(lstatSync(root).mode&0o7777,0o755);
+    const alias=join(directory,'alias');symlinkSync(root,alias);
+    assert.notEqual(run(initialize.replaceAll(root,alias)).status,0);assert.equal(lstatSync(root).mode&0o7777,0o755);
+    const notDirectory=join(directory,'regular');writeFileSync(notDirectory,'SYNTHETIC_OTHER',{mode:0o755});
+    assert.notEqual(run(initialize.replaceAll(root,notDirectory)).status,0);assert.equal(readFileSync(notDirectory,'utf8'),'SYNTHETIC_OTHER');
+    assert.deepEqual(readdirSync(root),entries);
+  }finally{rmSync(directory,{recursive:true,force:true});}
 });
