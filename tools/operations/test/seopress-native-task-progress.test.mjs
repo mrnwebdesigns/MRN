@@ -11,6 +11,7 @@ import {runInNewContext} from 'node:vm';
 import {nativeEditorialRecoveryObserver,nativeSeopressTaskProgressPhp,nativeSeopressTaskProgressWitness,nativeSeopressProviderResult,editorialFailure} from './runtime/native-editorial.mjs';
 import {MainwpSession,toolNames,payload} from '../src/mainwp.mjs';
 import {ContentWorkflow} from '../src/content-workflow.mjs';
+import {seopressFixtureTableNames} from './runtime/native-seopress.mjs';
 import {contentSchemas} from '../src/content-contract.mjs';
 
 const helper=fileURLToPath(new URL('./runtime/seopress-native-task-progress.php',import.meta.url));
@@ -57,7 +58,7 @@ function sample(){
     oauth_subject_sha256:'b'.repeat(64),google_subject_sha256:'c'.repeat(64)};
   return {
     request:{...binding,nonce:'0123456789ab',snapshot_sha256:'d'.repeat(64)},
-    snapshot:{schema:1,binding,captured_at:900,prefix:'wp_',table_names:Array.from({length:19},(_,i)=>'wp_table_'+i),data:{},summary:{}},
+    snapshot:{schema:1,binding,captured_at:900,prefix:'wp_',table_names:seopressFixtureTableNames(),data:{},summary:{}},
     config:{url:binding.site_url,task_id:7,fingerprint:'e'.repeat(64)},
     job:{site_id:42,url:binding.site_url,task_id:7,fingerprint:'e'.repeat(64),requested_at:950,baseline_run:899,started_at:951},
     task:{id:'7',type:'db',schedule:'manual',groups:'',template:'',paused:0,run_cancel:0,backup_errors:'',last_run:'951'},now:1000,ttl:7200,
@@ -652,13 +653,13 @@ test('actual CLI arrow delegates identical arguments and settings with only the 
   assert.ok(source.includes("bind: () => ({ ...seopressRecoveryBinding(site, seopressRecoveryBaseline, operation, actor), nonce, snapshot_sha256: snapshotSha256 })"));
   assert.ok(source.includes("cli, operationId: operation.id, nonce,"));
 });
-test('legacy diagnostics and frozen helper/driver source remain unchanged',()=>{
+test('legacy diagnostics and tested helper integrity retain the unchanged frozen driver source',()=>{
   const value=editorialFailure({status:1,stderr:'RuntimeException: Owned Child only\nCall to undefined function legacy_safe_marker()'},'dashboard-cli');
   assert.equal(value.editorialStage,'dashboard-cli');assert.equal(value.reason,'Owned Child only');assert.equal(value.undefinedFunction,'legacy_safe_marker');
   assert.equal(Object.hasOwn(value,'knownExceptionClass'),false);assert.equal(Object.hasOwn(value,'taskProgressCode'),false);
   assert.equal(editorialFailure({stderr:''},'capture-profile').editorialStage,'capture-profile');
   assert.equal(editorialFailure({stderr:''},'seopress-task-progress-extra').editorialStage,'private-command');
-  assert.equal(sha(readFileSync(helper)),'37346859f6f0858498bc17edbef65f16e521fae7bf9db7f96e2d12dcf384572e');
+  assert.equal(sha(readFileSync(helper)),'133100f8206abad7e46624afe017c762f7cf5b58bd2c764e3b640bef7d35915b');
   const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
   const start=source.indexOf('export function nativeSeopressTaskProgressPhp(input) {'),end=source.indexOf('\n// Observe only the fixed fixture driver boundary');
   assert.ok(start>0&&end>start);assert.equal(sha(source.slice(start,end)),'6f1c35cb5cc8b8d88de8fd63e11ad51d1508d17b5912c04fc245cca854c8c438');
@@ -1234,4 +1235,45 @@ test('result observation keeps missing-state refusal and the original parser err
     assert.equal(denial.error.message,direct.message);assert.deepEqual(denial.resultFrames,[]);
     assert.equal(denial.frames.length,1);assert.equal(denial.frames[0].phase,'apply-payload');closedBoundary(denial.frames[0]);
   }
+});
+
+
+function progressNativeSchemaProof(){
+  return {schema:1,source_sha256:'99387fd7710c670dae9472529da732933ea1db24ee871952df1122a266f6b8a3',
+    table:'wp_mainwp_child_backup_task',version:'1.2.0',initial_state:'absent',rows:0,column_count:14,index_count:4,
+    engine:'InnoDB',columns_verified:true,indexes_verified:true,version_nonautoload:true,schema_sha256:'f'.repeat(64)};
+}
+test('progress accepts exact20 tables only from the private bound native schema proof without changing input',()=>{
+  const program=String.raw`
+try{$v=reflect_call('state',[$input['request'],$input['snapshot'],$input['config'],$input['job'],(object)$input['task'],$input['now'],$input['ttl']]);echo json_encode(['accepted'=>true,'state'=>$v]);}
+catch(Throwable$e){need($e->getMessage()==='SEOPRESS_NATIVE_TASK_PROGRESS_REFUSED');echo json_encode(['accepted'=>false]);}
+`;
+  const legacy=sample();assert.deepEqual(invoke(program,legacy),{accepted:true,state:{task_id:7,started_at:951}});
+  const native=sample();native.snapshot.native_backup_schema=progressNativeSchemaProof();native.snapshot.table_names=seopressFixtureTableNames(true);
+  assert.deepEqual(Object.keys(native.request).sort(),Object.keys(legacy.request).sort());
+  assert.deepEqual(invoke(program,native),{accepted:true,state:{task_id:7,started_at:951}});
+  for(const change of [
+    x=>{delete x.snapshot.native_backup_schema;},
+    x=>{x.snapshot.native_backup_schema=null;},
+    x=>{x.snapshot.native_backup_schema.source_sha256='0'.repeat(64);},
+    x=>{x.snapshot.native_backup_schema.rows=1;},
+    x=>{x.snapshot.native_backup_schema.column_count=13;},
+    x=>{x.snapshot.native_backup_schema.index_count=5;},
+    x=>{x.snapshot.native_backup_schema.version='1.2.1';},
+    x=>{x.snapshot.native_backup_schema.engine='MyISAM';},
+    x=>{x.snapshot.native_backup_schema.schema_sha256='PRIVATE_HASH_CANARY';},
+    x=>{x.snapshot.native_backup_schema.extra=true;},
+    x=>{x.snapshot.prefix='other_';},
+    x=>{x.snapshot.table_names.pop();},
+    x=>{x.snapshot.table_names.push('wp_unknown_table');},
+    x=>{x.snapshot.table_names[0]='wp_unknown_table';},
+    x=>{x.snapshot.table_names.reverse();},
+    x=>{x.snapshot.extra='PRIVATE_CONTENT_CANARY';},
+    x=>{x.snapshot.binding.oauth_subject_sha256='0'.repeat(64);},
+    x=>{x.request.native_backup_schema=progressNativeSchemaProof();},
+  ]){
+    const bad=structuredClone(native);change(bad);assert.deepEqual(invoke(program,bad),{accepted:false});
+  }
+  const arbitrary=sample();arbitrary.snapshot.table_names=Array.from({length:19},(_,i)=>'wp_table_'+i);
+  assert.deepEqual(invoke(program,arbitrary),{accepted:false});
 });

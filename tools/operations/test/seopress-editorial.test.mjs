@@ -13,7 +13,7 @@ import { digest } from '../src/contracts.mjs';
 import { checkNativeEditorial, editorialFailure, nativeSeopressPreExecutionParity, nativeSeopressDiagnosticTables, nativeEditorialRecoveryObserver, nativeEditorialParityProjectionPhp } from './runtime/native-editorial.mjs';
 import { contentQaInput } from '../src/content-qa.mjs';
 import { makePlan, original as coreOriginal } from './fixtures/content.mjs';
-import { seopressProviderCommit, seopressPublicToggleKeys, seopressPublicToggle, seopressRuntimeSources,
+import { seopressProviderCommit, seopressFixtureTableNames, seopressNativeBackupSchemaProof, seopressPublicToggleKeys, seopressPublicToggle, seopressRuntimeSources,
   nativeSeopressPreflightPhp, qualifySeopressPreflight, seopressPreflightFailure, seopressOptionSnapshot, seopressOptionDifference, seopressOptionsObservation, seopressCoreSources, qualifySeopressWarmup, qualifySeopressOperationalChanges, seopressDashboardCli, seopressSnapshotCustodyPhp, seopressSnapshotCustodyReceipt, createSeopressRecoveryObserver, seopressRecoveryBinding, seopressRestoreReceipt, captureSeopressEnrollment, recordSeopressForward } from './runtime/native-seopress.mjs';
 
 const hash = 'a'.repeat(64);
@@ -726,14 +726,14 @@ test('private capture initializes the exact copied snapshot through explicit roo
   const operation={id:'11111111-2222-4333-8444-555555555555',digest:'a'.repeat(64)},actor={subject:'google-oauth2|111111',googleSubject:'111111'};
   const site={site_id:42,site_url:'https://child.fixture.example.invalid'},baseline={target_id:5,unrelated_id:6};
   const binding=seopressRecoveryBinding(site,baseline,operation,actor);
-  function exercise(body,{oversized=false,badCustody=false}={}){
+  function exercise(body,{oversized=false,badCustody=false,native=false}={}){
     const directory=mkdtempSync(join(tmpdir(),'mrn-preimage-copy-'));chmodSync(directory,0o700);
     const wrapper=join(directory,'wp-fixture-cli'),container='mrn-api-1234-5678-cli';
     writeFileSync(wrapper,'#!/usr/bin/env bash\nset -euo pipefail\ndocker exec "'+container+'" wp --allow-root --path=/var/www/html "$@"\n',{mode:0o700});chmodSync(wrapper,0o700);
-    const raw=Buffer.from(JSON.stringify({schema:1,binding,captured_at:1700000000,prefix:'wp_',table_names:[],data:{body},summary:{}}));
+    const raw=Buffer.from(JSON.stringify({schema:1,binding,captured_at:1700000000,prefix:'wp_',table_names:seopressFixtureTableNames(native),data:{body},summary:{},...(native?{native_backup_schema:nativeBackupSchemaProof()}:{})}));
     const sha=digest(raw),events=[];
     const host=join(directory,'seopress-preimage-'+operation.id+'.json'),remote='/fixture-private/seopress-preimage-'+operation.id+'.json';
-    const observer=createSeopressRecoveryObserver({site,baseline,privateDirectory:directory,runtimeCli:wrapper,tableCount:19,
+    const observer=createSeopressRecoveryObserver({site,baseline:native?{...baseline,native_backup_schema:nativeBackupSchemaProof()}:baseline,privateDirectory:directory,runtimeCli:wrapper,tableCount:native?20:19,
       cli(code){
         assert.ok(!code.includes(body));
         if(code.includes('mrn_seopress_preimage')){events.push('capture');return raw.toString('utf8');}
@@ -766,7 +766,7 @@ test('private capture initializes the exact copied snapshot through explicit roo
       }
     }finally{rmSync(directory,{recursive:true,force:true});}
   }
-  exercise('SYNTHETIC_PRIVATE_é漢🙂');exercise('SYNTHETIC_PRIVATE_é漢🙂',{badCustody:true});
+  exercise('SYNTHETIC_PRIVATE_é漢🙂');exercise('SYNTHETIC_PRIVATE_é漢🙂',{native:true});exercise('SYNTHETIC_PRIVATE_é漢🙂',{badCustody:true});
   exercise('é'.repeat(600000),{oversized:true});
 });
 
@@ -1048,4 +1048,208 @@ test('measurement and both19-table maps survive the real strict qualifier failur
     qualify:(first,last)=>qualifySeopressOperationalChanges(first,last,42,true)});
   assert.throws(()=>interval.run(),/SEOPRESS_READ_ONLY_PARITY_DIAGNOSTIC_STOP/);
   assert.equal(interval.evidence.noMutation.result,'PASS');assert.deepEqual(interval.evidence.measurement,{result:'REFUSED',stage:'metadata'});
+});
+
+
+function nativeBackupSchemaProof(){
+  return {schema:1,source_sha256:'99387fd7710c670dae9472529da732933ea1db24ee871952df1122a266f6b8a3',
+    table:'wp_mainwp_child_backup_task',version:'1.2.0',initial_state:'absent',rows:0,column_count:14,index_count:4,
+    engine:'InnoDB',columns_verified:true,indexes_verified:true,version_nonautoload:true,schema_sha256:hash};
+}
+function withNativeBackupTable(frame){
+  const value=structuredClone(frame);value.tableNames=seopressFixtureTableNames(true);
+  value.tableFingerprints.wp_mainwp_child_backup_task={rows:0,schema_sha256:hash,data_sha256:digest('synthetic-empty-native-table')};
+  return value;
+}
+test('fixture inventories are exact19 by default and add only the pinned native backup task table',()=>{
+  const base=seopressFixtureTableNames(),native=seopressFixtureTableNames(true);
+  assert.equal(base.length,19);assert.equal(native.length,20);assert.equal(Object.isFrozen(base),true);
+  assert.deepEqual(base,Object.keys(sample().value.fingerprintsBefore).sort());
+  assert.deepEqual(native.filter(name=>!base.includes(name)),['wp_mainwp_child_backup_task']);
+  for(const mode of [null,0,1,'true',{},[]])assert.throws(()=>seopressFixtureTableNames(mode));
+  const before=withNativeBackupTable(operationalFrame()),after=withNativeBackupTable(withReplay(operationalFrame()));
+  assert.throws(()=>qualifySeopressOperationalChanges(before,after,42));
+  const result=qualifySeopressOperationalChanges(before,after,42,false,native);
+  assert.equal(result.tableCount,20);assert.equal(result.protectedTablesIdentical,true);
+  assert.deepEqual(result.rawTableFingerprintsBefore,before.tableFingerprints);
+  assert.deepEqual(result.rawTableFingerprintsAfter,after.tableFingerprints);
+  const warmup=warmupFrames();
+  assert.equal(qualifySeopressWarmup(withNativeBackupTable(warmup.before),withNativeBackupTable(warmup.after),native).result,'PASS');
+  for(const mutate of [
+    x=>{x.wp_unknown_table=x.wp_mainwp_child_backup_task;delete x.wp_mainwp_child_backup_task;},
+    x=>{delete x.wp_mainwp_child_backup_task;},
+    x=>{x.wp_unknown_table={rows:0,schema_sha256:hash,data_sha256:hash};},
+  ]){
+    const changed=structuredClone(after);mutate(changed.tableFingerprints);
+    assert.throws(()=>qualifySeopressOperationalChanges(before,changed,42,false,native));
+  }
+  for(const names of [native.filter(x=>x!=='wp_posts'),[...native,'wp_unknown_table'],native.map(x=>x==='wp_posts'?'other_posts':x)]){
+    assert.throws(()=>qualifySeopressOperationalChanges(before,after,42,false,names));
+  }
+  const changed=structuredClone(after);changed.tableFingerprints.wp_mainwp_child_backup_task.schema_sha256='b'.repeat(64);
+  assert.throws(()=>qualifySeopressOperationalChanges(before,changed,42,false,native),/SEOPRESS_PROTECTED_TABLE_MUTATION/);
+});
+test('native backup baseline proof is closed and must match the actual empty pinned schema inventory',()=>{
+  assert.equal(seopressNativeBackupSchemaProof(null),null);assert.equal(seopressNativeBackupSchemaProof(undefined),null);
+  for(const initial_state of ['absent','empty']){
+    const proof={...nativeBackupSchemaProof(),initial_state},validated=seopressNativeBackupSchemaProof(proof);
+    assert.deepEqual(validated,proof);assert.notEqual(validated,proof);
+    const x=sample();x.baseline.native_backup_schema=proof;
+    for(const set of [x.value.fingerprintsBefore,x.value.fingerprintsAfter])set.wp_mainwp_child_backup_task={rows:0,schema_sha256:hash,data_sha256:hash};
+    const qualified=qualifySeopressPreflight(x.value,x.baseline,x.source);
+    assert.deepEqual(qualified.tableNames,seopressFixtureTableNames(true));assert.deepEqual(qualified.nativeBackupSchema,proof);
+    for(const mutation of [
+      a=>{a.value.fingerprintsBefore.wp_mainwp_child_backup_task.rows=1;a.value.fingerprintsAfter.wp_mainwp_child_backup_task.rows=1;},
+      a=>{a.value.fingerprintsBefore.wp_mainwp_child_backup_task.schema_sha256='b'.repeat(64);a.value.fingerprintsAfter.wp_mainwp_child_backup_task.schema_sha256='b'.repeat(64);},
+      a=>{delete a.baseline.native_backup_schema;},
+      a=>{delete a.value.fingerprintsBefore.wp_mainwp_child_backup_task;delete a.value.fingerprintsAfter.wp_mainwp_child_backup_task;},
+    ]){
+      const bad=structuredClone(x);mutation(bad);assert.throws(()=>qualifySeopressPreflight(bad.value,bad.baseline,bad.source));
+    }
+  }
+  const running=sample();running.baseline.native_backup_schema=nativeBackupSchemaProof();
+  for(const set of [running.value.fingerprintsBefore,running.value.fingerprintsAfter])set.wp_mainwp_child_backup_task={rows:1,schema_sha256:hash,data_sha256:hash};
+  assert.throws(()=>qualifySeopressPreflight(running.value,running.baseline,running.source));
+  assert.equal(qualifySeopressPreflight(running.value,running.baseline,running.source,false).tableNames.length,20);
+  running.value.fingerprintsBefore.wp_mainwp_child_backup_task.schema_sha256='b'.repeat(64);
+  running.value.fingerprintsAfter.wp_mainwp_child_backup_task.schema_sha256='b'.repeat(64);
+  assert.throws(()=>qualifySeopressPreflight(running.value,running.baseline,running.source,false));
+  for(const change of [
+    {source_sha256:'b'.repeat(64)},{table:'wp_unknown_table'},{version:'1.2.1'},{initial_state:'nonempty'},{rows:1},
+    {column_count:13},{index_count:5},{engine:'MyISAM'},{columns_verified:false},{indexes_verified:false},
+    {version_nonautoload:false},{schema_sha256:'PRIVATE_SCHEMA_CANARY'},{extra:'PRIVATE_CONTENT_CANARY'},
+  ])assert.throws(()=>seopressNativeBackupSchemaProof({...nativeBackupSchemaProof(),...change}));
+});
+test('native diagnostic retains all20 baseline and preimage table hashes while default19 stays fixed',()=>{
+  const expectedTables=seopressFixtureTableNames(true),before=withNativeBackupTable(operationalFrame()),after=withNativeBackupTable(withReplay(operationalFrame()));
+  let observed=0;const diagnostic=nativeSeopressPreExecutionParity({expected:preExecutionMeasurement(),expectedTables,
+    observe:()=>++observed===1?before:after,measure:()=>preExecutionMeasurement(),
+    qualify:(a,b)=>qualifySeopressOperationalChanges(a,b,42,false,expectedTables)});
+  assert.throws(()=>diagnostic.run(),/SEOPRESS_READ_ONLY_PARITY_DIAGNOSTIC_STOP/);
+  assert.equal(diagnostic.evidence.noMutation.tableCount,20);assert.equal(diagnostic.evidence.noMutation.result,'PASS');
+  assert.deepEqual(Object.keys(diagnostic.evidence.tablesBefore).sort(),expectedTables);
+  assert.deepEqual(Object.keys(diagnostic.evidence.tablesAfter).sort(),expectedTables);
+  assert.deepEqual(diagnostic.evidence.tablesBefore.wp_mainwp_child_backup_task,before.tableFingerprints.wp_mainwp_child_backup_task);
+  assert.equal(diagnostic.evidence.providerExecutionDispatched,false);
+  const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes('tableCount: seopressQualification.tableNames.length'));
+  assert.equal(source.includes('tableCount:19'),false,'Recovery preimage must use the exact selected table inventory');
+});
+
+
+test('schema-only initializer refuses nonempty or nonbase input before install and verifies exact empty readback',()=>{
+  const seed=readFileSync(new URL('./runtime/seopress-editorial-child.php',import.meta.url),'utf8');
+  const start=seed.indexOf('function mrn_seopress_initialize_native_backup_schema() {'),end=seed.indexOf('\n}\n',start)+2;
+  assert.ok(start>0&&end>start);const original=seed.slice(start,end);
+  assert.equal(original.split('::instance()->install();').length,2);
+  assert.doesNotMatch(original,/\b(?:create_task|run_task|runner|wp_schedule_event|file_put_contents)\s*\(/);
+  const directory=mkdtempSync(join(tmpdir(),'mrn-native-schema-unit-'));chmodSync(directory,0o700);
+  const plugins=join(directory,'plugins'),folder=join(plugins,'mainwp-child','class');mkdirSync(folder,{recursive:true,mode:0o700});
+  const vendor=join(folder,'class-mainwp-child-backup-task.php'),copy=join(directory,'initializer.php');
+  // Synthetic source identity remapping exercises the real MRN custody/schema
+  // guards without executing vendor repair code or claiming MariaDB qualification.
+  const installer=String.raw`<?php namespace MainWP\Child;final class MainWP_Child_Backup_Task{public static $calls=0;public static function instance(){return new self();}public function install(){++self::$calls;$GLOBALS['wpdb']->installed=true;}}`;
+  const source=original.replace('99387fd7710c670dae9472529da732933ea1db24ee871952df1122a266f6b8a3',digest(installer));
+  assert.notEqual(source,original);writeFileSync(vendor,installer,{mode:0o600});writeFileSync(copy,'<?php\n'+source,{mode:0o600});
+  const columns=[
+    ['task_id','varchar(64)','NO','PRI',null,''],['phase','varchar(20)','NO','MUL','queued',''],
+    ['active_slot','tinyint(3) unsigned','YES','UNI',null,''],['restore_id','varchar(64)','YES','UNI',null,''],
+    ['type','varchar(20)','NO','','full',''],['sub_state','longtext','YES','',null,''],
+    ['started_at','datetime','YES','',null,''],['last_progress_at','datetime','YES','',null,''],
+    ['max_wall_clock_at','datetime','YES','',null,''],['resume_count','int(11)','NO','','0',''],
+    ['max_resumes','int(11)','NO','','6',''],['lease_owner','varchar(64)','YES','',null,''],
+    ['lease_expires_at','datetime','YES','',null,''],['version','bigint(20) unsigned','NO','','0',''],
+  ].map(row=>Object.fromEntries(['Field','Type','Null','Key','Default','Extra'].map((key,i)=>[key,row[i]])));
+  const indexes=[['PRIMARY','0','task_id'],['phase','1','phase'],['uniq_active_task','0','active_slot'],['uniq_restore_id','0','restore_id']]
+    .map(([Key_name,Non_unique,Column_name])=>({Key_name,Non_unique,Seq_in_index:'1',Column_name,Sub_part:null,Index_type:'BTREE',Collation:'A'}));
+  const program=String.raw`
+define('WP_PLUGIN_DIR',$argv[1]);define('ARRAY_A','ARRAY_A');define('ARRAY_N','ARRAY_N');
+$input=json_decode(stream_get_contents(STDIN),true);require WP_PLUGIN_DIR.'/mainwp-child/class/class-mainwp-child-backup-task.php';require$argv[2];
+function get_option($name){global$input;return$input['version']??'1.2.0';}
+class SyntheticSchemaDb{
+ public $prefix='wp_';public$options='wp_options';public$last_error='';public$installed=false;public$reads=[];
+ public function prepare($sql,...$args){return$sql;}
+ public function get_results($sql,$format=null){global$input;$this->reads[]=$sql;
+  if(strpos($sql,'SELECT TABLE_NAME')===0){if(($input['case']??'')==='db-error')$this->last_error='synthetic';
+   return($input['case']??'')==='absent'?[]:[['TABLE_NAME'=>'wp_mainwp_child_backup_task','TABLE_TYPE'=>($input['case']??'')==='view'?'VIEW':'BASE TABLE']];}
+  if(strpos($sql,'SHOW COLUMNS')===0)return$input['columns'];
+  if(strpos($sql,'SHOW INDEX')===0)return$input['indexes'];
+  if(strpos($sql,'SELECT option_value')===0)return[['option_value'=>$input['version']??'1.2.0','autoload'=>$input['autoload']??'off']];
+  throw new RuntimeException('SYNTHETIC_UNKNOWN_QUERY');
+ }
+ public function get_var($sql){global$input;$this->reads[]=$sql;
+  if(strpos($sql,'SELECT COUNT')===0)return(string)($this->installed?($input['afterRows']??0):($input['beforeRows']??0));
+  if(strpos($sql,'SELECT ENGINE')===0)return$input['engine']??'InnoDB';
+  throw new RuntimeException('SYNTHETIC_UNKNOWN_QUERY');
+ }
+ public function get_row($sql,$format=null){$this->reads[]=$sql;return['wp_mainwp_child_backup_task','CREATE TABLE synthetic_fixed_task_schema ENGINE=InnoDB'];}
+}
+$wpdb=new SyntheticSchemaDb();if(($input['case']??'')==='prefix')$wpdb->prefix='other_';
+$proof=null;$refused=false;try{$proof=mrn_seopress_initialize_native_backup_schema();}catch(Throwable$e){$refused=true;}
+foreach($wpdb->reads as$sql)if(!preg_match('/^(SELECT|SHOW) /',$sql))throw new RuntimeException('SYNTHETIC_WRITE_QUERY');
+echo json_encode(['refused'=>$refused,'installCalls'=>\MainWP\Child\MainWP_Child_Backup_Task::$calls,'proof'=>$proof,'readOnlyQueries'=>true,'taskOrBackupStarts'=>0,'vendorQualification'=>false]);
+`;
+  const run=change=>{
+    const input={case:'empty',columns:structuredClone(columns),indexes:structuredClone(indexes),...change};
+    const out=spawnSync('php',['-r',program,plugins,copy],{input:JSON.stringify(input),encoding:'utf8',timeout:10000,maxBuffer:65536});
+    assert.equal(out.status,0,out.stderr);assert.equal(out.stderr,'');return JSON.parse(out.stdout);
+  };
+  try{
+    for(const state of ['absent','empty']){
+      const result=run({case:state});assert.equal(result.refused,false);assert.equal(result.installCalls,1);
+      assert.equal(result.proof.initial_state,state);assert.equal(result.proof.rows,0);assert.equal(result.proof.column_count,14);
+      assert.equal(result.proof.index_count,4);assert.equal(result.proof.engine,'InnoDB');
+      assert.equal(result.proof.schema_sha256,digest('CREATE TABLE synthetic_fixed_task_schema ENGINE=InnoDB'));
+      assert.equal(result.taskOrBackupStarts,0);assert.equal(result.vendorQualification,false);assert.equal(result.readOnlyQueries,true);
+    }
+    for(const change of [{beforeRows:1},{case:'view'},{case:'prefix'},{case:'db-error'}]){
+      const result=run(change);assert.equal(result.refused,true);assert.equal(result.installCalls,0);
+    }
+    const badColumns=structuredClone(columns);badColumns[0].Type='varchar(65)';
+    const badIndexes=structuredClone(indexes);badIndexes[2].Non_unique='1';
+    for(const change of [{columns:badColumns},{indexes:badIndexes},{engine:'MyISAM'},{version:'1.2.1'},{autoload:'on'},{afterRows:1}]){
+      const result=run(change);assert.equal(result.refused,true);assert.equal(result.installCalls,1);assert.equal(result.taskOrBackupStarts,0);
+    }
+    writeFileSync(vendor,installer+'\n');const changed=run({});assert.equal(changed.refused,true);assert.equal(changed.installCalls,0);
+  }finally{rmSync(directory,{recursive:true,force:true});}
+});
+test('native schema fixture selection is explicit and initialization precedes baseline and protected preimage capture',()=>{
+  const seed=readFileSync(new URL('./runtime/seopress-editorial-child.php',import.meta.url),'utf8');
+  const mode=seed.indexOf("$native_schema_mode = getenv( 'MRN_SEOPRESS_NATIVE_BACKUP_SCHEMA' );");
+  const initialize=seed.indexOf("$native_backup_schema = '1' === $native_schema_mode ? mrn_seopress_initialize_native_backup_schema() : null;");
+  const baseline=seed.indexOf("$baseline_path = '/fixture-private/seopress-baseline.json';");
+  assert.ok(mode>0&&mode<initialize&&initialize<baseline);assert.ok(seed.includes("'native_backup_schema'        => $native_backup_schema"));
+  const path=fileURLToPath(new URL('./runtime/setup-seopress-editorial.py',import.meta.url));
+  const py="import ast,json,sys\ns=ast.parse(open(sys.argv[1]).read());found=[]\nfor n in ast.walk(s):\n if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='command' and n.args and any(isinstance(c,ast.Constant)and isinstance(c.value,str)and c.value=='MRN_SEOPRESS_NATIVE_BACKUP_SCHEMA='for c in ast.walk(n.args[0])):found.append(n.args[0])\nassert len(found)==1\nout=[]\nfor value in ['1','0',None]:\n env={} if value is None else {'MRN_EDITORIAL_PREVIEW_ONLY':value}\n out.append(eval(compile(ast.Expression(found[0]),'<fixed-fixture-mode>','eval'),{'env':env,'child_cli':'synthetic-child-cli'}))\nprint(json.dumps(out))";
+  const result=spawnSync('python3',['-c',py,path],{encoding:'utf8',timeout:10000,maxBuffer:65536});
+  assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');
+  const values=JSON.parse(result.stdout);assert.equal(values[0][3],'MRN_SEOPRESS_NATIVE_BACKUP_SCHEMA=0');
+  assert.equal(values[1][3],'MRN_SEOPRESS_NATIVE_BACKUP_SCHEMA=1');assert.equal(values[2][3],'MRN_SEOPRESS_NATIVE_BACKUP_SCHEMA=1');
+  assert.ok(values.every(args=>args.slice(0,3).join(',')==='docker,exec,-e'&&args[4]==='synthetic-child-cli'));
+  const main=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
+  assert.ok(main.includes('tableCount: seopressQualification.tableNames.length'));assert.ok(main.includes('readFrame(true)'));
+});
+
+
+test('default protected fixture leaves the temporary diagnostic disabled and preserves the normal recovery observer wiring',()=>{
+  const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
+  const start=source.indexOf('export async function nativeEditorialFixture('),end=source.indexOf('\nexport ',start+10);
+  assert.ok(start>0&&end>start);const fixture=source.slice(start,end);
+  const selected=/^  const seopressParityDiagnostic = (.*);$/m.exec(fixture);assert.ok(selected);
+  let helperCalls=0,readCalls=0,observerCalls=0,observed;
+  const value=runInNewContext('('+selected[1]+')',{
+    nativeSeopressPreExecutionParity(){helperCalls++;throw Error('Temporary diagnostic must not be constructed');},
+    measureParity(){readCalls++;throw Error('Extra read must not be invoked');},
+  });
+  assert.equal(value,null);assert.equal(helperCalls,0);assert.equal(readCalls,0);
+  assert.equal(fixture.includes('nativeSeopressPreExecutionParity('),false);assert.equal(fixture.includes('measureParity(true)'),false);
+  const observer=/^  const observeRecovery = (.*);$/m.exec(fixture);assert.ok(observer);
+  const sentinel=Object.freeze({constructorOnly:true}),site={},stats={},recovery={},progress=()=>{},beforeBackup=()=>{},cli=()=>{};
+  assert.equal(runInNewContext('('+observer[1]+')',{site,acf:false,stats,cli,seopressRecovery:recovery,
+    seopressProgress:progress,seopressBeforeBackup:beforeBackup,
+    nativeEditorialRecoveryObserver(options){observerCalls++;observed=options;return sentinel;}}),sentinel);
+  assert.equal(observerCalls,1);assert.equal(observed.site,site);assert.equal(observed.stats,stats);
+  assert.equal(observed.seopress,recovery);assert.equal(observed.seopressProgress,progress);
+  assert.equal(observed.seopressBeforeBackup,beforeBackup);assert.equal(Object.hasOwn(observed,'seopressBeforeExecute'),false);
+  assert.equal(helperCalls,0);assert.equal(readCalls,0);
 });

@@ -46,13 +46,19 @@ return static function ( $request ) {
 			$call->setAccessible( true ); }
 		return $call->invokeArgs( null, $arguments );
 	};
+	$native_schema_valid = static function ( $value ) {
+		return is_array( $value ) && count( $value ) === 13 && ! array_diff( array_keys( $value ), array( 'schema', 'source_sha256', 'table', 'version', 'initial_state', 'rows', 'column_count', 'index_count', 'engine', 'columns_verified', 'indexes_verified', 'version_nonautoload', 'schema_sha256' ) ) && ( $value['schema'] ?? null ) === 1 && ( $value['source_sha256'] ?? null ) === '99387fd7710c670dae9472529da732933ea1db24ee871952df1122a266f6b8a3' && ( $value['table'] ?? null ) === 'wp_mainwp_child_backup_task' && ( $value['version'] ?? null ) === '1.2.0' && in_array( $value['initial_state'] ?? null, array( 'absent', 'empty' ), true ) && ( $value['rows'] ?? null ) === 0 && ( $value['column_count'] ?? null ) === 14 && ( $value['index_count'] ?? null ) === 4 && ( $value['engine'] ?? null ) === 'InnoDB' && ( $value['columns_verified'] ?? null ) === true && ( $value['indexes_verified'] ?? null ) === true && ( $value['version_nonautoload'] ?? null ) === true && is_string( $value['schema_sha256'] ?? null ) && preg_match( '/^[a-f0-9]{64}$/D', $value['schema_sha256'] );
+	};
 	$base_fields      = array( 'site_id', 'site_url', 'operation_id', 'digest', 'target_id', 'sentinel_id', 'oauth_subject_sha256', 'google_subject_sha256' );
 	$hash_fields      = array( 'digest', 'oauth_subject_sha256', 'google_subject_sha256' );
 	try {
 		if ( ! is_array( $request ) ) {
 			$fail(); }
 		$mode   = $request['mode'] ?? null;
-		$fields = array_merge( array( 'mode' ), $base_fields, 'restore' === $mode ? array( 'nonce', 'snapshot_path', 'snapshot_sha256' ) : array() );
+		$native_schema = array_key_exists( 'native_backup_schema', $request ) ? $request['native_backup_schema'] : null;
+		if ( array_key_exists( 'native_backup_schema', $request ) && ! $native_schema_valid( $native_schema ) ) {
+			$fail(); }
+		$fields = array_merge( array( 'mode' ), $base_fields, 'restore' === $mode ? array( 'nonce', 'snapshot_path', 'snapshot_sha256' ) : array(), null !== $native_schema ? array( 'native_backup_schema' ) : array() );
 		if ( ! is_array( $request ) || ! in_array( $mode, array( 'capture', 'restore' ), true ) || count( $request ) !== count( $fields ) || array_diff( array_keys( $request ), $fields ) ) {
 			$fail(); }
 		foreach ( array( 'site_id', 'target_id', 'sentinel_id' ) as $field ) {
@@ -80,6 +86,9 @@ return static function ( $request ) {
 			$fail();
 		}
 		$suffixes  = array( 'commentmeta', 'comments', 'links', 'mainwp_child_changes_logs', 'mainwp_child_changes_meta', 'options', 'postmeta', 'posts', 'seopress_ai_conversations', 'seopress_content_analysis', 'seopress_seo_issues', 'seopress_significant_keywords', 'seopress_site_audit_history', 'term_relationships', 'term_taxonomy', 'termmeta', 'terms', 'usermeta', 'users' );
+		if ( null !== $native_schema ) {
+			$suffixes[] = 'mainwp_child_backup_task';
+		}
 		$read      = static function ( $select, $prefix ) use ( $request, $suffixes, $json, $fail ) {
 			if ( ! is_string( $prefix ) || ! preg_match( '/^[A-Za-z0-9_]{1,40}$/D', $prefix ) ) {
 				$fail(); }
@@ -94,7 +103,7 @@ return static function ( $request ) {
 				$suffixes
 			);
 			sort( $expected, SORT_STRING );
-			if ( $tables !== $expected || 19 !== count( $tables ) ) {
+			if ( $tables !== $expected || count( $suffixes ) !== count( $tables ) ) {
 				$fail(); }
 			$q        = static function ( $suffix ) use ( $prefix ) {
 				return chr( 96 ) . $prefix . $suffix . chr( 96 );
@@ -206,6 +215,11 @@ return static function ( $request ) {
 				'data'        => $captured['data'],
 				'summary'     => $summary,
 			);
+			if ( null !== $native_schema ) {
+				if ( 'wp_' !== $wpdb->prefix ) {
+					$fail(); }
+				$result['native_backup_schema'] = $native_schema;
+			}
 			if ( strlen( $json( $result ) ) > 8388608 ) {
 				$fail(); }
 		} else {
@@ -226,7 +240,7 @@ return static function ( $request ) {
 			if ( ! is_string( $raw ) || ! hash_equals( $request['snapshot_sha256'], hash( 'sha256', $raw ) ) ) {
 				$fail(); }
 			$before = json_decode( $raw, true, 32 );
-			if ( ! is_array( $before ) || count( $before ) !== 7 || array_diff( array_keys( $before ), array( 'schema', 'binding', 'captured_at', 'prefix', 'table_names', 'data', 'summary' ) ) || 1 !== $before['schema'] || $json( $binding ) !== $json( $before['binding'] ) || ! is_int( $before['captured_at'] ) || $before['captured_at'] > time() || $json( $summarize( $before['data'] ) ) !== $json( $before['summary'] ) ) {
+			if ( ! is_array( $before ) || count( $before ) !== ( null !== $native_schema ? 8 : 7 ) || array_diff( array_keys( $before ), array_merge( array( 'schema', 'binding', 'captured_at', 'prefix', 'table_names', 'data', 'summary' ), null !== $native_schema ? array( 'native_backup_schema' ) : array() ) ) || ( null !== $native_schema && ( 'wp_' !== ( $before['prefix'] ?? null ) || $json( $before['native_backup_schema'] ?? null ) !== $json( $native_schema ) ) ) || 1 !== $before['schema'] || $json( $binding ) !== $json( $before['binding'] ) || ! is_int( $before['captured_at'] ) || $before['captured_at'] > time() || $json( $summarize( $before['data'] ) ) !== $json( $before['summary'] ) ) {
 				$fail(); }
 			$stage  = 'claim';
 			$record = $reflect( 'MRN_MainWP_Content', 'record', array( $id ) );
@@ -266,7 +280,7 @@ return static function ( $request ) {
 			if ( is_wp_error( $artifact ) || $artifact !== $job['artifact'] || ! is_string( $archive ) || hash_file( 'sha256', $archive ) !== $artifact['sha256'] ) {
 				$fail(); }
 			$info = $reflect( 'MRN_MainWP_Native_DB_Recovery', 'archive_info', array( $archive, $request['site_url'] ) );
-			if ( is_wp_error( $info ) || ( $info['table_names'] ?? null ) !== $before['table_names'] || ( $info['table_prefix'] ?? null ) !== $before['prefix'] || 19 !== ( $info['table_count'] ?? null ) ) {
+			if ( is_wp_error( $info ) || ( $info['table_names'] ?? null ) !== $before['table_names'] || ( $info['table_prefix'] ?? null ) !== $before['prefix'] || count( $suffixes ) !== ( $info['table_count'] ?? null ) ) {
 				$fail(); }
 			$stage       = 'restore';
 			$store       = \MainWP\Dashboard\MainWP_Backup_Restore_Job_Store::instance();

@@ -108,9 +108,40 @@ const cacheWriters = {
   'theme_mods_mrn-qa-fixture':{function:'wp_get_custom_css_post',source:'theme.php',sourceSha256:seopressCoreSources['theme.php']},
   '_transient_wp_styles_for_blocks':{function:'wp_add_global_styles_for_blocks',source:'global-styles-and-settings.php',sourceSha256:seopressCoreSources['global-styles-and-settings.php']}
 };
-function frameCheck(frame) {
+const seopressBaseTables = Object.freeze(['wp_commentmeta','wp_comments','wp_links','wp_mainwp_child_changes_logs',
+  'wp_mainwp_child_changes_meta','wp_options','wp_postmeta','wp_posts','wp_seopress_ai_conversations',
+  'wp_seopress_content_analysis','wp_seopress_seo_issues','wp_seopress_significant_keywords','wp_seopress_site_audit_history',
+  'wp_term_relationships','wp_term_taxonomy','wp_termmeta','wp_terms','wp_usermeta','wp_users'].sort());
+
+export function seopressFixtureTableNames(nativeBackup = false) {
+  assert.equal(typeof nativeBackup, 'boolean');
+  return Object.freeze([...seopressBaseTables, ...(nativeBackup ? ['wp_mainwp_child_backup_task'] : [])].sort());
+}
+
+export function seopressNativeBackupSchemaProof(value) {
+  if (value === null || value === undefined) return null;
+  assert.ok(value && typeof value === 'object' && !Array.isArray(value));
+  assert.deepEqual(Object.keys(value).sort(), ['schema','source_sha256','table','version','initial_state','rows',
+    'column_count','index_count','engine','columns_verified','indexes_verified','version_nonautoload','schema_sha256'].sort());
+  assert.equal(value.schema, 1); assert.equal(value.source_sha256, '99387fd7710c670dae9472529da732933ea1db24ee871952df1122a266f6b8a3');
+  assert.equal(value.table, 'wp_mainwp_child_backup_task'); assert.equal(value.version, '1.2.0');
+  assert.ok(['absent','empty'].includes(value.initial_state)); assert.equal(value.rows, 0);
+  assert.equal(value.column_count, 14); assert.equal(value.index_count, 4); assert.equal(value.engine, 'InnoDB');
+  for (const key of ['columns_verified','indexes_verified','version_nonautoload']) assert.equal(value[key], true);
+  assert.match(value.schema_sha256, /^[a-f0-9]{64}$/);
+  return structuredClone(value);
+}
+
+function seopressExpectedTables(value) {
+  assert.ok(Array.isArray(value));
+  const native = value.includes('wp_mainwp_child_backup_task');
+  assert.deepEqual(value, seopressFixtureTableNames(native), 'SEOPRESS_EXPECTED_TABLE_INVENTORY');
+  return value;
+}
+
+function frameCheck(frame, expectedTables = seopressFixtureTableNames()) {
   seopressOptionSnapshot(frame.optionSnapshot);
-  const tables=Object.keys(frame.tableFingerprints).sort();assert.equal(tables.length,19);
+  const tables=Object.keys(frame.tableFingerprints).sort();assert.deepEqual(tables,seopressExpectedTables(expectedTables),'SEOPRESS_TABLE_INVENTORY');
   const options=tables.filter(x=>x.endsWith('_options'));assert.equal(options.length,1);
   assert.equal(frame.tableFingerprints[options[0]].rows,Object.keys(frame.optionSnapshot).length);
   assert.match(frame.optionSchema.templateSha256,/^[a-f0-9]{64}$/);
@@ -118,8 +149,8 @@ function frameCheck(frame) {
   for(const role of ['child','dashboard'])assert.ok(Array.isArray(frame.operationalJournal[role])&&frame.operationalJournal[role].length<=512);
   return options[0];
 }
-export function qualifySeopressWarmup(before,after) {
-  const options=frameCheck(before);assert.equal(frameCheck(after),options);
+export function qualifySeopressWarmup(before,after,expectedTables=seopressFixtureTableNames()) {
+  const options=frameCheck(before,expectedTables);assert.equal(frameCheck(after,expectedTables),options);
   assert.deepEqual(Object.keys(before.tableFingerprints).sort(),Object.keys(after.tableFingerprints).sort());
   for(const table of Object.keys(before.tableFingerprints))if(table!==options)assert.deepEqual(after.tableFingerprints[table],before.tableFingerprints[table],'SEOPRESS_WARMUP_PROTECTED_TABLE');
   assert.deepEqual(after.optionSchema,before.optionSchema);
@@ -144,9 +175,9 @@ export function qualifySeopressWarmup(before,after) {
   return {result:'PASS',scope:'prebaseline-genuine-frontend-cache-initialization',httpGetCount:1,
     sourceBytes:seopressCoreSources,before,after,changes:difference,onlyTwoLazyCacheRowsChanged:true};
 }
-export function qualifySeopressOperationalChanges(before,after,siteId,intervalOnly=false) {
+export function qualifySeopressOperationalChanges(before,after,siteId,intervalOnly=false,expectedTables=seopressFixtureTableNames()) {
   assert.equal(typeof intervalOnly,'boolean','SEOPRESS_INTERVAL_MODE');
-  const options=frameCheck(before);assert.equal(frameCheck(after),options);
+  const options=frameCheck(before,expectedTables);assert.equal(frameCheck(after,expectedTables),options);
   assert.deepEqual(Object.keys(after.tableFingerprints).sort(),Object.keys(before.tableFingerprints).sort());
   for(const table of Object.keys(before.tableFingerprints))if(table!==options)assert.deepEqual(after.tableFingerprints[table],before.tableFingerprints[table],'SEOPRESS_PROTECTED_TABLE_MUTATION');
   assert.deepEqual(after.optionSchema.templateSha256,before.optionSchema.templateSha256,'SEOPRESS_OPTIONS_SCHEMA_CHANGED');
@@ -218,10 +249,11 @@ export function qualifySeopressOperationalChanges(before,after,siteId,intervalOn
     rawTableFingerprintsBefore:before.tableFingerprints,rawTableFingerprintsAfter:after.tableFingerprints,
     optionSchemaBefore:before.optionSchema,optionSchemaAfter:after.optionSchema,operationalOptionDifferences:difference,
     authenticatedReplayRows:added,matchedNativeReturns:returned,allOldAndUnrelatedOptionsIdentical:true,
-    protectedTablesIdentical:true,tableCount:19};
+    protectedTablesIdentical:true,tableCount:expectedTables.length};
 }
 
-export function qualifySeopressPreflight(value, baseline, source) {
+export function qualifySeopressPreflight(value, baseline, source, requireEmptyNativeSchema = true) {
+  assert.equal(typeof requireEmptyNativeSchema,'boolean');
   if(value?.result!=='PASS')process.stderr.write(JSON.stringify({seopressFactoryDiagnostic:seopressPreflightFailure(value)})+'\n');
   assert.equal(value.result, 'PASS', 'SEOPRESS_FACTORY_REFUSED');
   assert.equal(value.sourceCommit, seopressProviderCommit);
@@ -231,7 +263,13 @@ export function qualifySeopressPreflight(value, baseline, source) {
   assert.equal(value.allTablesUnchanged, true);
   assert.deepEqual(value.fingerprintsBefore, value.fingerprintsAfter, 'SEOPRESS_PREFLIGHT_MUTATION');
   const tables = Object.keys(value.fingerprintsBefore).sort();
-  assert.ok(tables.length >= 19 && tables.length <= 120);
+  const nativeBackupSchema = seopressNativeBackupSchemaProof(baseline.native_backup_schema);
+  assert.deepEqual(tables,seopressFixtureTableNames(Boolean(nativeBackupSchema)),'SEOPRESS_PREFLIGHT_TABLE_INVENTORY');
+  if (nativeBackupSchema) {
+    const actual = value.fingerprintsBefore[nativeBackupSchema.table];
+    assert.equal(actual.schema_sha256,nativeBackupSchema.schema_sha256,'SEOPRESS_NATIVE_BACKUP_SCHEMA_DRIFT');
+    if (requireEmptyNativeSchema) assert.equal(actual.rows,0,'SEOPRESS_NATIVE_BACKUP_PREBASELINE_TASKS');
+  }
   for (const row of Object.values(value.fingerprintsBefore)) {
     assert.ok(Number.isSafeInteger(row.rows) && row.rows >= 0 && row.rows <= 50000);
     assert.match(row.schema_sha256, /^[a-f0-9]{64}$/); assert.match(row.data_sha256, /^[a-f0-9]{64}$/);
@@ -263,7 +301,7 @@ export function qualifySeopressPreflight(value, baseline, source) {
   const optionsTable=tables.filter(name=>name.endsWith('_options'));assert.equal(optionsTable.length,1);
   assert.equal(Object.keys(value.optionSnapshot).length,value.fingerprintsAfter[optionsTable[0]].rows);
   return { result: 'PASS', providerCommit: seopressProviderCommit, protectedEditingQualified: false,
-    exactNativeRecoveryPins: true, actualContext: value.context, tableNames: tables,
+    exactNativeRecoveryPins: true, actualContext: value.context, tableNames: tables, nativeBackupSchema,
     tableFingerprints: value.fingerprintsAfter, optionSnapshot:value.optionSnapshot, optionSchema:value.optionSchema, runtimeCoreSources:value.runtimeCoreSources, baselineSha256: digest(baseline),
     targetKeywordRows: value.prepared.target_count, unrelatedKeywordRows: value.prepared.row_count - value.prepared.target_count,
     readOnlyFactoryPreflight: true, allTablesUnchanged: true, providerSourceMapSha256: digest(source) };
@@ -368,6 +406,9 @@ export function seopressSnapshotCustodyReceipt(value,operationId,snapshotSha256,
 }
 
 export function createSeopressRecoveryObserver({ site, baseline, privateDirectory, runtimeCli, cli, privateExec, tableCount }) {
+  const nativeBackupSchema = seopressNativeBackupSchemaProof(baseline.native_backup_schema);
+  assert.equal(tableCount, seopressFixtureTableNames(Boolean(nativeBackupSchema)).length);
+  const schemaSelection = nativeBackupSchema ? { native_backup_schema: nativeBackupSchema } : {};
   const parent = lstatSync(privateDirectory);
   assert.ok(parent.isDirectory() && !parent.isSymbolicLink() && (parent.mode & 0o077) === 0 && parent.uid === process.getuid());
   assert.equal(runtimeCli,join(privateDirectory,'wp-fixture-cli'),'SEOPRESS_OWNED_DASHBOARD_CLI_REQUIRED');
@@ -385,10 +426,13 @@ export function createSeopressRecoveryObserver({ site, baseline, privateDirector
     capture(operation, actor) {
       const binding = seopressRecoveryBinding(site, baseline, operation, actor);
       assert.ok(!pending.has(operation.id), 'SEOPRESS_DUPLICATE_PREIMAGE');
-      const raw = Buffer.from(invoke({ mode: 'capture', ...binding }, true));
+      const raw = Buffer.from(invoke({ mode: 'capture', ...binding, ...schemaSelection }, true));
       assert.ok(raw.length > 0 && raw.length <= 1048576);
       const parsed = JSON.parse(raw);
       assert.equal(parsed.schema, 1); assert.deepEqual(parsed.binding, binding);
+      assert.deepEqual(parsed.table_names, seopressFixtureTableNames(Boolean(nativeBackupSchema)));
+      if (nativeBackupSchema) assert.deepEqual(parsed.native_backup_schema, nativeBackupSchema);
+      else assert.equal(Object.hasOwn(parsed, 'native_backup_schema'), false);
       const path = join(privateDirectory, `seopress-preimage-${operation.id}.json`);
       const remote = `/fixture-private/seopress-preimage-${operation.id}.json`;
       writeFileSync(path, raw, { mode: 0o600, flag: 'wx' });
@@ -416,7 +460,7 @@ export function createSeopressRecoveryObserver({ site, baseline, privateDirector
       const stat = lstatSync(record.path);
       assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1 && (stat.mode & 0o777) === 0o600 && stat.uid === process.getuid());
       assert.equal(digest(readFileSync(record.path)), record.snapshotSha256);
-      const proof = JSON.parse(invoke({ mode: 'restore', ...record.binding, nonce,
+      const proof = JSON.parse(invoke({ mode: 'restore', ...record.binding, ...schemaSelection, nonce,
         snapshot_path: record.remote, snapshot_sha256: record.snapshotSha256 }, false));
       return seopressRestoreReceipt(proof, record.binding, nonce, record.snapshotSha256, tableCount);
     },

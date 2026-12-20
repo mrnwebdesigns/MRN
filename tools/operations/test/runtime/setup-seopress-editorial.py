@@ -275,7 +275,7 @@ def main():
         command(['docker', 'exec', child_cli, 'wp', '--allow-root', 'plugin', 'activate', 'wp-seopress', 'wp-seopress-pro'])
         STAGE = 'prebaseline-public-state-and-sentinels'
         command(['docker', 'cp', str(base / 'seopress-editorial-child.php'), child_cli + ':/tmp/mrn-seopress-editorial-child.php'])
-        command(['docker', 'exec', child_cli, 'wp', '--allow-root', 'eval', "require '/tmp/mrn-seopress-editorial-child.php';"])
+        command(['docker', 'exec', '-e', 'MRN_SEOPRESS_NATIVE_BACKUP_SCHEMA=' + ('0' if env.get('MRN_EDITORIAL_PREVIEW_ONLY') == '1' else '1'), child_cli, 'wp', '--allow-root', 'eval', "require '/tmp/mrn-seopress-editorial-child.php';"])
         for name, source in [('mrn-seopress-helper.php', 'child/content-seopress-compat.php'),
                              ('mrn-seopress-posts.php', 'child/content-posts.php'),
                              ('mrn-content-parity.php', 'child/content-parity.php')]:

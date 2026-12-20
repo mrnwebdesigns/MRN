@@ -208,8 +208,24 @@ if ( ! class_exists( 'MRN_Seopress_Native_Task_Progress', false ) ) {
 		private static function state( $input, $snapshot, $config, $job, $task, $now, $ttl ) {
 			$binding = self::input( $input );
 			self::require_true( is_int( $now ) && is_int( $ttl ) && $ttl > 0 && $ttl <= 7200 );
+			$native = is_array( $snapshot ) && array_key_exists( 'native_backup_schema', $snapshot );
+			if ( $native ) {
+				$value = $snapshot['native_backup_schema'];
+				self::require_true( is_array( $value ) && count( $value ) === 13 && ! array_diff( array_keys( $value ), array( 'schema', 'source_sha256', 'table', 'version', 'initial_state', 'rows', 'column_count', 'index_count', 'engine', 'columns_verified', 'indexes_verified', 'version_nonautoload', 'schema_sha256' ) ) && ( $value['schema'] ?? null ) === 1 && ( $value['source_sha256'] ?? null ) === '99387fd7710c670dae9472529da732933ea1db24ee871952df1122a266f6b8a3' && ( $value['table'] ?? null ) === 'wp_mainwp_child_backup_task' && ( $value['version'] ?? null ) === '1.2.0' && in_array( $value['initial_state'] ?? null, array( 'absent', 'empty' ), true ) && ( $value['rows'] ?? null ) === 0 && ( $value['column_count'] ?? null ) === 14 && ( $value['index_count'] ?? null ) === 4 && ( $value['engine'] ?? null ) === 'InnoDB' && ( $value['columns_verified'] ?? null ) === true && ( $value['indexes_verified'] ?? null ) === true && ( $value['version_nonautoload'] ?? null ) === true && is_string( $value['schema_sha256'] ?? null ) && preg_match( '/^[a-f0-9]{64}$/D', $value['schema_sha256'] ) );
+				self::require_true( ( $snapshot['prefix'] ?? null ) === 'wp_' );
+			}
 			$fields = array( 'schema', 'binding', 'captured_at', 'prefix', 'table_names', 'data', 'summary' );
-			self::require_true( is_array( $snapshot ) && count( $snapshot ) === 7 && ! array_diff( array_keys( $snapshot ), $fields ) && 1 === $snapshot['schema'] && self::binding_json( $binding ) === self::binding_json( $snapshot['binding'] ) && is_int( $snapshot['captured_at'] ) && $snapshot['captured_at'] > 0 && $snapshot['captured_at'] <= $now && $now - $snapshot['captured_at'] < $ttl && is_string( $snapshot['prefix'] ) && preg_match( '/^[A-Za-z0-9_]{1,40}$/D', $snapshot['prefix'] ) && is_array( $snapshot['table_names'] ) && count( $snapshot['table_names'] ) === 19 && is_array( $snapshot['data'] ) && is_array( $snapshot['summary'] ) );
+			if ( $native ) {
+				$fields[] = 'native_backup_schema';
+			}
+			self::require_true( is_array( $snapshot ) && count( $snapshot ) === count( $fields ) && ! array_diff( array_keys( $snapshot ), $fields ) && 1 === $snapshot['schema'] && self::binding_json( $binding ) === self::binding_json( $snapshot['binding'] ) && is_int( $snapshot['captured_at'] ) && $snapshot['captured_at'] > 0 && $snapshot['captured_at'] <= $now && $now - $snapshot['captured_at'] < $ttl && is_string( $snapshot['prefix'] ) && preg_match( '/^[A-Za-z0-9_]{1,40}$/D', $snapshot['prefix'] ) && is_array( $snapshot['table_names'] ) && count( $snapshot['table_names'] ) === ( $native ? 20 : 19 ) && is_array( $snapshot['data'] ) && is_array( $snapshot['summary'] ) );
+			$suffixes = array( 'commentmeta', 'comments', 'links', 'mainwp_child_changes_logs', 'mainwp_child_changes_meta', 'options', 'postmeta', 'posts', 'seopress_ai_conversations', 'seopress_content_analysis', 'seopress_seo_issues', 'seopress_significant_keywords', 'seopress_site_audit_history', 'term_relationships', 'term_taxonomy', 'termmeta', 'terms', 'usermeta', 'users' );
+			if ( $native ) {
+				$suffixes[] = 'mainwp_child_backup_task';
+			}
+			$expected_tables = array_map( static function ( $suffix ) use ( $snapshot ) { return $snapshot['prefix'] . $suffix; }, $suffixes );
+			sort( $expected_tables, SORT_STRING );
+			self::require_true( $snapshot['table_names'] === $expected_tables );
 			self::require_true( is_array( $config ) && is_int( $config['task_id'] ?? null ) && $config['task_id'] > 0 && in_array( $config['url'] ?? null, array( self::CHILD, self::CHILD . '/' ), true ) && is_string( $config['fingerprint'] ?? null ) && preg_match( '/^[a-f0-9]{64}$/D', $config['fingerprint'] ) );
 			self::require_true( is_array( $job ) && ( $job['site_id'] ?? null ) === $input['site_id'] && ( $job['url'] ?? null ) === $config['url'] && ( $job['task_id'] ?? null ) === $config['task_id'] && ( $job['fingerprint'] ?? null ) === $config['fingerprint'] && is_int( $job['requested_at'] ?? null ) && $job['requested_at'] >= $snapshot['captured_at'] && $job['requested_at'] <= $now && $now - $job['requested_at'] < $ttl && is_int( $job['baseline_run'] ?? null ) && $job['baseline_run'] >= 0 && is_int( $job['started_at'] ?? null ) && $job['started_at'] > $job['baseline_run'] && $job['started_at'] >= $job['requested_at'] && $job['started_at'] <= $now );
 			self::require_true( is_object( $task ) && self::integer( $task->id ?? null ) === $config['task_id'] && 'db' === ( $task->type ?? null ) && 'manual' === ( $task->schedule ?? null ) && empty( $task->groups ) && empty( $task->template ) && empty( $task->paused ) && empty( $task->run_cancel ) && empty( $task->backup_errors ) && self::integer( $task->last_run ?? null ) === $job['started_at'] );
