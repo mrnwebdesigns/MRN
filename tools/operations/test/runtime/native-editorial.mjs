@@ -505,7 +505,31 @@ export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopres
           assert.match(operation?.id ?? '', /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/, 'EDITORIAL_RECOVERY_OPERATION_REQUIRED');
           assert.match(operation?.digest ?? '', /^[a-f0-9]{64}$/, 'EDITORIAL_RECOVERY_DIGEST_REQUIRED');
           session.authorize();
-          if (seopress) assert.equal(request.arguments.site_id, site.site_id, 'SEOPRESS_BACKUP_SITE_MISMATCH');
+          if (seopress) {
+            if (request.name !== toolNames.contentExecute || acf) {
+              assert.equal(request.arguments.site_id, site.site_id, 'SEOPRESS_BACKUP_SITE_MISMATCH');
+            } else {
+              assert.equal(session.siteId, site.site_id, 'SEOPRESS_EXECUTION_RESOLVED_SITE_MISMATCH');
+              assert.equal(session.target?.url, site.site_url, 'SEOPRESS_EXECUTION_TARGET_MISMATCH');
+              assert.deepEqual(Object.keys(request.arguments).sort(), ['backup_receipt','confirm','operation_id','reviewed_digest']);
+              assert.equal(request.arguments.operation_id, operation.id, 'SEOPRESS_EXECUTION_OPERATION_MISMATCH');
+              assert.equal(request.arguments.reviewed_digest, operation.digest, 'SEOPRESS_EXECUTION_DIGEST_MISMATCH');
+              assert.equal(request.arguments.confirm, true);
+              const receipt = request.arguments.backup_receipt;
+              assert.ok(receipt && typeof receipt === 'object' && !Array.isArray(receipt));
+              assert.deepEqual(Object.keys(receipt).sort(), ['nonce','receipt','site_id']);
+              assert.equal(receipt.site_id, site.site_id, 'SEOPRESS_EXECUTION_RECEIPT_SITE_MISMATCH');
+              const selected = [...backups.entries()].filter(([, binding]) => binding.operation === operation.id);
+              assert.equal(selected.length, 1, 'SEOPRESS_EXECUTION_UNIQUE_BACKUP_REQUIRED');
+              const [nonce, binding] = selected[0];
+              assert.equal(binding.siteId, site.site_id, 'SEOPRESS_EXECUTION_BACKUP_SITE_MISMATCH');
+              assert.equal(binding.subject, session.actor.subject, 'SEOPRESS_EXECUTION_BACKUP_ACTOR_MISMATCH');
+              assert.equal(binding.digest, operation.digest, 'SEOPRESS_EXECUTION_BACKUP_DIGEST_MISMATCH');
+              assert.equal(receipt.nonce, nonce, 'SEOPRESS_EXECUTION_BACKUP_NONCE_MISMATCH');
+              assert.ok(typeof binding.receipt === 'string' && binding.receipt.length > 0, 'SEOPRESS_EXECUTION_COMPLETE_BACKUP_REQUIRED');
+              assert.equal(receipt.receipt, binding.receipt, 'SEOPRESS_EXECUTION_BACKUP_RECEIPT_MISMATCH');
+            }
+          }
         }
         if (request.name === toolNames.backupStatus) {
           const binding = backups.get(request.arguments.nonce);
@@ -531,8 +555,20 @@ export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopres
         if (request.name === toolNames.backup) stats.recovery.boundary = 'backup-dispatch';
         phase = 'original-call';
         const result = await original(request, schema, settings);
-        if (request.name === toolNames.backup) { phase = 'backup-payload'; const x = payload(result); assert.equal(x.provider, 'mainwp-native'); assert.equal(x.site_id, site.site_id); assert.ok(!backups.has(x.nonce)); backups.set(x.nonce, { subject: session.actor.subject, operation: operation.id, digest: operation.digest, ...(seopress ? { snapshotSha256 } : {}) }); stats.backups++; stats.recovery.backupStarts++; stats.recovery.boundary = 'backup-started'; }
-        if (request.name === toolNames.backupStatus) { phase = 'status-payload'; const x = payload(result); assert.equal(backups.get(x.nonce)?.subject, session.actor.subject); }
+        if (request.name === toolNames.backup) { phase = 'backup-payload'; const x = payload(result); assert.equal(x.provider, 'mainwp-native'); assert.equal(x.site_id, site.site_id); assert.ok(!backups.has(x.nonce)); backups.set(x.nonce, { subject: session.actor.subject, operation: operation.id, digest: operation.digest, ...(seopress ? { snapshotSha256, siteId: x.site_id } : {}) }); stats.backups++; stats.recovery.backupStarts++; stats.recovery.boundary = 'backup-started'; }
+        if (request.name === toolNames.backupStatus) {
+          phase = 'status-payload';
+          const x = payload(result);
+          assert.equal(backups.get(x.nonce)?.subject, session.actor.subject);
+          if (seopress) {
+            assert.equal(x.site_id, site.site_id, 'SEOPRESS_BACKUP_STATUS_SITE_MISMATCH');
+            assert.equal(x.nonce, request.arguments.nonce, 'SEOPRESS_BACKUP_STATUS_NONCE_MISMATCH');
+            if (x.status === 'complete') {
+              assert.ok(typeof x.receipt === 'string' && x.receipt.length > 0 && x.receipt.length <= 2048, 'SEOPRESS_BACKUP_STATUS_RECEIPT_REQUIRED');
+              backups.get(x.nonce).receipt = x.receipt;
+            }
+          }
+        }
         if (request.name === (acf ? toolNames.editExecute : toolNames.contentExecute)) {
           phase = 'apply-payload';
           const x = payload(result); assert.equal(x.state, 'completed');
@@ -558,7 +594,8 @@ export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopres
       } catch (error) {
         if (seopress) {
           try {
-            const tracked = backups.get(request.arguments?.nonce);
+            const receipt = request.arguments?.backup_receipt;
+            const tracked = backups.get(request.arguments?.nonce ?? receipt?.nonce);
             const classes = ['Error','AssertionError','SyntaxError','TypeError','RangeError','ReferenceError','AggregateError'];
             const codes = ['ERR_ASSERTION','ENOENT','EACCES','ETIMEDOUT','ENOBUFS','ERR_CHILD_PROCESS_STDIO_MAXBUFFER'];
             process.stderr.write(JSON.stringify({ seopressRecoveryBoundaryWitness: {
@@ -566,7 +603,12 @@ export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopres
               operationPresent: operation !== null && operation !== undefined,
               operationIdValid: /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(operation?.id ?? ''),
               operationDigestValid: /^[a-f0-9]{64}$/.test(operation?.digest ?? ''),
-              requestSiteMatches: request.arguments?.site_id === site.site_id,
+              requestSiteMatches: (requestKind === 'content-execute' ? receipt?.site_id : request.arguments?.site_id) === site.site_id,
+              sessionSiteMatches: session.siteId === site.site_id,
+              sessionTargetMatches: typeof site.site_url === 'string' && session.target?.url === site.site_url,
+              requestOperationMatches: typeof operation?.id === 'string' && request.arguments?.operation_id === operation.id,
+              requestDigestMatches: typeof operation?.digest === 'string' && request.arguments?.reviewed_digest === operation.digest,
+              backupReceiptMatches: typeof tracked?.receipt === 'string' && tracked.receipt.length > 0 && receipt?.receipt === tracked.receipt,
               trackedBindingPresent: tracked !== null && tracked !== undefined,
               trackedSubjectMatches: tracked !== null && tracked !== undefined && tracked.subject === session.actor?.subject,
               trackedOperationMatches: tracked !== null && tracked !== undefined && tracked.operation === operation?.id,

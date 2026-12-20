@@ -11,6 +11,7 @@ import {runInNewContext} from 'node:vm';
 import {nativeEditorialRecoveryObserver,nativeSeopressTaskProgressPhp,nativeSeopressTaskProgressWitness,editorialFailure} from './runtime/native-editorial.mjs';
 import {MainwpSession,toolNames} from '../src/mainwp.mjs';
 import {ContentWorkflow} from '../src/content-workflow.mjs';
+import {contentSchemas} from '../src/content-contract.mjs';
 
 const helper=fileURLToPath(new URL('./runtime/seopress-native-task-progress.php',import.meta.url));
 const sha=value=>createHash('sha256').update(value).digest('hex');
@@ -297,7 +298,7 @@ function wiredRecovery({captureSha='d'.repeat(64),failProgress=false,failBootstr
     if(request.name===toolNames.backupStatus)return json({site_id:42,nonce:request.arguments.nonce,status:'running'});
     throw Error('UNEXPECTED_SYNTHETIC_TOOL');
   }};
-  const observe=nativeEditorialRecoveryObserver({site:{site_id:42},acf:false,stats,
+  const observe=nativeEditorialRecoveryObserver({site:{site_id:42,site_url:'https://child.fixture.example.invalid'},acf:false,stats,
     cli(){throw Error('BROAD_CRON_FORBIDDEN');},
     seopress:{capture(op,who){events.push({capture:{op:{...op},who:{...who}}});return {snapshotSha256:captureSha};}},
     seopressBeforeBackup(){events.push('pinned-bootstrap-verified');if(failBootstrap)throw Error('SYNTHETIC_BOOTSTRAP_REFUSED');},
@@ -810,27 +811,30 @@ test('progress witness uses only exact bounded local source frames and withholds
 
 
 const boundaryKeys=['schema','requestKind','phase','operationPresent','operationIdValid','operationDigestValid','requestSiteMatches',
-  'trackedBindingPresent','trackedSubjectMatches','trackedOperationMatches','trackedDigestMatches','exceptionClass','exceptionCode'].sort();
+  'trackedBindingPresent','trackedSubjectMatches','trackedOperationMatches','trackedDigestMatches','sessionSiteMatches','sessionTargetMatches',
+  'requestOperationMatches','requestDigestMatches','backupReceiptMatches','exceptionClass','exceptionCode'].sort();
 function boundaryFixture({seopress=true}={}){
   const op={id:'12345678-1234-4123-8123-123456789abc',digest:'a'.repeat(64)};
   const actor={subject:'PRIVATE_SUBJECT_CANARY',googleSubject:'PRIVATE_GOOGLE_CANARY'},events=[],stats={backups:0,claims:0};
-  const nonce='0123456789ab',result=body=>({content:[{type:'text',text:JSON.stringify(body)}]});
+  const nonce='0123456789ab',receipt='PRIVATE_RECEIPT_CANARY',result=body=>({content:[{type:'text',text:JSON.stringify(body)}]});
   const response={
     [toolNames.backup]:()=>result({provider:'mainwp-native',site_id:42,nonce}),
-    [toolNames.backupStatus]:()=>result({site_id:42,nonce,status:'running'}),
+    [toolNames.backupStatus]:()=>result({site_id:42,nonce,status:'complete',receipt}),
     [toolNames.contentExecute]:()=>result({state:'completed'}),
   };
   const audit={actor:actor.subject,google_sub:actor.googleSubject,digest:op.digest,state:'completed',
     recovery:{provider:'mainwp-native',evidence_sha256:'b'.repeat(64),object_reference:'c'.repeat(64),restore_reference:'d'.repeat(64)}};
   const behavior={authorize(){},capture(){return {snapshotSha256:'e'.repeat(64)};},progress(){},
     before(){},restore(){return {synthetic:true};},cli(){return JSON.stringify(audit);}};
-  const session={actor,contentOperation:op,authorize(){return behavior.authorize();},
+  const session={actor,contentOperation:op,siteId:42,target:{url:'https://child.fixture.example.invalid'},authorize(){return behavior.authorize();},
     async callTool(...args){events.push({receiver:this,args});return (response[args[0].name]??(()=>result({synthetic:true})))();}};
-  nativeEditorialRecoveryObserver({site:{site_id:42},acf:false,stats,cli:(...args)=>behavior.cli(...args),
+  nativeEditorialRecoveryObserver({site:{site_id:42,site_url:'https://child.fixture.example.invalid'},acf:false,stats,cli:(...args)=>behavior.cli(...args),
     ...(seopress?{seopress:{capture:(...args)=>behavior.capture(...args),restore:(...args)=>behavior.restore(...args)},
       seopressBeforeBackup:()=>behavior.before(),seopressProgress:(...args)=>behavior.progress(...args)}:{})})(session);
-  const request=(name,args={})=>({name,arguments:{site_id:42,...args}});
-  return {session,events,stats,response,behavior,audit,op,actor,nonce,result,request};
+  const request=(name,args={})=>({name,arguments:name===toolNames.contentExecute?
+    {operation_id:op.id,reviewed_digest:op.digest,confirm:true,backup_receipt:{site_id:42,nonce,receipt},...args}:
+    {site_id:42,...args}});
+  return {session,events,stats,response,behavior,audit,op,actor,nonce,receipt,result,request};
 }
 async function captureBoundary(run,{observerThrows=false}={}){
   const frames=[],original=process.stderr.write;let value,error,failed=false;
@@ -850,7 +854,7 @@ function closedBoundary(frame){
     'backup-payload','status-payload','apply-payload','claim-readback','archive-restore'].includes(frame.phase));
   for(const name of boundaryKeys.filter(key=>!['schema','requestKind','phase','exceptionClass','exceptionCode'].includes(key)))
     assert.equal(typeof frame[name],'boolean');
-  assert.doesNotMatch(JSON.stringify(frame),/PRIVATE_(?:SUBJECT|GOOGLE|MESSAGE|STDOUT|STDERR|PATH|STACK|CODE|CLASS|NONCE|DIGEST)_CANARY|operation_id|site_id|stdout|stderr|stack/);
+  assert.doesNotMatch(JSON.stringify(frame),/PRIVATE_(?:SUBJECT|GOOGLE|MESSAGE|STDOUT|STDERR|PATH|STACK|CODE|CLASS|NONCE|DIGEST|RECEIPT|OPERATION)_CANARY|operation_id|site_id|stdout|stderr|stack/);
 }
 test('outer recovery witness preserves original arguments, receiver, results and successful backup/status/apply paths',async()=>{
   const f=boundaryFixture(),schema={syntheticSchema:true},settings={syntheticSettings:true},requests=[];
@@ -890,8 +894,9 @@ test('outer recovery witness locates every existing guarded boundary without exp
   for(const [phase,kind,change,name,args]of cases){
     const f=boundaryFixture();
     if(name!==toolNames.backup)await f.session.callTool(f.request(toolNames.backup));
+    if(name===toolNames.contentExecute)await f.session.callTool(f.request(toolNames.backupStatus,{nonce:f.nonce}));
     change(f);
-    const callArgs={nonce:f.nonce,operation_id:f.op.id,...args};
+    const callArgs={...(name===toolNames.contentExecute?{operation_id:f.op.id}:{nonce:f.nonce,operation_id:f.op.id}),...args};
     const observed=await captureBoundary(()=>f.session.callTool(f.request(name,callArgs)));
     assert.equal(observed.failed,true);assert.equal(observed.frames.length,1);
     const frame=observed.frames[0];closedBoundary(frame);assert.equal(frame.phase,phase);assert.equal(frame.requestKind,kind);
@@ -909,9 +914,11 @@ test('outer recovery witness rethrows exact original errors at authorization, ca
     const f=boundaryFixture(),original=Object.assign(Error('PRIVATE_MESSAGE_CANARY'),{
       code:'PRIVATE_CODE_CANARY',stdout:'PRIVATE_STDOUT_CANARY',stderr:'PRIVATE_STDERR_CANARY'});
     if(name===toolNames.backupStatus||name===toolNames.contentExecute)await f.session.callTool(f.request(toolNames.backup));
+    if(name===toolNames.contentExecute)await f.session.callTool(f.request(toolNames.backupStatus,{nonce:f.nonce}));
     if(method==='call')f.response[name]=()=>{throw original;};
     else f.behavior[method]=()=>{throw original;};
-    const observed=await captureBoundary(()=>f.session.callTool(f.request(name,{nonce:f.nonce,operation_id:f.op.id})));
+    const args=name===toolNames.contentExecute?{operation_id:f.op.id}:{nonce:f.nonce,operation_id:f.op.id};
+    const observed=await captureBoundary(()=>f.session.callTool(f.request(name,args)));
     assert.equal(observed.failed,true);assert.equal(observed.error,original);assert.equal(observed.frames.length,1);
     const frame=observed.frames[0];closedBoundary(frame);assert.equal(frame.phase,phase);
     assert.equal(frame.exceptionClass,'Error');assert.equal(frame.exceptionCode,'withheld');
@@ -941,4 +948,120 @@ test('outer recovery witness retains strict tracked match flags, fixed error enu
   legacy.behavior.authorize=()=>{throw error;};
   const unchanged=await captureBoundary(()=>legacy.session.callTool(legacy.request(toolNames.backup)));
   assert.equal(unchanged.error,error);assert.deepEqual(unchanged.frames,[]);
+});
+
+
+async function completeBoundaryBackup(f){
+  await f.session.callTool(f.request(toolNames.backup));
+  await f.session.callTool(f.request(toolNames.backupStatus,{nonce:f.nonce}));
+}
+test('SEOPress core execute accepts the unchanged four-key application schema and exact completed-status receipt',async()=>{
+  const f=boundaryFixture();await completeBoundaryBackup(f);let readbacks=0,restores=0;
+  const originalCli=f.behavior.cli;f.behavior.cli=(...args)=>{readbacks++;return originalCli(...args);};
+  f.behavior.restore=(...args)=>{
+    restores++;assert.equal(args[0],f.op);assert.equal(args[1],f.nonce);assert.equal(args[2],f.actor);
+    return {synthetic:true};
+  };
+  const request=f.request(toolNames.contentExecute),schema={closed:true},settings={unchanged:true};
+  // Use the unchanged application contract consumed by contentCall, rather
+  // than adding fixture-only keys to make the recovery wrapper pass.
+  request.arguments=contentSchemas['execute-content-change-v1'].input.parse(request.arguments);
+  assert.throws(()=>contentSchemas['execute-content-change-v1'].input.parse({...request.arguments,site_id:42}));
+  assert.deepEqual(Object.keys(request.arguments).sort(),['backup_receipt','confirm','operation_id','reviewed_digest']);
+  assert.deepEqual(Object.keys(request.arguments.backup_receipt).sort(),['nonce','receipt','site_id']);
+  assert.equal(Object.hasOwn(request.arguments,'site_id'),false);
+  assert.equal(request.arguments.backup_receipt.receipt,f.receipt);
+  const response=f.result({state:'completed'});f.response[toolNames.contentExecute]=()=>response;
+  const observed=await captureBoundary(()=>f.session.callTool(request,schema,settings));
+  assert.equal(observed.failed,false);assert.equal(observed.value,response);assert.deepEqual(observed.frames,[]);
+  const event=f.events.at(-1);assert.equal(event.receiver,f.session);assert.equal(event.args[0],request);
+  assert.equal(event.args[1],schema);assert.equal(event.args[2],settings);
+  assert.equal(readbacks,1);assert.equal(restores,1);assert.equal(f.stats.recovery.verifiedClaims,1);
+});
+test('SEOPress execute rejects target, operation, actor and receipt mismatches before the original application call',async()=>{
+  const cases=[
+    f=>{f.session.siteId=43;},
+    f=>{f.session.target.url='https://other.fixture.example.invalid';},
+    f=>{f.session.target={};},
+    (f,r)=>{r.arguments.operation_id='87654321-1234-4123-8123-123456789abc';},
+    (f,r)=>{r.arguments.reviewed_digest='f'.repeat(64);},
+    (f,r)=>{r.arguments.confirm=false;},
+    (f,r)=>{r.arguments.confirm='true';},
+    f=>{f.session.actor={...f.actor,subject:'PRIVATE_OTHER_SUBJECT_CANARY'};},
+    f=>{f.session.contentOperation={...f.op,digest:'f'.repeat(64)};},
+    f=>{f.session.contentOperation={...f.op,id:'87654321-1234-4123-8123-123456789abc'};},
+    (f,r)=>{r.arguments.site_id=42;},
+    (f,r)=>{r.arguments.nonce=f.nonce;},
+    (f,r)=>{r.arguments.extra='PRIVATE_EXTRA_CANARY';},
+    (f,r)=>{delete r.arguments.confirm;},
+    (f,r)=>{r.arguments.backup_receipt.site_id=43;},
+    (f,r)=>{r.arguments.backup_receipt.nonce='ffffffffffff';},
+    (f,r)=>{r.arguments.backup_receipt.receipt='PRIVATE_OTHER_RECEIPT_CANARY';},
+    (f,r)=>{r.arguments.backup_receipt.receipt=Buffer.from(f.receipt);},
+    (f,r)=>{r.arguments.backup_receipt.extra='PRIVATE_EXTRA_CANARY';},
+    (f,r)=>{delete r.arguments.backup_receipt.site_id;},
+    (f,r)=>{r.arguments.backup_receipt=null;},
+    (f,r)=>{r.arguments.backup_receipt=[];},
+  ];
+  for(const change of cases){
+    const f=boundaryFixture();await completeBoundaryBackup(f);const before=f.events.length;
+    const request=f.request(toolNames.contentExecute);change(f,request);
+    const observed=await captureBoundary(()=>f.session.callTool(request));
+    assert.equal(observed.failed,true);assert.equal(observed.frames.length,1);
+    const frame=observed.frames[0];closedBoundary(frame);assert.equal(frame.phase,'operation-bind');
+    assert.equal(frame.requestKind,'content-execute');assert.equal(f.events.length,before);
+    assert.equal(f.stats.claims,0);assert.equal(f.stats.recovery.verifiedClaims,0);
+    assert.doesNotMatch(JSON.stringify(frame),/PRIVATE_(?:EXTRA|OTHER_RECEIPT)_CANARY/);
+  }
+});
+test('SEOPress execute refuses missing, running or ambiguous backup evidence without weakening status validation',async()=>{
+  for(const mode of ['no-backup','no-status','running','duplicate-operation']){
+    const f=boundaryFixture();
+    if(mode!=='no-backup')await f.session.callTool(f.request(toolNames.backup));
+    if(mode==='running'){
+      f.response[toolNames.backupStatus]=()=>f.result({site_id:42,nonce:f.nonce,status:'running',receipt:f.receipt});
+      await f.session.callTool(f.request(toolNames.backupStatus,{nonce:f.nonce}));
+    }
+    if(mode==='duplicate-operation'){
+      await f.session.callTool(f.request(toolNames.backupStatus,{nonce:f.nonce}));
+      f.response[toolNames.backup]=()=>f.result({provider:'mainwp-native',site_id:42,nonce:'ffffffffffff'});
+      await f.session.callTool(f.request(toolNames.backup));
+    }
+    const before=f.events.length,observed=await captureBoundary(()=>f.session.callTool(f.request(toolNames.contentExecute)));
+    assert.equal(observed.failed,true);assert.equal(observed.frames.length,1);closedBoundary(observed.frames[0]);
+    assert.equal(observed.frames[0].phase,'operation-bind');assert.equal(f.events.length,before);assert.equal(f.stats.claims,0);
+    assert.equal(observed.frames[0].backupReceiptMatches,mode==='duplicate-operation');
+  }
+  const invalid=[
+    {site_id:43,nonce:'0123456789ab',status:'complete',receipt:'PRIVATE_RECEIPT_CANARY'},
+    {site_id:42,nonce:'ffffffffffff',status:'complete',receipt:'PRIVATE_RECEIPT_CANARY'},
+    {site_id:42,nonce:'0123456789ab',status:'complete'},
+    {site_id:42,nonce:'0123456789ab',status:'complete',receipt:''},
+    {site_id:42,nonce:'0123456789ab',status:'complete',receipt:'x'.repeat(2049)},
+    {site_id:42,nonce:'0123456789ab',status:'complete',receipt:{private:'PRIVATE_RECEIPT_CANARY'}},
+  ];
+  for(const body of invalid){
+    const f=boundaryFixture();await f.session.callTool(f.request(toolNames.backup));
+    f.response[toolNames.backupStatus]=()=>f.result(body);
+    const status=await captureBoundary(()=>f.session.callTool(f.request(toolNames.backupStatus,{nonce:f.nonce})));
+    assert.equal(status.failed,true);assert.equal(status.frames.length,1);closedBoundary(status.frames[0]);
+    assert.equal(status.frames[0].phase,'status-payload');
+    const before=f.events.length,execution=await captureBoundary(()=>f.session.callTool(f.request(toolNames.contentExecute)));
+    assert.equal(execution.failed,true);assert.equal(f.events.length,before);assert.equal(f.stats.claims,0);
+    assert.equal(execution.frames[0].backupReceiptMatches,false);closedBoundary(execution.frames[0]);
+  }
+});
+test('SEOPress execute cannot reuse another operation native receipt and never emits receipt bytes',async()=>{
+  const first=boundaryFixture(),second=boundaryFixture();await completeBoundaryBackup(first);
+  second.response[toolNames.backup]=()=>second.result({provider:'mainwp-native',site_id:42,nonce:'ffffffffffff'});
+  second.response[toolNames.backupStatus]=()=>second.result({site_id:42,nonce:'ffffffffffff',status:'complete',receipt:'PRIVATE_OTHER_RECEIPT_CANARY'});
+  await second.session.callTool(second.request(toolNames.backup));
+  await second.session.callTool(second.request(toolNames.backupStatus,{nonce:'ffffffffffff'}));
+  const request=first.request(toolNames.contentExecute);
+  request.arguments.backup_receipt={site_id:42,nonce:'ffffffffffff',receipt:'PRIVATE_OTHER_RECEIPT_CANARY'};
+  const before=first.events.length,observed=await captureBoundary(()=>first.session.callTool(request));
+  assert.equal(observed.failed,true);assert.equal(first.events.length,before);assert.equal(observed.frames.length,1);
+  closedBoundary(observed.frames[0]);assert.equal(observed.frames[0].trackedBindingPresent,false);
+  assert.equal(observed.frames[0].backupReceiptMatches,false);
+  assert.doesNotMatch(JSON.stringify(observed.frames),/PRIVATE_OTHER_RECEIPT_CANARY|PRIVATE_RECEIPT_CANARY/);
 });
