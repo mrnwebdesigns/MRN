@@ -176,6 +176,15 @@ with tempfile.TemporaryDirectory() as d:
   if args[:4]==['docker','exec','--user','0:0'] and args[-1]==m.task_progress_private_root():
    assert args[4]=='mrn-api-1-1-cli'
    return json.dumps(initialized).encode()
+  if m.STAGE.endswith('-owner-initialize'):
+   assert args[:4]==['docker','exec','--user','0:0'] and args[5:7]==['php','-r']
+   assert "$root_uid=0;$root_gid=0;"in args[7]and"lchown($p,$root_uid)"in args[7]and"lchgrp($p,$root_gid)"in args[7]
+   assert "posix_geteuid()!==0"in args[7]and"posix_getegid()!==0"in args[7]
+   kind='bootstrap' if m.STAGE=='protected-shared-bootstrap-owner-initialize' else 'helper'
+   expected=hashlib.sha256(boot[0].encode()).hexdigest() if kind=='bootstrap' else sha
+   before={'dev':1,'ino':2,'mode':0o100644,'nlink':1,'uid':m.os.getuid(),'gid':m.os.getgid()}
+   after={**before,'uid':0,'gid':0}
+   return json.dumps({'result':'PASS','file':kind,'before':before,'after':after,'source_sha256':expected,'actor_uid':0,'actor_gid':0,'ownership_only_changed':True}).encode()
   if args[:2]==['docker','cp'] and args[2].endswith('task-progress-bootstrap.php'):
    boot.append(pathlib.Path(args[2]).read_text())
   if args[:2]==['docker','exec'] and args[3]=='sha256sum':
@@ -191,8 +200,14 @@ with tempfile.TemporaryDirectory() as d:
  captured=io.StringIO()
  with contextlib.redirect_stdout(captured):
   m.stage_task_progress(p.parent,private,'mrn-api-1-1-wp','mrn-api-1-1-cli')
- assert json.loads(captured.getvalue())=={'seopress_private_root_initialized':initialized}
- assert len(calls)==14 and len(stages)==len(set(stages))
+ frames=[json.loads(line)for line in captured.getvalue().splitlines()]
+ assert frames[0]=={'seopress_private_root_initialized':initialized}and len(frames)==4
+ assert [frame['seopress_public_copy_initialized']['role']for frame in frames[1:]]==['http-helper','cli-helper','shared-bootstrap']
+ assert len(calls)==17 and stages==[
+  'protected-private-root-initialize','protected-http-helper-copy','protected-http-helper-mode','protected-http-helper-hash','protected-http-helper-owner-initialize',
+  'protected-cli-helper-copy','protected-cli-helper-mode','protected-cli-helper-hash','protected-cli-helper-owner-initialize',
+  'protected-http-bootstrap-copy','protected-http-bootstrap-mode','protected-http-bootstrap-hash','protected-cli-bootstrap-mode','protected-cli-bootstrap-hash',
+  'protected-shared-bootstrap-owner-initialize','protected-http-helper-readability','protected-cli-private-readability']
  assert stages[0]=='protected-private-root-initialize' and stages[-1]=='protected-cli-private-readability'
  assert all(stage.startswith('protected-') for stage in stages)
  assert all(('mrn-api-1-1-wp:' in x[3] or 'mrn-api-1-1-cli:' in x[3])for x in calls if x[1]=='cp')
@@ -210,7 +225,7 @@ with tempfile.TemporaryDirectory() as d:
  with contextlib.redirect_stdout(io.StringIO()):
   try:m.stage_task_progress(p.parent,private,'mrn-api-1-1-wp','mrn-api-1-1-cli');raise AssertionError('copy hash ignored')
   except ValueError:assert m.STAGE=='protected-http-helper-hash'
- expected_stages=stages[:14]
+ expected_stages=stages[:17]
  for failed_at,expected in enumerate(expected_stages):
   index=[0]
   def refused(args,timeout=120,public_probe=False):
@@ -516,4 +531,69 @@ test('only the exact protected web probe emits validated closed subprocess diagn
   const result=spawnSync('python3',['-c',py,file],{encoding:'utf8',timeout:10000,maxBuffer:65536});
   assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');
   assert.deepEqual(JSON.parse(result.stdout),{originalDelegation:true,strictFailure:true,closedRedaction:true,noGenericCommandDump:true});
+});
+
+
+test('only pinned ordinary public copies can be initialized, preserving inode mode links and source bytes',()=>{
+  const file=fileURLToPath(new URL('./runtime/setup-seopress-editorial.py',import.meta.url));
+  const bytes='SYNTHETIC_PINNED_PUBLIC_COPY',digest=sha(bytes),uid=process.getuid(),gid=process.getgid();
+  const py=[
+    'import importlib.util,json,pathlib,sys',
+    'p=pathlib.Path(sys.argv[1]);spec=importlib.util.spec_from_file_location("setup",p)',
+    'm=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)',
+    'paths=["/tmp/mrn-seopress-native-task-progress.php","/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php"]',
+    'for values in [("/tmp/unknown.php",sys.argv[2],1,1),(paths[0],"wrong",1,1),(paths[0],sys.argv[2],True,1),(paths[0],sys.argv[2],1,-1)]:',
+    ' try:m.task_progress_public_copy(*values);raise AssertionError("Unknown copy input accepted")',
+    ' except ValueError:pass',
+    'def no_call(*args,**kwargs):raise AssertionError("Invalid role reached Docker")',
+    'for role,path in [("unknown",paths[0]),("http-helper",paths[1]),("shared-bootstrap",paths[0])]:',
+    ' try:m.initialize_task_progress_copy(no_call,"mrn-api-1-1-wp",path,sys.argv[2],role);raise AssertionError("Role/path mismatch accepted")',
+    ' except ValueError:pass',
+    'programs=[m.task_progress_public_copy(path,sys.argv[2],int(sys.argv[3]),int(sys.argv[4]))for path in paths]',
+    'for program in programs:',
+    ' assert "lchown($p,$root_uid)"in program and "lchgrp($p,$root_gid)"in program',
+    ' assert "chown($p,0)"not in program and "chmod("not in program and "mkdir("not in program',
+    'print(json.dumps(programs))',
+  ].join('\n');
+  const captured=spawnSync('python3',['-c',py,file,digest,String(uid),String(gid)],{encoding:'utf8',timeout:10000,maxBuffer:65536});
+  assert.equal(captured.status,0,captured.stderr);assert.equal(captured.stderr,'');
+  const programs=JSON.parse(captured.stdout),directory=mkdtempSync(join(tmpdir(),'mrn-public-copy-'));chmodSync(directory,0o700);
+  const copy=join(directory,'public.php');writeFileSync(copy,bytes,{mode:0o644});chmodSync(copy,0o644);
+  const locate=program=>program.replaceAll('/tmp/mrn-seopress-native-task-progress.php',copy)
+    .replaceAll('/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php',copy)
+    .replace('posix_geteuid()!==0','posix_geteuid()!=='+uid).replace('posix_getegid()!==0','posix_getegid()!=='+gid)
+    .replace('$root_uid=0;$root_gid=0;','$root_uid='+uid+';$root_gid='+gid+';');
+  const run=(program,marker='1')=>spawnSync('php',['-r',program],{env:{...process.env,MRN_DISPOSABLE_API_FIXTURE:marker},encoding:'utf8',timeout:10000,maxBuffer:65536});
+  const assertRefused=program=>{const result=run(program);assert.notEqual(result.status,0);assert.equal(result.stdout,'');assert.match(result.stderr,/SEOPRESS_NATIVE_PUBLIC_COPY_REFUSED/);};
+  try{
+    // Real filesystem checks use only the current test identity. This proves
+    // guards/idempotence, not a cross-UID transfer; hosted1001->root0 remains
+    // an explicitly pending native gate.
+    const initial=lstatSync(copy);
+    for(const[i,source]of programs.entries()){
+      const result=run(locate(source));assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');
+      const proof=JSON.parse(result.stdout);assert.equal(proof.result,'PASS');assert.equal(proof.file,i===0?'helper':'bootstrap');
+      assert.equal(proof.actor_uid,uid);assert.equal(proof.actor_gid,gid);assert.equal(proof.source_sha256,digest);assert.equal(proof.ownership_only_changed,true);
+      for(const key of['dev','ino','mode','nlink','uid','gid'])assert.equal(proof.before[key],proof.after[key]);
+      assert.doesNotMatch(result.stdout,/SYNTHETIC_PINNED_PUBLIC_COPY|mrn-public-copy-/);
+    }
+    const program=locate(programs[0]);
+    assert.equal(readFileSync(copy,'utf8'),bytes);
+    for(const key of['dev','ino','mode','nlink','uid','gid','size','mtimeMs'])assert.equal(lstatSync(copy)[key],initial[key]);
+    for(const mode of[0o600,0o666,0o4755]){chmodSync(copy,mode);assertRefused(program);assert.equal(lstatSync(copy).mode&0o7777,mode);}
+    chmodSync(copy,0o644);
+    assertRefused(program.replace('posix_geteuid()!=='+uid,'posix_geteuid()!=='+(uid+1)));
+    assertRefused(program.replace('posix_getegid()!=='+gid,'posix_getegid()!=='+(gid+1)));
+    const foreignRoot=program.replace('$root_uid='+uid+';$root_gid='+gid+';','$root_uid='+(uid+2)+';$root_gid='+(gid+2)+';');
+    assertRefused(foreignRoot.replace('$source_uid='+uid+';','$source_uid='+(uid+1)+';'));
+    assertRefused(foreignRoot.replace('$source_gid='+gid+';','$source_gid='+(gid+1)+';'));
+    assert.notEqual(run(program,'0').status,0);
+    const hard=join(directory,'hard');linkSync(copy,hard);assertRefused(program);assert.equal(lstatSync(copy).nlink,2);unlinkSync(hard);
+    const aliasTarget=join(directory,'target');writeFileSync(aliasTarget,bytes,{mode:0o644});chmodSync(aliasTarget,0o644);
+    const targetBefore=lstatSync(aliasTarget);unlinkSync(copy);symlinkSync(aliasTarget,copy);assertRefused(program);assert.deepEqual(lstatSync(aliasTarget),targetBefore);unlinkSync(copy);
+    writeFileSync(copy,'SYNTHETIC_CHANGED_PUBLIC_COPY',{mode:0o644});chmodSync(copy,0o644);assertRefused(program);assert.equal(readFileSync(copy,'utf8'),'SYNTHETIC_CHANGED_PUBLIC_COPY');
+    unlinkSync(copy);mkdirSync(copy,{mode:0o755});const sentinel=join(copy,'sentinel');writeFileSync(sentinel,'SYNTHETIC_UNRELATED',{mode:0o600});
+    const dirBefore=lstatSync(copy);assertRefused(program);assert.equal(readFileSync(sentinel,'utf8'),'SYNTHETIC_UNRELATED');
+    for(const key of['dev','ino','mode','nlink','uid','gid'])assert.equal(lstatSync(copy)[key],dirBefore[key]);
+  }finally{rmSync(directory,{recursive:true,force:true});}
 });

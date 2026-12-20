@@ -133,6 +133,57 @@ def task_progress_probe_failure(result):
         'classifications': classifications, 'witness': witness}}), file=sys.stderr)
 
 
+
+def task_progress_public_copy(path, sha256, source_uid, source_gid):
+    """Root only an exact pinned public fixture copy, with non-following calls."""
+    need(path in ['/tmp/mrn-seopress-native-task-progress.php',
+                  '/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php']
+         and re.fullmatch(r'[a-f0-9]{64}', sha256)
+         and type(source_uid) is int and 0 <= source_uid <= 4294967295
+         and type(source_gid) is int and 0 <= source_gid <= 4294967295)
+    name = 'helper' if path.startswith('/tmp/') else 'bootstrap'
+    return ("$p='" + path + "';$expected='" + sha256 + "';$source_uid=" + str(source_uid)
+            + ";$source_gid=" + str(source_gid) + ";$name='" + name + "';" + """
+$root_uid=0;$root_gid=0;
+$refuse=static function(){throw new RuntimeException('SEOPRESS_NATIVE_PUBLIC_COPY_REFUSED');};
+if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!function_exists('posix_geteuid')||posix_geteuid()!==0||!function_exists('posix_getegid')||posix_getegid()!==0||!function_exists('lchown')||!function_exists('lchgrp'))$refuse();
+clearstatcache(true,$p);$s=lstat($p);
+if(!is_array($s)||is_link($p)||($s['mode']&0170000)!==0100000||$s['nlink']!==1||($s['mode']&07777)!==0644
+||!(($s['uid']===$root_uid&&$s['gid']===$root_gid)||($s['uid']===$source_uid&&$s['gid']===$source_gid))||hash_file('sha256',$p)!==$expected)$refuse();
+$keys=array('dev','ino','mode','nlink','uid','gid');$before=array_intersect_key($s,array_flip($keys));
+if(($s['uid']!==$root_uid&&!lchown($p,$root_uid))||($s['gid']!==$root_gid&&!lchgrp($p,$root_gid)))$refuse();
+clearstatcache(true,$p);$after=lstat($p);
+if(!is_array($after)||is_link($p)||($after['mode']&0170000)!==0100000||$after['uid']!==$root_uid||$after['gid']!==$root_gid)$refuse();
+foreach(array('dev','ino','mode','nlink')as$key)if($after[$key]!==$s[$key])$refuse();
+if(hash_file('sha256',$p)!==$expected)$refuse();
+echo json_encode(array('result'=>'PASS','file'=>$name,'before'=>$before,'after'=>array_intersect_key($after,array_flip($keys)),
+'source_sha256'=>$expected,'actor_uid'=>posix_geteuid(),'actor_gid'=>posix_getegid(),'ownership_only_changed'=>true));""")
+
+
+def initialize_task_progress_copy(run, container, path, sha256, role):
+    """The three existing copies are the entire ownership-initialization scope."""
+    need(role in ['http-helper', 'cli-helper', 'shared-bootstrap']
+         and path == ('/tmp/mrn-seopress-native-task-progress.php' if role.endswith('helper')
+                      else '/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php'))
+    source_uid, source_gid = os.getuid(), os.getgid()
+    result = json.loads(run('protected-' + role + '-owner-initialize',
+                            ['docker', 'exec', '--user', '0:0', container, 'php', '-r',
+                             task_progress_public_copy(path, sha256, source_uid, source_gid)]))
+    need(isinstance(result, dict) and set(result) == {'result', 'file', 'before', 'after', 'source_sha256', 'actor_uid', 'actor_gid', 'ownership_only_changed'}
+         and result['result'] == 'PASS' and result['ownership_only_changed'] is True
+         and type(result['actor_uid']) is int and result['actor_uid'] == 0
+         and type(result['actor_gid']) is int and result['actor_gid'] == 0
+         and result['source_sha256'] == sha256 and result['file'] == ('helper' if role.endswith('helper') else 'bootstrap'))
+    for state in ['before', 'after']:
+        need(isinstance(result[state], dict) and set(result[state]) == {'dev', 'ino', 'mode', 'nlink', 'uid', 'gid'}
+             and all(type(value) is int and value >= 0 for value in result[state].values())
+             and result[state]['mode'] == 0o100644 and result[state]['nlink'] == 1)
+    need((result['before']['uid'], result['before']['gid']) in [(0, 0), (source_uid, source_gid)]
+         and result['after']['uid'] == 0 and result['after']['gid'] == 0
+         and all(result['before'][key] == result['after'][key] for key in ['dev', 'ino', 'mode', 'nlink']))
+    print(json.dumps({'seopress_public_copy_initialized': {'role': role, **result}}))
+
+
 def stage_task_progress(base, private, dashboard_http, dashboard_cli):
     """Stage only fixture infrastructure; never Child/profile/product sources."""
     def run(stage, args):
@@ -160,6 +211,7 @@ def stage_task_progress(base, private, dashboard_http, dashboard_cli):
         run('protected-' + role + '-helper-copy', ['docker', 'cp', str(source), container + ':' + name])
         run('protected-' + role + '-helper-mode', ['docker', 'exec', container, 'chmod', '644', name])
         need(run('protected-' + role + '-helper-hash', ['docker', 'exec', container, 'sha256sum', name]).decode().split()[0] == helper_sha256)
+        initialize_task_progress_copy(run, container, name, helper_sha256, role + '-helper')
     driver_bootstrap = private / 'task-progress-bootstrap.php'
     driver_bootstrap.write_text(task_progress_bootstrap(helper_sha256))
     name = '/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php'
@@ -168,6 +220,7 @@ def stage_task_progress(base, private, dashboard_http, dashboard_cli):
     for role, container in [('http', dashboard_http), ('cli', dashboard_cli)]:
         run('protected-' + role + '-bootstrap-mode', ['docker', 'exec', container, 'chmod', '644', name])
         need(run('protected-' + role + '-bootstrap-hash', ['docker', 'exec', container, 'sha256sum', name]).decode().split()[0] == bootstrap_sha256)
+    initialize_task_progress_copy(run, dashboard_http, name, bootstrap_sha256, 'shared-bootstrap')
     # Each container has its own /tmp; prove both independent fixed copies and
     # the shared public bootstrap from the actual web/CLI execution identities.
     probe = "$paths=array('/tmp/mrn-seopress-native-task-progress.php','/var/www/html/wp-content/mu-plugins/mrn-seopress-native-task-progress.php');foreach($paths as$i=>$p){$s=lstat($p);if(!is_array($s)||!is_file($p)||is_link($p)||$s['uid']!==0||$s['nlink']!==1||($s['mode']&0777)!==0644||!is_readable($p)||hash_file('sha256',$p)!==$argv[$i+1])throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_CUSTODY_REFUSED');}echo 'PASS';"
