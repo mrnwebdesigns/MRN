@@ -6,7 +6,7 @@ import { createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, unlinkSync, lstatSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { Worker } from 'node:worker_threads';
 import https from 'node:https';
 import { digest } from '../../src/contracts.mjs';
@@ -18,7 +18,7 @@ import { payload, toolNames } from '../../src/mainwp.mjs';
 import { acfScalar } from '../../src/content.mjs';
 import { nativeProfileCapturePhp } from './native-content.mjs';
 import seopressSupervisor from './native-seopress-supervisor.cjs';
-import { seopressProviderCommit, seopressPublicToggle, seopressRuntimeSources, nativeSeopressPreflightPhp, qualifySeopressPreflight, qualifySeopressWarmup, qualifySeopressOperationalChanges, seopressDashboardCli, createSeopressRecoveryObserver, seopressRecoveryBinding, captureSeopressEnrollment, recordSeopressForward } from './native-seopress.mjs';
+import { seopressProviderCommit, seopressPublicToggle, seopressRuntimeSources, nativeSeopressPreflightPhp, qualifySeopressPreflight, qualifySeopressWarmup, qualifySeopressOperationalChanges, createSeopressRecoveryObserver, seopressRecoveryBinding, captureSeopressEnrollment, recordSeopressForward } from './native-seopress.mjs';
 import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedProducer, nativeProtectedAcfEnrollment, stageNativeProtectedAcfProfile, nativeProtectedSeopressEnrollment, stageNativeProtectedSeopressProfile, nativeProtectedSeopressRuntimeRunner } from './native-protected-editorial.mjs';
 export const nativeEditorialParityProjectionPhp = `if(($v["success"]??false)!==true){echo wp_json_encode(array("success"=>false,"stage"=>in_array($v["stage"]??null,array("input","activation","core","extensions","roots","render_options","metadata","encoding"),true)?$v["stage"]:"withheld"));return;}$c=static function($x)use(&$c){if(is_array($x)){if(array_keys($x)!==range(0,count($x)-1))ksort($x,SORT_STRING);foreach($x as&$y)$y=$c($y);}return $x;};$h=array();foreach(($v["manifest"]??array())as$k=>$x)$h[$k]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));foreach(($v["manifest"]["render_options"]??array())as$x)$h["render_options:".$x["key"]]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));$meta=array();foreach(($v["manifest"]["target_meta"]??array())as$x)$meta[hash("sha256",wp_json_encode($x["key"],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS))]=array("sha256"=>hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS)),"types"=>array_column($x["values"],"type"));echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null,"sections"=>$h,"metadata"=>(object)$meta,"runtime"=>array("extensions"=>array_column($v["manifest"]["php_extensions"],"name"),"languagePresent"=>array_values(array_filter($v["manifest"]["render_options"],static function($x){return $x["key"]==="WPLANG";}))[0]["present"])));`;
 const origin = 'https://child.fixture.example.invalid';
@@ -244,14 +244,12 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     const stat=lstatSync(profileFile);assert.ok(stat.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size<=48*1048576);
     assert.ok(readFileSync(profileFile).equals(profileBytes),'NATIVE_PROTECTED_RENDERER_DRIFT');
   } else writeFileSync(profileFile, profileBytes, { flag: 'wx', mode: 0o600 });
-  const measureParity = () => JSON.parse(cli(`$s=MRN_MainWP_Operations_API::get_website(${site.site_id});$t=php_strip_whitespace(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/child/content-parity.php');$o=json_decode(base64_decode('${Buffer.from(JSON.stringify(renderOptions)).toString('base64')}',true),true);$code='$f=(static function(){'.substr($t,5).'})();$v=$f(${capture.post_id},'.var_export($o,true).');'.base64_decode('${Buffer.from(nativeEditorialParityProjectionPhp).toString('base64')}',true).'';$ref=wp_generate_uuid4();$r=MRN_MainWP_Code_Transport::fetch($s,array('action'=>'run_snippet_v2','request'=>wp_json_encode(array('protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_editorial_parity','type'=>'R','code'=>$code))));if(is_wp_error($r)||($r['request_ref']??null)!==$ref||($r['status']??null)!=='succeeded'||!empty($r['output_truncated'])){$d=array('status'=>is_array($r)&&in_array($r['status']??null,array('succeeded','failed'),true)?$r['status']:'other','reference_matches'=>is_array($r)&&($r['request_ref']??null)===$ref,'truncated'=>is_array($r)&&!empty($r['output_truncated']),'output_bytes'=>is_array($r)&&is_string($r['output']??null)?strlen($r['output']):0,'provider_error'=>is_wp_error($r)&&in_array($r->get_error_code(),array('mrn_code_signing_guard','mrn_mainwp_connection_missing','mrn_mainwp_child_exception','mrn_mainwp_child_response','mrn_mainwp_child_error'),true)?$r->get_error_code():null);fwrite(STDERR,wp_json_encode(array('editorialParityTransport'=>$d))."\n");throw new RuntimeException('Signed parity refused');}$v=json_decode($r['output'],true);if(($v['success']??false)!==true){fwrite(STDERR,wp_json_encode(array('editorialParityMeasurement'=>array('stage'=>in_array($v['stage']??null,array('input','activation','core','extensions','roots','render_options','metadata','encoding'),true)?$v['stage']:'withheld')))."\n");throw new RuntimeException('Parity unavailable');}echo wp_json_encode($v);`).trim());
+  const measureParity = (diagnostic = false) => JSON.parse(cli(`$s=MRN_MainWP_Operations_API::get_website(${site.site_id});$t=php_strip_whitespace(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/child/content-parity.php');$o=json_decode(base64_decode('${Buffer.from(JSON.stringify(renderOptions)).toString('base64')}',true),true);$code='$f=(static function(){'.substr($t,5).'})();$v=$f(${capture.post_id},'.var_export($o,true).');'.base64_decode('${Buffer.from(nativeEditorialParityProjectionPhp).toString('base64')}',true).'';$ref=wp_generate_uuid4();$r=MRN_MainWP_Code_Transport::fetch($s,array('action'=>'run_snippet_v2','request'=>wp_json_encode(array('protocol_version'=>2,'request_ref'=>$ref,'slug'=>'mrn_editorial_parity','type'=>'R','code'=>$code))));if(is_wp_error($r)||($r['request_ref']??null)!==$ref||($r['status']??null)!=='succeeded'||!empty($r['output_truncated'])){$d=array('status'=>is_array($r)&&in_array($r['status']??null,array('succeeded','failed'),true)?$r['status']:'other','reference_matches'=>is_array($r)&&($r['request_ref']??null)===$ref,'truncated'=>is_array($r)&&!empty($r['output_truncated']),'output_bytes'=>is_array($r)&&is_string($r['output']??null)?strlen($r['output']):0,'provider_error'=>is_wp_error($r)&&in_array($r->get_error_code(),array('mrn_code_signing_guard','mrn_mainwp_connection_missing','mrn_mainwp_child_exception','mrn_mainwp_child_response','mrn_mainwp_child_error'),true)?$r->get_error_code():null);fwrite(STDERR,wp_json_encode(array('editorialParityTransport'=>$d))."\n");throw new RuntimeException('Signed parity refused');}$v=json_decode($r['output'],true);if(($v['success']??false)!==true){if(${diagnostic ? 'true' : 'false'}){echo wp_json_encode(array('success'=>false,'stage'=>in_array($v['stage']??null,array('input','activation','core','extensions','roots','render_options','metadata','encoding'),true)?$v['stage']:'withheld'));return;}fwrite(STDERR,wp_json_encode(array('editorialParityMeasurement'=>array('stage'=>in_array($v['stage']??null,array('input','activation','core','extensions','roots','render_options','metadata','encoding'),true)?$v['stage']:'withheld')))."\n");throw new RuntimeException('Parity unavailable');}echo wp_json_encode($v);`).trim());
   let parityMeasurement = measureParity();
   if(ssh){
     const measured=JSON.parse(readFileSync(join(privateDirectory,'ssh-parity.json')));
     if(measured.sha256!==parityMeasurement.sha256)process.stderr.write(JSON.stringify({editorialSshParityDifference:{sections:editorialParityFailure(parityMeasurement.sections,measured.sections,seopress),runtime:editorialRuntimeDifference(parityMeasurement.runtime,measured.runtime)}})+'\n');
   }
-  const seopressProfileDiagnostic = seopress && protectedQa && process.env.MRN_EDITORIAL_PREVIEW_ONLY !== '1'
-    ? nativeSeopressProfileDiagnostic({ site, postId: capture.post_id, parityMeasurement, runtimeCli, privateDirectory, privateExec }) : null;
   const parity = parityMeasurement.sha256;
   assert.ok(editorialParityFailure(parityMeasurement.sections, parityMeasurement.sections,seopress));
   assert.match(parity, /^[a-f0-9]{64}$/);
@@ -390,9 +388,13 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     const sha = digest(readFileSync(new URL('./seopress-native-task-progress.php', import.meta.url)));
     assert.equal(cli(`$p='/tmp/mrn-seopress-native-task-progress.php';$s=lstat($p);if(!is_array($s)||!is_file($p)||is_link($p)||$s['uid']!==0||$s['nlink']!==1||($s['mode']&0777)!==0644||hash_file('sha256',$p)!=='${sha}'||!class_exists('MRN_Seopress_Native_Task_Progress',false)||(new ReflectionClass('MRN_Seopress_Native_Task_Progress'))->getFileName()!==$p||MRN_Seopress_Native_Task_Progress::install()!==true)throw new RuntimeException('SEOPRESS_NATIVE_TASK_PROGRESS_BOOTSTRAP_REFUSED');echo 'PASS';`), 'PASS');
   } : null;
-  const observeRecovery = nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress: seopressRecovery, seopressProgress, seopressBeforeBackup });
+  const seopressParityDiagnostic = seopressRecovery && protectedQa
+    ? nativeSeopressPreExecutionParity({ expected: parityMeasurement, observe: observeSeopressOptions,
+      measure: () => measureParity(true), qualify: (before, after) => qualifySeopressOperationalChanges(before, after, site.site_id) }) : null;
+  const observeRecovery = nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress: seopressRecovery, seopressProgress, seopressBeforeBackup,
+    seopressBeforeExecute: seopressParityDiagnostic ? () => seopressParityDiagnostic.run() : null });
 
-  return { site, profiles, acf, stats, ssh, sshPreflight, seopressProfileDiagnostic, seopress: seopressQualification, seopressWarmup, seopressCapture, verifySeopressNoMutation, observeSeopressOptions, readSeopressOperationalJournal:operationalJournal, sourcePins: sourceCompatibility, protectedQa: Boolean(protectedQa), verifySshAudit: requests => {
+  return { site, profiles, acf, stats, ssh, sshPreflight, seopressParityDiagnostic, seopress: seopressQualification, seopressWarmup, seopressCapture, verifySeopressNoMutation, observeSeopressOptions, readSeopressOperationalJournal:operationalJournal, sourcePins: sourceCompatibility, protectedQa: Boolean(protectedQa), verifySshAudit: requests => {
     if(!ssh)return null;
     const ids=requests.map(x=>x.requestId);
     const rows=JSON.parse(cli(nativeEditorialSshAuditPhp(site.site_id)));
@@ -535,73 +537,49 @@ export function nativeSeopressProviderResult(value, operation, site, rpcResult) 
   };
 }
 
-/** One explicitly instrumented disposable diagnostic, never native acceptance. */
-export function nativeSeopressProfileDiagnostic({ site, postId, parityMeasurement, runtimeCli, privateDirectory, privateExec }) {
-  assert.equal(site.site_id, 1); assert.equal(site.site_url, origin); assert.equal(postId, 5);
-  assert.equal(runtimeCli, join(privateDirectory, 'wp-fixture-cli'));
-  const stat = lstatSync(runtimeCli);
-  assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1 && (stat.mode & 0o777) === 0o700 && stat.uid === process.getuid());
-  const cliContainer = seopressDashboardCli(readFileSync(runtimeCli, 'utf8'));
-  const dashboard = cliContainer.replace(/-cli$/, '-wp'), child = cliContainer.replace(/-cli$/, '-child-wp');
-  assert.ok(editorialParityFailure(parityMeasurement.sections, parityMeasurement.sections, true));
-  assert.match(parityMeasurement.sha256, /^[a-f0-9]{64}$/);
-  const expected = { schema: 1, site_id: 1, site_url: origin, target_id: 5, parity_sha256: parityMeasurement.sha256,
-    sections: parityMeasurement.sections, metadata: parityMeasurement.metadata };
-  const bytes = Buffer.from(JSON.stringify(expected)); assert.ok(bytes.length <= 32768);
-  const encoded = bytes.toString('base64');
-  const sourceSha = digest(readFileSync(new URL('./class-mrn-seopress-operational-observer.php', import.meta.url)));
-  const php = "$dir='/fixture-control/seopress-operations';$path=$dir.'/profile-expected.json';$source='/tmp/mrn-seopress-operational.php';$d=lstat($dir);$s=lstat($source);if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!is_array($d)||!is_dir($dir)||is_link($dir)||($d['mode']&0777)!==0700||!is_array($s)||!is_file($source)||is_link($source)||$s['nlink']!==1||hash_file('sha256',$source)!=='@SOURCE_SHA@'||file_exists($path)||is_link($path))throw new RuntimeException('SEOPRESS_PROFILE_DIAGNOSTIC_CUSTODY');require $source;$raw=base64_decode('@ENCODED@',true);$v=json_decode($raw,true);if(!is_string($raw)||strlen($raw)>32768||!MRN_Seopress_Operational_Observer::diagnostic_expected_valid($v))throw new RuntimeException('SEOPRESS_PROFILE_DIAGNOSTIC_EXPECTED');umask(0077);$f=fopen($path,'x+b');if(!$f)throw new RuntimeException('SEOPRESS_PROFILE_DIAGNOSTIC_CUSTODY');try{if(!flock($f,LOCK_EX)||fwrite($f,$raw)!==strlen($raw)||!fflush($f))throw new RuntimeException('SEOPRESS_PROFILE_DIAGNOSTIC_CUSTODY');$a=fstat($f);clearstatcache(true,$path);$b=lstat($path);if(!is_array($a)||!is_array($b)||is_link($path)||($a['mode']&0777)!==0600||$a['nlink']!==1||$a['uid']!==$d['uid']||$a['ino']!==$b['ino']||$a['dev']!==$b['dev']||$a['size']!==strlen($raw)||hash_file('sha256',$path)!==hash('sha256',$raw))throw new RuntimeException('SEOPRESS_PROFILE_DIAGNOSTIC_CUSTODY');}finally{flock($f,LOCK_UN);fclose($f);}echo 'PASS';".replace('@SOURCE_SHA@', sourceSha).replace('@ENCODED@', encoded);
-  assert.equal(privateExec('docker', ['exec', '--user', 'www-data', dashboard, 'php', '-r', php],
-    { encoding: 'utf8', maxBuffer: 16384, timeout: 30000, stdio: ['ignore','pipe','pipe'] }, 'seopress-profile-diagnostic-setup'), 'PASS');
-  return {
-    mode: 'INSTRUMENTED_DIAGNOSTIC_ONLY', fullAcceptance: false,
-    collect() {
-      const frames = [];
-      for (const container of [dashboard, child]) {
-        const result = spawnSync('docker', ['logs', '--tail', '1000', container],
-          { encoding: 'utf8', maxBuffer: 1048576, timeout: 15000, stdio: ['ignore','pipe','pipe'] });
-        if (result.error || result.status !== 0 || typeof result.stdout !== 'string' || typeof result.stderr !== 'string') throw new Error('SEOPRESS_PROFILE_DIAGNOSTIC_COLLECTION');
-        frames.push(...nativeSeopressProfileDiagnosticFrames(result.stdout + '\n' + result.stderr));
-      }
-      assert.ok(frames.length > 0 && frames.length <= 32 && Buffer.byteLength(JSON.stringify(frames)) <= 65536);
-      assert.ok(frames.filter(x => x.stage === 'packet').length >= 1 && frames.filter(x => x.stage === 'packet').length <= 2);
-      return frames;
-    },
-  };
-}
-
-export function nativeSeopressProfileDiagnosticFrames(raw) {
-  const refused=()=>{throw new Error('SEOPRESS_PROFILE_DIAGNOSTIC_REFUSED');};
-  if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>1048576)refused();
-  const stages=new Set(['packet','parity-pre','parity-post','parity-extra','compat-after','compat-branch','keyword-actual','keyword-expected','keyword-extra']);
-  const flagKeys=new Set(['sourceVerified','writerPreserved','measuredSuccess','measuredHashMatches','sectionKeysMatch','metadataKeysMatch','returnedFalse','threw','schemaMatches','stateMatches','unrelatedMatches','ownRowsMatch','stateAvailable','lockedAvailable','disabled','actualMapValid','expectedMapValid','keywordMapMatches','keywordRowLimit','mapValid','originalCodeMatches','helperSourceMatches']);
-  const sectionKeys=new Set(['schema','wordpress_version','php_version','php_extensions','stylesheet','template','active_plugins','mu_plugins','core_php','roots','render_options','target_meta','render_dependencies',...['WPLANG','blog_charset','blogdescription','blogname','html_type','mainwp_child_changes_logs_enabled','mainwp_child_recent_custom_cpt_ids_limit','permalink_structure','show_on_front','seopress_toggle'].map(k=>'render_options:'+k)]);
-  const countKeys=new Set(['callIndex','sourceLine','mapRows','actualRows','metadataKeys','sectionCount','originalBytes','instrumentedBytes']);
-  const hashKeys=new Set(['compilerSha256','originalPacketSha256','instrumentedPacketSha256','helperSha256','writerSha256','mapSha256']);
-  const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
-  const frames=[];let bytes=0;
-  for(const line of raw.split('\n')){
-    const marker='MRN_SEOPRESS_PROFILE_DIAGNOSTIC ';const at=line.indexOf(marker);if(at<0)continue;
-    const body=line.slice(at+marker.length);bytes+=Buffer.byteLength(body,'utf8');if(bytes>65536||frames.length>=32||Buffer.byteLength(body,'utf8')>8192)refused();
-    let v;try{v=JSON.parse(body);}catch{refused();}
-    if(!object(v)||Object.keys(v).sort().join(',')!==['schema','stage','flags','sections','metadata','counts','hashes','exceptionClass'].sort().join(',')||v.schema!==1||!stages.has(v.stage))refused();
-    for(const [key,allowed,predicate]of [['flags',flagKeys,x=>typeof x==='boolean'],['sections',sectionKeys,x=>typeof x==='boolean'],['counts',countKeys,x=>Number.isSafeInteger(x)&&x>=0&&x<=60000],['hashes',hashKeys,x=>x===null||(typeof x==='string'&&/^[a-f0-9]{64}$/.test(x))]]){
-      if(!object(v[key])||Object.entries(v[key]).some(([k,x])=>!allowed.has(k)||!predicate(x)))refused();
+/** Existing signed read only; never replace or dispatch a provider mutation. */
+export function nativeSeopressPreExecutionParity({ expected, observe, measure, qualify }) {
+  const evidence = { mode: 'READ_ONLY_PRE_EXECUTION_PARITY_DIAGNOSTIC', fullAcceptance: false,
+    providerExecutionDispatched: false, phase: 'not-started', readRetryPolicy: 'existing-fetch-retry-true-not-apply-equivalence' };
+  return { evidence, run() {
+    evidence.phase = 'before-observation'; const before = observe();
+    let actual, readFailed = false;
+    try { evidence.phase = 'signed-read-measurement'; actual = measure(); }
+    catch (error) { readFailed = true; throw error; }
+    finally {
+      try {
+        evidence.phase = 'after-observation'; const after = observe();
+        evidence.phase = 'strict-no-mutation-verification'; const unchanged = qualify(before, after);
+        assert.equal(unchanged.result, 'PASS'); assert.equal(unchanged.protectedTablesIdentical, true);
+        assert.equal(unchanged.allOldAndUnrelatedOptionsIdentical, true); assert.equal(unchanged.tableCount, 19);
+        assert.ok(Array.isArray(unchanged.authenticatedReplayRows) && unchanged.authenticatedReplayRows.length <= 10);
+        evidence.noMutation = { result: 'PASS', tableCount: 19, protectedTablesIdentical: true,
+          allOldAndUnrelatedOptionsIdentical: true, authenticatedReplayRows: unchanged.authenticatedReplayRows.length,
+          before: unchanged.rawTableFingerprintsBefore, after: unchanged.rawTableFingerprintsAfter };
+      } catch (error) { evidence.noMutation = { result: 'FAIL' }; if (!readFailed) throw error; }
     }
-    if(!object(v.metadata)||Object.keys(v.metadata).length>64)refused();
-    for(const[k,x]of Object.entries(v.metadata)){
-      if(!/^[a-f0-9]{64}$/.test(k)||!object(x)||Object.keys(x).sort().join(',')!==['presentMatch','valueHashMatches','typesMatch','countMatches'].sort().join(',')||Object.values(x).some(y=>typeof y!=='boolean'))refused();
+    if (actual?.success !== true) {
+      assert.equal(actual?.success, false);
+      assert.ok(['input','activation','core','extensions','roots','render_options','metadata','encoding','withheld'].includes(actual.stage));
+      evidence.measurement = { result: 'REFUSED', stage: actual.stage };
+    } else {
+      assert.match(expected.sha256, /^[a-f0-9]{64}$/); assert.match(actual.sha256, /^[a-f0-9]{64}$/);
+      const sections = editorialParityFailure(expected.sections, actual.sections, true);
+      const metadata = editorialMetadataDifference(expected.metadata, actual.metadata);
+      const runtime = editorialRuntimeDifference(expected.runtime, actual.runtime);
+      assert.ok(sections && metadata && runtime);
+      evidence.measurement = { result: 'MEASURED', parityMatches: expected.sha256 === actual.sha256, sections, metadata, runtime };
     }
-    if(v.exceptionClass!==null&&!['Error','Exception','RuntimeException','TypeError','ParseError','ValueError','withheld'].includes(v.exceptionClass))refused();
-    frames.push(v);
-  }
-  return frames;
+    evidence.phase = 'stopped-before-provider-execution';
+    throw new Error('SEOPRESS_READ_ONLY_PARITY_DIAGNOSTIC_STOP');
+  } };
 }
 
 // Observe the real guarded session where ContentWorkflow.bind stores its
 // operation. A transport client intentionally has no session-owned binding.
-export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress = null, seopressProgress = null, seopressBeforeBackup = null }) {
+export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress = null, seopressProgress = null, seopressBeforeBackup = null, seopressBeforeExecute = null }) {
   assert.ok(seopress === null ? seopressProgress === null && seopressBeforeBackup === null : typeof seopressProgress === 'function' && typeof seopressBeforeBackup === 'function', 'SEOPRESS_EXACT_TASK_DRIVER_REQUIRED');
+  assert.ok(seopressBeforeExecute === null || (seopress && !acf && typeof seopressBeforeExecute === 'function'));
   const backups = new Map();
   stats.recovery = { backupStarts: 0, verifiedClaims: 0, boundary: 'not-started' };
   return session => {
@@ -664,6 +642,10 @@ export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopres
           assert.match(snapshotSha256 ?? '', /^[a-f0-9]{64}$/, 'SEOPRESS_PRIVATE_PREIMAGE_REQUIRED');
         }
         if (request.name === toolNames.backup) stats.recovery.boundary = 'backup-dispatch';
+        if (request.name === toolNames.contentExecute && seopressBeforeExecute) {
+          phase = 'pre-execution-parity-diagnostic';
+          seopressBeforeExecute();
+        }
         phase = 'original-call';
         const result = await original(request, schema, settings);
         if (request.name === toolNames.backup) { phase = 'backup-payload'; const x = payload(result); assert.equal(x.provider, 'mainwp-native'); assert.equal(x.site_id, site.site_id); assert.ok(!backups.has(x.nonce)); backups.set(x.nonce, { subject: session.actor.subject, operation: operation.id, digest: operation.digest, ...(seopress ? { snapshotSha256, siteId: x.site_id } : {}) }); stats.backups++; stats.recovery.backupStarts++; stats.recovery.boundary = 'backup-started'; }
@@ -847,10 +829,10 @@ export function nativeEditorialRequester(token, call, subject) {
   return async (method, params) => call(await token(subject, overrides), method, params);
 }
 export async function checkNativeEditorial({ fixture, token, call, toolResult, pass, service, store, report, network }) {
-  if (fixture.seopressProfileDiagnostic) {
-    Object.assign(report, { scope: 'owned-native-editorial-profile-diagnostic', instrumentedDiagnosticOnly: true,
-      fullAcceptance: false, contentWriteVerified: false, protectedQaVerified: false, nativeRecoveryVerified: false });
-    report.seopressProfileDiagnostic = { mode: 'INSTRUMENTED_DIAGNOSTIC_ONLY', fullAcceptance: false, collection: 'PENDING' };
+  if (fixture.seopressParityDiagnostic) {
+    Object.assign(report, { scope: 'owned-native-editorial-read-only-parity-diagnostic', fullAcceptance: false,
+      contentWriteVerified: false, protectedQaVerified: false, nativeRecoveryVerified: false });
+    report.seopressParityDiagnostic = fixture.seopressParityDiagnostic.evidence;
   }
   if (service.editorialSurface) {
     const observed = await call(await token('111111'));
@@ -900,22 +882,11 @@ export async function checkNativeEditorial({ fixture, token, call, toolResult, p
       continue;
     }
     const execute = async op => { await invoke('approve_operation', { operationId: op.id, planDigest: op.planDigest }); await invoke('execute_operation', { operationId: op.id }); const result = await settle(op.id); assert.equal(result.status, 'verified', JSON.stringify(result.error)); assert.equal(result.result.contentSnapshotVerified, true); assert.equal(result.result.publicHtmlContentVerified, true); return result; };
-    let changed;
-    let originalFailed = false;
-    try {
-      changed = await execute(prepared); const read = await invoke('inspect_content_record', input);
-      assert.equal(read.snapshot[p.target.field], prepared.preview.after);
-      const reverse = await invoke('prepare_rollback', { operationId: changed.id, requestKey: `native-editorial-inverse-${p.target.field}` });
-      const inverse = await settle(reverse.id); assert.equal(inverse.status, 'prepared', JSON.stringify(inverse.error)); await execute(inverse);
-      const restored = await invoke('inspect_content_record', input); assert.deepEqual(restored.snapshot, before.snapshot);
-      if (fixture.seopressProfileDiagnostic) throw new Error('SEOPRESS_INSTRUMENTED_DIAGNOSTIC_NOT_FULL_ACCEPTANCE');
-    } catch (error) { originalFailed = true; throw error; }
-    finally {
-      if (fixture.seopressProfileDiagnostic) {
-        try { report.seopressProfileDiagnostic.frames = fixture.seopressProfileDiagnostic.collect(); report.seopressProfileDiagnostic.collection = 'PASS'; }
-        catch (error) { report.seopressProfileDiagnostic.collection = 'FAIL'; if (!originalFailed) throw error; }
-      }
-    }
+    const changed = await execute(prepared); const read = await invoke('inspect_content_record', input);
+    assert.equal(read.snapshot[p.target.field], prepared.preview.after);
+    const reverse = await invoke('prepare_rollback', { operationId: changed.id, requestKey: `native-editorial-inverse-${p.target.field}` });
+    const inverse = await settle(reverse.id); assert.equal(inverse.status, 'prepared', JSON.stringify(inverse.error)); await execute(inverse);
+    const restored = await invoke('inspect_content_record', input); assert.deepEqual(restored.snapshot, before.snapshot);
     pass(`Actual MCP ${p.target.field}: exact approval, ${fixture.protectedQa ? 'protected independently approved' : 'keyless'} browser QA, native backup/isolated recovery, signed execution, independent readback and approved inverse`);
   }
   const auditRequests = network().filter(x => x.requestId && x.status === 200 && /^mrn-mainwp\/(?:inspect|prepare|approve|execute|get)-content-/.test(x.ability ?? ''));
