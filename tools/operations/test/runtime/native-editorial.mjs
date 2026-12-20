@@ -161,7 +161,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
       throw new Error('EDITORIAL_PRIVATE_FIXTURE_COMMAND_FAILED');
     }
   };
-  const cli = php => privateExec(runtimeCli, ['eval', guard + php], { encoding: 'utf8', maxBuffer: 1048576, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
+  const cli = (php, stage = 'dashboard-cli') => privateExec(runtimeCli, ['eval', guard + php], { encoding: 'utf8', maxBuffer: 1048576, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }, stage);
   const runtimeProvider = JSON.parse(cli(`$r=json_decode(file_get_contents(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json'),true);echo wp_json_encode(array('commit'=>$r['source_commit']));`));
   const seopressSourceProof = seopress ? JSON.parse(cli(`$v=MRN_MainWP_Content_Source::verify('32cd685e1d50ae7edce98d553446499e9138e08c');if(is_wp_error($v))throw new RuntimeException('Exact installed package source refused');echo wp_json_encode(array('result'=>'PASS','sourceCommit'=>$v['source_commit'],'runtimeFiles'=>count($v['files']),'releaseStampSha256'=>hash_file('sha256',WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json')));`)) : null;
   if (seopress) { assert.equal(seopressSourceProof.runtimeFiles, 73); assert.equal(seopressSourceProof.result, 'PASS'); }
@@ -382,7 +382,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     tableCount: seopressQualification.tableNames.length }) : null;
   const seopressProgress = seopressRecovery ? (operation, actor, nonce, snapshotSha256) => {
     const binding = seopressRecoveryBinding(site, seopressRecoveryBaseline, operation, actor);
-    const proof = JSON.parse(cli(nativeSeopressTaskProgressPhp({ ...binding, nonce, snapshot_sha256: snapshotSha256 })));
+    const proof = JSON.parse(cli(nativeSeopressTaskProgressPhp({ ...binding, nonce, snapshot_sha256: snapshotSha256 }), 'seopress-task-progress'));
     assert.equal(proof.backup_receipt_issued, false);
     assert.equal(proof.protected_edit_qualified, false);
     assert.equal(proof.operation_sha256, digest(operation.id));
@@ -550,6 +550,30 @@ export function editorialRuntimeDifference(expected,actual) {
 
 // Closed diagnostics: do not return command arguments, profiles, stdout or arbitrary PHP text.
 export function editorialFailure(error, stage) {
+  const taskProgress = stage === 'seopress-task-progress';
+  if (taskProgress || stage === 'seopress-private-preimage-custody') {
+    const classes = ['RuntimeException', 'Error', 'TypeError', 'ParseError', 'ValueError', 'Exception'];
+    const codes = taskProgress ? ['SEOPRESS_NATIVE_TASK_PROGRESS_REFUSED', 'SEOPRESS_NATIVE_TASK_PROGRESS_SOURCE_REFUSED',
+      'SEOPRESS_NATIVE_TASK_PROGRESS_BOOTSTRAP_REFUSED', 'SEOPRESS_NATIVE_TASK_PROGRESS_ALREADY_DEFINED']
+      : ['SEOPRESS_PRIVATE_PREIMAGE_CUSTODY_REFUSED'];
+    let knownExceptionClass = 'withheld', taskProgressCode = 'withheld';
+    for (const line of String(error.stderr ?? '').slice(-32768).split(/\r?\n/)) {
+      let candidate = line;
+      for (const name of classes) {
+        const prefixes = ['PHP Fatal error: Uncaught ' + name + ': ', 'Fatal error: Uncaught ' + name + ': ', 'Uncaught ' + name + ': ',
+          ...(name === 'Error' ? [] : [name + ': ', 'Error: ' + name + ': '])];
+        const prefix = prefixes.find(value => line.startsWith(value));
+        if (prefix) { knownExceptionClass = name; candidate = line.slice(prefix.length); break; }
+      }
+      if (candidate === line && line.startsWith('Error: ')) candidate = line.slice(7);
+      const code = codes.find(value => candidate === value
+        || (candidate.startsWith(value + ' in ') && /(?: on line \d+|:\d+)$/.test(candidate)));
+      if (code) taskProgressCode = code;
+    }
+    return { editorialStage: stage, exitCode: Number.isInteger(error.status) && error.status >= 0 && error.status <= 255 ? error.status : null,
+      processCode: ['ETIMEDOUT', 'ENOBUFS', 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'].includes(error.code) ? error.code : null,
+      knownExceptionClass, ...(taskProgress ? {taskProgressCode} : {privatePreimageCode:taskProgressCode}) };
+  }
   const messages = ['Owned Child only', 'Owned profile dataset required', 'Exact provider adapter source required',
     'Independent profile read failed', 'Signed parity refused', 'Parity unavailable', 'Unrepresentable fixture record', 'Unrepresentable fixture metadata',
     'Unrepresentable activation', 'Unrepresentable plugin', 'Unsafe dependency root', 'Symlink dependency',

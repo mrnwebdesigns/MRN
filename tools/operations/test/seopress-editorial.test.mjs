@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readFileSync, mkdtempSync, writeFileSync, rmSync, chmodSync, symlinkSync, linkSync, unlinkSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync, chmodSync, symlinkSync, linkSync, unlinkSync, lstatSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import seopressSupervisor from './runtime/native-seopress-supervisor.cjs';
 import { digest } from '../src/contracts.mjs';
-import { checkNativeEditorial } from './runtime/native-editorial.mjs';
+import { checkNativeEditorial, editorialFailure } from './runtime/native-editorial.mjs';
 import { contentQaInput } from '../src/content-qa.mjs';
 import { makePlan, original as coreOriginal } from './fixtures/content.mjs';
 import { seopressProviderCommit, seopressPublicToggleKeys, seopressPublicToggle, seopressRuntimeSources,
-  nativeSeopressPreflightPhp, qualifySeopressPreflight, seopressPreflightFailure, seopressOptionSnapshot, seopressOptionDifference, seopressOptionsObservation, seopressCoreSources, qualifySeopressWarmup, qualifySeopressOperationalChanges, seopressDashboardCli, createSeopressRecoveryObserver, seopressRecoveryBinding, seopressRestoreReceipt, captureSeopressEnrollment, recordSeopressForward } from './runtime/native-seopress.mjs';
+  nativeSeopressPreflightPhp, qualifySeopressPreflight, seopressPreflightFailure, seopressOptionSnapshot, seopressOptionDifference, seopressOptionsObservation, seopressCoreSources, qualifySeopressWarmup, qualifySeopressOperationalChanges, seopressDashboardCli, seopressSnapshotCustodyPhp, seopressSnapshotCustodyReceipt, createSeopressRecoveryObserver, seopressRecoveryBinding, seopressRestoreReceipt, captureSeopressEnrollment, recordSeopressForward } from './runtime/native-seopress.mjs';
 
 const hash = 'a'.repeat(64);
 const toggle = () => Object.fromEntries(seopressPublicToggleKeys.map(key => [key, key === 'toggle-instant-indexing' ? '0' : '1']));
@@ -651,4 +651,132 @@ echo json_encode(MRN_Seopress_Operational_Observer::snapshot());`;
       assert.ok(!Object.hasOwn(stats,'status')&&!Object.hasOwn(stats,'transportSuccess'),'Sender observation never fabricates completion or authentication');
     }
   }finally{rmSync(directory,{recursive:true,force:true});}
+});
+
+
+function snapshotCustodyUnit(size=37) {
+  const operation='11111111-2222-4333-8444-555555555555',sha=digest('synthetic-private-snapshot');
+  const uid=process.getuid(),gid=process.getgid();
+  const before={dev:1,ino:2,mode:0o100600,nlink:1,uid,gid,size,mtime:1700000000};
+  const value={result:'PASS',operation_sha256:digest(operation),snapshot_sha256:sha,snapshot_bytes:size,
+    actor_uid:0,actor_gid:0,parent:{mode:0o40700,uid:0,gid:0},before,after:{...before,uid:0,gid:0},ownership_only_changed:true};
+  return {operation,sha,uid,gid,size,value};
+}
+test('private preimage custody accepts only the exact operation bytes and closed root-owned identity proof',()=>{
+  const f=snapshotCustodyUnit(),original=structuredClone(f.value);
+  const proof=seopressSnapshotCustodyReceipt(f.value,f.operation,f.sha,f.size,f.uid,f.gid);
+  assert.equal(proof.scope,'owned-operation-preimage-custody-only');assert.equal(proof.fileIdentityAndBytesPreserved,true);
+  assert.deepEqual(f.value,original);assert.ok(!JSON.stringify(proof).includes(f.operation));
+  for(const mutate of[
+    x=>{x.operation_sha256='b'.repeat(64);},x=>{x.snapshot_sha256='b'.repeat(64);},x=>{x.snapshot_bytes++;},
+    x=>{x.parent.mode=0o40755;},x=>{x.parent.uid=33;},x=>{x.actor_uid=33;},x=>{x.actor_gid=33;},
+    x=>{x.before.uid=f.uid+99;},x=>{x.before.gid=f.gid+99;},x=>{x.after.uid=33;},x=>{x.after.gid=33;},
+    x=>{x.before.mode=0o100644;},x=>{x.after.nlink=2;},x=>{x.after.ino++;},x=>{x.after.dev++;},x=>{x.after.mtime++;},
+    x=>{x.after.size++;},x=>{x.before.size=-1;},x=>{x.ownership_only_changed=false;},x=>{x.raw_snapshot='SYNTHETIC_PRIVATE_BODY';},
+  ]){const changed=structuredClone(f.value);mutate(changed);assert.throws(()=>seopressSnapshotCustodyReceipt(changed,f.operation,f.sha,f.size,f.uid,f.gid));}
+  for(const args of[
+    ['wrong',f.sha,f.size,f.uid,f.gid],[f.operation,'wrong',f.size,f.uid,f.gid],
+    [f.operation,f.sha,0,f.uid,f.gid],[f.operation,f.sha,1048577,f.uid,f.gid],
+    [f.operation,f.sha,f.size,-1,f.gid],[f.operation,f.sha,f.size,true,f.gid],
+  ])assert.throws(()=>seopressSnapshotCustodyPhp(...args));
+});
+
+test('generated private custody filesystem checks preserve0600 and bytes and refuse links modes hash size or actor changes',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'mrn-preimage-custody-'));chmodSync(directory,0o700);
+  const owned=join(directory,'private');mkdirSync(owned,{mode:0o700});chmodSync(owned,0o700);
+  const f=snapshotCustodyUnit(),data=Buffer.from('SYNTHETIC_PRIVATE_é漢🙂'),sha=digest(data);
+  const path=join(owned,'seopress-preimage-'+f.operation+'.json');writeFileSync(path,data,{mode:0o600});chmodSync(path,0o600);
+  const source=seopressSnapshotCustodyPhp(f.operation,sha,data.length,f.uid,f.gid);
+  assert.match(source,/lchown\(/);assert.match(source,/lchgrp\(/);assert.doesNotMatch(source,/(?<!l)chown\(|chmod\(|mkdir\(/);
+  // Only the private test path/root identity is remapped. These checks prove
+  // guards/idempotence; hosted1001->root0 remains an actual native gate.
+  const program=source.replaceAll('/fixture-private',owned).replace('$root_uid=0;$root_gid=0;','$root_uid='+f.uid+';$root_gid='+f.gid+';');
+  const run=(code=program,marker='1')=>spawnSync('php',['-r',code],{env:{...process.env,MRN_DISPOSABLE_API_FIXTURE:marker},encoding:'utf8',timeout:10000,maxBuffer:65536});
+  const refused=code=>{const result=run(code);assert.notEqual(result.status,0);assert.equal(result.stdout,'');assert.match(result.stderr,/SEOPRESS_PRIVATE_PREIMAGE_CUSTODY_REFUSED/);};
+  try{
+    const before=lstatSync(path),parent=lstatSync(owned),result=run();
+    assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');
+    const value=JSON.parse(result.stdout);assert.equal(value.result,'PASS');assert.equal(value.snapshot_bytes,data.length);
+    assert.equal(value.actor_uid,f.uid);assert.equal(value.actor_gid,f.gid);assert.equal(value.snapshot_sha256,sha);
+    assert.doesNotMatch(result.stdout,/SYNTHETIC_PRIVATE|mrn-preimage-custody-/);
+    assert.ok(readFileSync(path).equals(data));
+    for(const key of['dev','ino','mode','nlink','uid','gid','size','mtimeMs'])assert.equal(lstatSync(path)[key],before[key]);
+    for(const key of['dev','ino','mode','nlink','uid','gid'])assert.equal(lstatSync(owned)[key],parent[key]);
+    assert.equal(run().status,0);
+    for(const mode of[0o644,0o660,0o4600]){chmodSync(path,mode);refused(program);assert.equal(lstatSync(path).mode&0o7777,mode);}chmodSync(path,0o600);
+    chmodSync(owned,0o755);refused(program);chmodSync(owned,0o700);
+    assert.notEqual(run(program,'0').status,0);
+    refused(program.replace('posix_geteuid()!==$root_uid','posix_geteuid()!=='+(f.uid+1)));
+    refused(program.replace('posix_getegid()!==$root_gid','posix_getegid()!=='+(f.gid+1)));
+    const hard=join(owned,'hard');linkSync(path,hard);refused(program);assert.equal(lstatSync(path).nlink,2);unlinkSync(hard);
+    const target=join(owned,'target');writeFileSync(target,data,{mode:0o600});chmodSync(target,0o600);
+    const targetBefore=lstatSync(target);unlinkSync(path);symlinkSync(target,path);refused(program);assert.deepEqual(lstatSync(target),targetBefore);unlinkSync(path);
+    writeFileSync(path,Buffer.alloc(data.length,65),{mode:0o600});chmodSync(path,0o600);refused(program);assert.ok(readFileSync(path).equals(Buffer.alloc(data.length,65)));
+    writeFileSync(path,data.subarray(1));refused(program);
+    unlinkSync(path);mkdirSync(path,{mode:0o700});const sentinel=join(path,'unrelated');writeFileSync(sentinel,'SYNTHETIC_UNRELATED',{mode:0o600});
+    const dirBefore=lstatSync(path);refused(program);assert.equal(readFileSync(sentinel,'utf8'),'SYNTHETIC_UNRELATED');
+    for(const key of['dev','ino','mode','nlink','uid','gid'])assert.equal(lstatSync(path)[key],dirBefore[key]);
+  }finally{rmSync(directory,{recursive:true,force:true});}
+});
+
+test('private capture initializes the exact copied snapshot through explicit root php before returning and keeps UTF8 byte budget',()=>{
+  const operation={id:'11111111-2222-4333-8444-555555555555',digest:'a'.repeat(64)},actor={subject:'google-oauth2|111111',googleSubject:'111111'};
+  const site={site_id:42,site_url:'https://child.fixture.example.invalid'},baseline={target_id:5,unrelated_id:6};
+  const binding=seopressRecoveryBinding(site,baseline,operation,actor);
+  function exercise(body,{oversized=false,badCustody=false}={}){
+    const directory=mkdtempSync(join(tmpdir(),'mrn-preimage-copy-'));chmodSync(directory,0o700);
+    const wrapper=join(directory,'wp-fixture-cli'),container='mrn-api-1234-5678-cli';
+    writeFileSync(wrapper,'#!/usr/bin/env bash\nset -euo pipefail\ndocker exec "'+container+'" wp --allow-root --path=/var/www/html "$@"\n',{mode:0o700});chmodSync(wrapper,0o700);
+    const raw=Buffer.from(JSON.stringify({schema:1,binding,captured_at:1700000000,prefix:'wp_',table_names:[],data:{body},summary:{}}));
+    const sha=digest(raw),events=[];
+    const host=join(directory,'seopress-preimage-'+operation.id+'.json'),remote='/fixture-private/seopress-preimage-'+operation.id+'.json';
+    const observer=createSeopressRecoveryObserver({site,baseline,privateDirectory:directory,runtimeCli:wrapper,tableCount:19,
+      cli(code){
+        assert.ok(!code.includes(body));
+        if(code.includes('mrn_seopress_preimage')){events.push('capture');return raw.toString('utf8');}
+        if(code.startsWith('if(file_exists(')){events.push('exclusive');assert.ok(code.includes(remote));return '';}
+        if(code.includes('Private fixture snapshot cleanup refused')){events.push('cleanup');return '';}
+        assert.fail('Unexpected WordPress boot or command in custody initialization');
+      },
+      privateExec(command,args,settings,stage){
+        assert.equal(command,'docker');
+        if(args[0]==='cp'){
+          events.push('copy');assert.deepEqual(args,['cp',host,container+':'+remote]);
+          assert.deepEqual(settings,{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:30000});
+          assert.ok(readFileSync(host).equals(raw));return '';
+        }
+        events.push('initialize');assert.deepEqual(args.slice(0,7),['exec','--user','0:0',container,'php','-r',args[6]]);
+        assert.equal(args.length,7);assert.equal(stage,'seopress-private-preimage-custody');
+        assert.deepEqual(settings,{encoding:'utf8',maxBuffer:16384,stdio:['ignore','pipe','pipe'],timeout:30000});
+        assert.ok(args[6].includes(sha)&&args[6].includes(remote.split('/').at(-1)));assert.ok(!args[6].includes(body));
+        const proof=snapshotCustodyUnit(raw.length).value;proof.operation_sha256=digest(operation.id);proof.snapshot_sha256=sha;
+        if(badCustody)proof.after.uid=33;
+        return JSON.stringify(proof);
+      }});
+    try{
+      if(oversized){assert.ok(raw.length>1048576&&raw.toString('utf8').length<1048576);assert.throws(()=>observer.capture(operation,actor));assert.deepEqual(events,['capture']);}
+      else if(badCustody){assert.throws(()=>observer.capture(operation,actor));assert.deepEqual(events,['capture','exclusive','copy','initialize']);}
+      else{
+        assert.ok(raw.length>raw.toString('utf8').length);
+        assert.deepEqual(observer.capture(operation,actor),{snapshotSha256:sha});assert.deepEqual(events,['capture','exclusive','copy','initialize']);
+        assert.equal(lstatSync(host).size,raw.length);observer.close();assert.equal(events.at(-1),'cleanup');assert.throws(()=>lstatSync(host));
+      }
+    }finally{rmSync(directory,{recursive:true,force:true});}
+  }
+  exercise('SYNTHETIC_PRIVATE_é漢🙂');exercise('SYNTHETIC_PRIVATE_é漢🙂',{badCustody:true});
+  exercise('é'.repeat(600000),{oversized:true});
+});
+
+
+test('private preimage initializer diagnostics expose only its exact stage class code and exit',()=>{
+  const stage='seopress-private-preimage-custody',canary='SYNTHETIC_PRIVATE_PREIMAGE_BODY';
+  const error={status:1,code:'ENOENT',stdout:canary,stderr:'PHP Fatal error: Uncaught RuntimeException: SEOPRESS_PRIVATE_PREIMAGE_CUSTODY_REFUSED in /private/'+canary+' on line 1'};
+  const value=editorialFailure(error,stage);
+  assert.deepEqual(value,{editorialStage:stage,exitCode:1,processCode:null,knownExceptionClass:'RuntimeException',privatePreimageCode:'SEOPRESS_PRIVATE_PREIMAGE_CUSTODY_REFUSED'});
+  assert.ok(!JSON.stringify(value).includes(canary));
+  const unknown=editorialFailure({...error,stderr:'PrivateException: '+canary,status:null},stage);
+  assert.deepEqual(unknown,{editorialStage:stage,exitCode:null,processCode:null,knownExceptionClass:'withheld',privatePreimageCode:'withheld'});
+  const wrongStage=editorialFailure(error,'seopress-private-preimage-custody-other');
+  assert.equal(wrongStage.editorialStage,'private-command');assert.equal(wrongStage.privatePreimageCode,undefined);
+  assert.equal(editorialFailure({...error,stderr:'SEOPRESS_NATIVE_TASK_PROGRESS_REFUSED'},stage).privatePreimageCode,'withheld');
 });

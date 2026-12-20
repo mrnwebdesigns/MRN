@@ -312,6 +312,53 @@ export function seopressDashboardCli(wrapper) {
   return match[1];
 }
 
+
+export function seopressSnapshotCustodyPhp(operationId,snapshotSha256,size,sourceUid,sourceGid) {
+  assert.match(operationId,/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+  assert.match(snapshotSha256,/^[a-f0-9]{64}$/);
+  assert.ok(Number.isSafeInteger(size)&&size>0&&size<=1048576);
+  for(const value of[sourceUid,sourceGid])assert.ok(Number.isSafeInteger(value)&&value>=0&&value<=4294967295);
+  return `$d='/fixture-private';$p=$d.'/seopress-preimage-${operationId}.json';$expected='${snapshotSha256}';$expected_size=${size};$source_uid=${sourceUid};$source_gid=${sourceGid};
+$root_uid=0;$root_gid=0;
+$refuse=static function(){throw new RuntimeException('SEOPRESS_PRIVATE_PREIMAGE_CUSTODY_REFUSED');};
+if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!function_exists('posix_geteuid')||!function_exists('posix_getegid')||posix_geteuid()!==$root_uid||posix_getegid()!==$root_gid||!function_exists('lchown')||!function_exists('lchgrp'))$refuse();
+clearstatcache(true,$p);$parent=@lstat($d);$s=@lstat($p);
+if(!is_array($parent)||is_link($d)||is_link(dirname($d))||($parent['mode']&0170000)!==0040000||($parent['mode']&07777)!==0700||$parent['uid']!==$root_uid||$parent['gid']!==$root_gid)$refuse();
+if(!is_array($s)||is_link($p)||($s['mode']&0170000)!==0100000||($s['mode']&07777)!==0600||$s['nlink']!==1||$s['size']!==$expected_size
+||!(($s['uid']===$root_uid&&$s['gid']===$root_gid)||($s['uid']===$source_uid&&$s['gid']===$source_gid))||hash_file('sha256',$p)!==$expected)$refuse();
+$keys=array('dev','ino','mode','nlink','uid','gid','size','mtime');$before=array_intersect_key($s,array_flip($keys));
+if(($s['uid']!==$root_uid&&!lchown($p,$root_uid))||($s['gid']!==$root_gid&&!lchgrp($p,$root_gid)))$refuse();
+clearstatcache(true,$p);$after=@lstat($p);$parent_after=@lstat($d);
+if(!is_array($after)||!is_array($parent_after)||is_link($p)||is_link($d)||$after['uid']!==$root_uid||$after['gid']!==$root_gid)$refuse();
+foreach(array('dev','ino','mode','nlink','size','mtime')as$key)if($after[$key]!==$s[$key])$refuse();
+foreach(array('dev','ino','mode','nlink','uid','gid')as$key)if($parent_after[$key]!==$parent[$key])$refuse();
+if(hash_file('sha256',$p)!==$expected)$refuse();
+echo json_encode(array('result'=>'PASS','operation_sha256'=>hash('sha256','${operationId}'),'snapshot_sha256'=>$expected,'snapshot_bytes'=>$expected_size,
+'actor_uid'=>posix_geteuid(),'actor_gid'=>posix_getegid(),'parent'=>array_intersect_key($parent,array_flip(array('mode','uid','gid'))),
+'before'=>$before,'after'=>array_intersect_key($after,array_flip($keys)),'ownership_only_changed'=>true));`;
+}
+
+export function seopressSnapshotCustodyReceipt(value,operationId,snapshotSha256,size,sourceUid,sourceGid) {
+  assert.deepEqual(Object.keys(value??{}).sort(),['result','operation_sha256','snapshot_sha256','snapshot_bytes','actor_uid','actor_gid','parent','before','after','ownership_only_changed'].sort());
+  assert.equal(value.result,'PASS');assert.equal(value.operation_sha256,digest(operationId));
+  assert.equal(value.snapshot_sha256,snapshotSha256);assert.equal(value.snapshot_bytes,size);
+  assert.equal(value.actor_uid,0);assert.equal(value.actor_gid,0);assert.equal(value.ownership_only_changed,true);
+  assert.deepEqual(value.parent,{mode:0o40700,uid:0,gid:0});
+  const fields=['dev','ino','mode','nlink','uid','gid','size','mtime'];
+  for(const state of['before','after']){
+    assert.deepEqual(Object.keys(value[state]).sort(),[...fields].sort());
+    for(const number of Object.values(value[state]))assert.ok(Number.isSafeInteger(number)&&number>=0);
+    assert.equal(value[state].mode,0o100600);assert.equal(value[state].nlink,1);assert.equal(value[state].size,size);
+  }
+  const owner=value.before;
+  assert.ok((owner.uid===0&&owner.gid===0)||(owner.uid===sourceUid&&owner.gid===sourceGid));
+  assert.equal(value.after.uid,0);assert.equal(value.after.gid,0);
+  for(const field of['dev','ino','mode','nlink','size','mtime'])assert.equal(value.before[field],value.after[field]);
+  return {result:'PASS',scope:'owned-operation-preimage-custody-only',operationSha256:value.operation_sha256,
+    snapshotSha256,snapshotBytes:size,actor:{uid:0,gid:0},parent:{...value.parent},before:{...value.before},after:{...value.after},
+    fileIdentityAndBytesPreserved:true};
+}
+
 export function createSeopressRecoveryObserver({ site, baseline, privateDirectory, runtimeCli, cli, privateExec, tableCount }) {
   const parent = lstatSync(privateDirectory);
   assert.ok(parent.isDirectory() && !parent.isSymbolicLink() && (parent.mode & 0o077) === 0 && parent.uid === process.getuid());
@@ -340,6 +387,16 @@ export function createSeopressRecoveryObserver({ site, baseline, privateDirector
       const snapshotSha256 = digest(raw);
       cli(`if(file_exists('${remote}')||is_link('${remote}'))throw new RuntimeException('Exclusive private snapshot required');`);
       privateExec('docker', ['cp', path, `${dashboard}:${remote}`], { encoding: 'utf8', stdio: ['ignore','pipe','pipe'], timeout: 30000 });
+      const sourceStat=lstatSync(path);
+      assert.ok(sourceStat.isFile()&&!sourceStat.isSymbolicLink()&&sourceStat.nlink===1&&(sourceStat.mode&0o7777)===0o600
+        &&sourceStat.uid===process.getuid()&&sourceStat.gid===process.getgid()&&sourceStat.size===raw.length);
+      assert.equal(digest(readFileSync(path)),snapshotSha256);
+      const custodyResult=privateExec('docker',['exec','--user','0:0',dashboard,'php','-r',
+        seopressSnapshotCustodyPhp(operation.id,snapshotSha256,raw.length,sourceStat.uid,sourceStat.gid)],
+      {encoding:'utf8',maxBuffer:16384,stdio:['ignore','pipe','pipe'],timeout:30000},'seopress-private-preimage-custody');
+      const custody=seopressSnapshotCustodyReceipt(JSON.parse(custodyResult),
+        operation.id,snapshotSha256,raw.length,sourceStat.uid,sourceStat.gid);
+      process.stdout.write(JSON.stringify({seopressPrivatePreimageCustody:custody})+'\n');
       pending.set(operation.id, { binding, path, remote, snapshotSha256 });
       return { snapshotSha256 };
     },

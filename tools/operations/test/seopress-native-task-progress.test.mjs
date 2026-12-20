@@ -7,7 +7,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
-import {nativeEditorialRecoveryObserver,nativeSeopressTaskProgressPhp} from './runtime/native-editorial.mjs';
+import {runInNewContext} from 'node:vm';
+import {nativeEditorialRecoveryObserver,nativeSeopressTaskProgressPhp,editorialFailure} from './runtime/native-editorial.mjs';
 import {MainwpSession,toolNames} from '../src/mainwp.mjs';
 import {ContentWorkflow} from '../src/content-workflow.mjs';
 
@@ -596,4 +597,66 @@ test('only pinned ordinary public copies can be initialized, preserving inode mo
     const dirBefore=lstatSync(copy);assertRefused(program);assert.equal(readFileSync(sentinel,'utf8'),'SYNTHETIC_UNRELATED');
     for(const key of['dev','ino','mode','nlink','uid','gid'])assert.equal(lstatSync(copy)[key],dirBefore[key]);
   }finally{rmSync(directory,{recursive:true,force:true});}
+});
+
+test('only the exact progress stage returns closed exception and refusal metadata without private text',()=>{
+  const codes=['SEOPRESS_NATIVE_TASK_PROGRESS_REFUSED','SEOPRESS_NATIVE_TASK_PROGRESS_SOURCE_REFUSED',
+    'SEOPRESS_NATIVE_TASK_PROGRESS_BOOTSTRAP_REFUSED','SEOPRESS_NATIVE_TASK_PROGRESS_ALREADY_DEFINED'];
+  const keys=['editorialStage','exitCode','knownExceptionClass','processCode','taskProgressCode'].sort();
+  for(const code of codes){
+    const error={status:1,code:'ETIMEDOUT',message:'PRIVATE_MESSAGE_CANARY',stdout:'PRIVATE_STDOUT_CANARY',
+      command:'PRIVATE_COMMAND_CANARY',env:{KEY:'PRIVATE_ENV_CANARY'},
+      stderr:Buffer.from('PHP Fatal error: Uncaught RuntimeException: '+code+' in /PRIVATE_PATH_CANARY.php:42\nStack trace:\nPRIVATE_STACK_CANARY\n')};
+    const value=editorialFailure(error,'seopress-task-progress');
+    assert.deepEqual(Object.keys(value).sort(),keys);
+    assert.deepEqual(value,{editorialStage:'seopress-task-progress',exitCode:1,processCode:'ETIMEDOUT',
+      knownExceptionClass:'RuntimeException',taskProgressCode:code});
+    assert.doesNotMatch(JSON.stringify(value),/CANARY|stderr|stdout|stack|command|env|undefinedFunction|reason/);
+  }
+  const plain=editorialFailure({status:1,stderr:'Error: SEOPRESS_NATIVE_TASK_PROGRESS_REFUSED'},'seopress-task-progress');
+  assert.equal(plain.taskProgressCode,codes[0]);assert.equal(plain.knownExceptionClass,'withheld','WP-CLI Error label does not prove PHP Error class');
+  const missing=editorialFailure({stderr:'PHP Fatal error: Uncaught Error: Call to undefined function PRIVATE_FUNCTION_CANARY() in /PRIVATE_PATH_CANARY.php:9'},'seopress-task-progress');
+  assert.equal(missing.knownExceptionClass,'Error');assert.equal(missing.taskProgressCode,'withheld');assert.doesNotMatch(JSON.stringify(missing),/CANARY/);
+});
+test('progress diagnostic refuses unknown code/class and never returns raw fields or forged exception suffixes',()=>{
+  const cases=[
+    ['PHP Fatal error: Uncaught PRIVATE_CLASS_CANARY: SEOPRESS_NATIVE_TASK_PROGRESS_REFUSED in /PRIVATE_PATH_CANARY.php:9','withheld'],
+    ['RuntimeException: SEOPRESS_NATIVE_TASK_PROGRESS_REFUSED_PRIVATE_CODE_CANARY','RuntimeException'],
+    ['RuntimeException: PRIVATE_MESSAGE_CANARY SEOPRESS_NATIVE_TASK_PROGRESS_REFUSED','RuntimeException'],
+    ['PRIVATE_PREFIX_CANARY RuntimeException: SEOPRESS_NATIVE_TASK_PROGRESS_REFUSED','withheld'],
+    ['Error: PRIVATE_CLASS_CANARY: SEOPRESS_NATIVE_TASK_PROGRESS_REFUSED','withheld'],
+    ['PRIVATE_STDERR_CANARY','withheld'],
+  ];
+  for(const [stderr,knownExceptionClass]of cases){
+    const value=editorialFailure({status:'1',code:'PRIVATE_PROCESS_CANARY',stdout:'PRIVATE_STDOUT_CANARY',stderr},'seopress-task-progress');
+    assert.equal(value.knownExceptionClass,knownExceptionClass);assert.equal(value.taskProgressCode,'withheld');
+    assert.equal(value.exitCode,null);assert.equal(value.processCode,null);assert.doesNotMatch(JSON.stringify(value),/CANARY/);
+  }
+  for(const code of ['ENOBUFS','ERR_CHILD_PROCESS_STDIO_MAXBUFFER'])
+    assert.equal(editorialFailure({code,stderr:''},'seopress-task-progress').processCode,code);
+});
+test('actual CLI arrow delegates identical arguments and settings with only the optional fixed stage',()=>{
+  const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
+  const match=/^  const cli = (.*);$/m.exec(source);assert.ok(match);
+  const calls=[],sentinel=Object.freeze({unchanged:true});
+  const cli=runInNewContext('('+match[1]+')',{runtimeCli:'synthetic-cli',guard:'fixed-guard;',privateExec:(...args)=>{calls.push(args);return sentinel;}});
+  assert.equal(cli('fixed-php'),sentinel);assert.equal(cli('fixed-php','seopress-task-progress'),sentinel);
+  const observed=JSON.parse(JSON.stringify(calls));
+  const base=['synthetic-cli',['eval','fixed-guard;fixed-php'],{encoding:'utf8',maxBuffer:1048576,timeout:60000,stdio:['ignore','pipe','pipe']}];
+  assert.deepEqual(observed,[[...base,'dashboard-cli'],[...base,'seopress-task-progress']]);
+  const failure=Error('SYNTHETIC_PROPAGATION');
+  const denied=runInNewContext('('+match[1]+')',{runtimeCli:'synthetic-cli',guard:'fixed-guard;',privateExec:()=>{throw failure;}});
+  assert.throws(()=>denied('fixed-php','seopress-task-progress'),error=>error===failure);
+  assert.ok(source.includes("cli(nativeSeopressTaskProgressPhp({ ...binding, nonce, snapshot_sha256: snapshotSha256 }), 'seopress-task-progress')"));
+});
+test('legacy diagnostics and frozen helper/driver source remain unchanged',()=>{
+  const value=editorialFailure({status:1,stderr:'RuntimeException: Owned Child only\nCall to undefined function legacy_safe_marker()'},'dashboard-cli');
+  assert.equal(value.editorialStage,'dashboard-cli');assert.equal(value.reason,'Owned Child only');assert.equal(value.undefinedFunction,'legacy_safe_marker');
+  assert.equal(Object.hasOwn(value,'knownExceptionClass'),false);assert.equal(Object.hasOwn(value,'taskProgressCode'),false);
+  assert.equal(editorialFailure({stderr:''},'capture-profile').editorialStage,'capture-profile');
+  assert.equal(editorialFailure({stderr:''},'seopress-task-progress-extra').editorialStage,'private-command');
+  assert.equal(sha(readFileSync(helper)),'37346859f6f0858498bc17edbef65f16e521fae7bf9db7f96e2d12dcf384572e');
+  const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
+  const start=source.indexOf('export function nativeSeopressTaskProgressPhp(input) {'),end=source.indexOf('\n// Observe the real guarded session');
+  assert.ok(start>0&&end>start);assert.equal(sha(source.slice(start,end)),'6f1c35cb5cc8b8d88de8fd63e11ad51d1508d17b5912c04fc245cca854c8c438');
 });
