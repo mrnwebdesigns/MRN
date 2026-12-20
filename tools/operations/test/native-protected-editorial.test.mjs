@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ProtectedContentQa, contentQaPolicySchema } from '../src/content-qa.mjs';
 import { GithubApp } from '../src/github.mjs';
-import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedApproval, nativeFixtureOwnerApproval, takeNativeProtectedCredential } from './runtime/native-protected-editorial.mjs';
+import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedApproval, nativeFixtureOwnerApproval, takeNativeProtectedCredential, nativeSeopressProtectedRunnerCommit, nativeProtectedSeopressRuntimeRunner, stageNativeProtectedSeopressProfile } from './runtime/native-protected-editorial.mjs';
 import { profile } from './fixtures/content.mjs';
 // Unit data only. This proves composition guards, not hosted approval or QA.
 const key=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
@@ -165,4 +169,89 @@ test('core fixture requires the approved parent and cannot substitute a target o
   assert.equal(nativeProtectedApproval.environment,'mrn-content-approval');
   assert.equal(nativeProtectedApproval.reviewerId,310626530);
   assert.equal(nativeProtectedApproval.maxAgeSeconds,900);
+});
+
+
+function seopressFixture() {
+  const f=fixture();f.options.seopress=true;f.options.runnerCommit=nativeSeopressProtectedRunnerCommit;
+  for(const p of f.options.profiles){
+    p.descriptor.sha256=p.target.field==='post_title'?'9934179dc50677391abdfcb3a2f1365f68d6a6b7239a3e59a37272b376aa11d5':'f1462e4640f3d6b2663a39e6f56ba9f5e87c483be5a915db37f0f6660c871477';
+    p.descriptor.runtime_context_sha256='98f79a0de9c608bd2f29e48b4c9a5a9ac14206cbb7e08525e5815db461785a33';
+    Object.assign(p,{runtime_profile:'profiles/native-editorial-seopress-child.json',runtime_profile_sha256:'12546f7577ddc340d9eb7dfbcf59659c8c0ff57d966bfb45b7da15d5b1701de1',
+      qa_path:'wp-content/themes/mrn-qa-fixture/index.php',wordpress_version:'7.1.4',php_minor:'8.2',parity_sha256:'11b5c9ec5fb4feca6e1418bd79288471250bcc3080947eaaf1b3482262814b38',
+      render_options:['WPLANG','blog_charset','blogdescription','blogname','html_type','mainwp_child_changes_logs_enabled','mainwp_child_recent_custom_cpt_ids_limit','permalink_structure','seopress_toggle','show_on_front']});
+  }
+  f.qa.policy.workflowCommit=f.options.runnerCommit;
+  f.qa.policy.profiles=f.options.profiles.map(p=>({siteUrl:p.site_url,profile:p.descriptor,targets:[{target:p.target,selector:p.selector}]}));
+  return f;
+}
+test('accepted SEOPress native case retains the real producer, exact renderer and original approval purpose',()=>{
+  const f=seopressFixture();assert.match(nativeSeopressProtectedRunnerCommit,/^[a-f0-9]{40}$/);
+  assert.deepEqual(nativeProtectedSeopressRuntimeRunner(),{repository:'mrnwebdesigns/mrn-code-qa-runner',commit:nativeSeopressProtectedRunnerCommit});
+  const observed=nativeProtectedQa(f.qa,f.options);assert.equal(observed.policy.actor,nativeProtectedSigner.actor);
+  assert.equal(observed.policy.keyId,nativeProtectedSigner.keyId);assert.equal(observed.policy.approval.environment,'mrn-native-fixture-approval');
+  assert.equal(observed.policy.profiles.length,2);assert.equal(f.options.stats.qa,0);assert.deepEqual(f.options.stats.evidence,[]);
+});
+test('SEOPress native mode cannot replace old enrollment, code provenance, target, renderer or protected methods',()=>{
+  for(const mutate of [
+    f=>{f.options.seopress=false;},f=>{f.options.runnerCommit='a'.repeat(40);},f=>{f.qa.policy.workflowCommit='a'.repeat(40);},
+    f=>{f.options.profiles[0].site_id=126;},f=>{f.options.profiles[0].target.post_id=20;},f=>{f.options.profiles[0].site_url='https://platform.mrndev.io';},
+    f=>{f.options.profiles[0].runtime_profile='profiles/native-editorial-child.json';},f=>{f.options.profiles[0].runtime_profile_sha256='0'.repeat(64);},
+    f=>{f.options.profiles[0].wordpress_version='7.2';},f=>{f.options.profiles[0].php_minor='8.3';},f=>{f.options.profiles[0].parity_sha256='0'.repeat(64);},
+    f=>{f.options.profiles[0].render_options=f.options.profiles[0].render_options.filter(x=>x!=='seopress_toggle');},
+    f=>{f.options.profiles[0].descriptor.runtime_context_sha256='e8f997bd79e7204e9a52deff6f274d3a4796aa2ce187f636ff701c5ffc964006';},
+    f=>{f.options.profiles[0].descriptor.sha256='1ecb185a11370cb326743046414eb3aa503bda9fe3ce7f29a2e3c984afbe26db';},
+    f=>{f.qa.dispatch=async()=>({status:'qualified'});},f=>{f.qa.github.appId=1;},f=>{f.qa.policy.actor='native-fixture[bot]';},
+    f=>{f.qa.policy.approval.reviewerId=1;},f=>{f.qa.policy.keyId='disposable-editorial-only';},
+  ]){const f=seopressFixture();mutate(f);assert.throws(()=>nativeProtectedQa(f.qa,f.options));}
+  const old=fixture();old.options.seopress=true;assert.throws(()=>nativeProtectedQa(old.qa,old.options));
+});
+test('SEOPress protected credential mode remains explicit and cannot combine licensed cases',()=>{
+  const base={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'mrnwebdesigns/MRN',GITHUB_REF:'refs/heads/codex/enhanced-mcp-workflows',
+    GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',MRN_EDITORIAL_PREVIEW_ONLY:'0',MRN_DISPOSABLE_PROTECTED_QA:'1',MRN_DISPOSABLE_EDITORIAL_SEOPRESS:'1'};
+  for(const patch of [{MRN_DISPOSABLE_EDITORIAL_ACF:'1'},{MRN_DISPOSABLE_EDITORIAL_SEOPRESS:'true'},{MRN_DISPOSABLE_CONTENT_SSH:'1'},{MRN_EDITORIAL_PREVIEW_ONLY:'1'}]){
+    const env={...base,...patch,MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY:'SYNTHETIC_INVALID_NOT_A_KEY'};
+    assert.throws(()=>takeNativeProtectedCredential(env));assert.equal(Object.hasOwn(env,'MRN_ENHANCED_MCP_QA_APP_PRIVATE_KEY'),false);
+  }
+});
+test('private SEOPress staging refuses archive substitution before any runner import or file write',async()=>{
+  for(const [free,pro]of [['/private/free.zip','/private/wp-seopress-pro-10-3.zip'],['/private/wp-seopress.10.3.zip','/private/pro.zip'],
+    ['/private/wp-seopress.10.3.zip','/other/wp-seopress-pro-10-3.zip']]){
+    await assert.rejects(stageNativeProtectedSeopressProfile('/unregistered-runner',free,pro,Buffer.from('synthetic')));
+  }
+  const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes('nativeProtectedProducer(protectedKey,root,compatible.runner.commit,lock,{acf,seopress})'));
+  assert.ok(source.includes('await stageNativeProtectedSeopressProfile('));
+  assert.ok(source.includes('if(protectedQa&&seopress)assert.deepEqual(profiles,(await nativeProtectedSeopressEnrollment(root)).profiles'));
+  assert.ok(source.includes('const privateProfiles = protectedQa&&!acf&&!seopress ? [] :'));
+  const workflow=readFileSync(new URL('../../../.github/workflows/operations-ci.yml',import.meta.url),'utf8');
+  assert.match(workflow,/root\.glob\('native-editorial-\*\.json'\)/);
+});
+
+
+test('actual workflow pins only protected SEOPress to its qualified runner and preserves every default source output',()=>{
+  const root=fileURLToPath(new URL('../../../',import.meta.url)),workflow=readFileSync(join(root,'.github/workflows/operations-ci.yml'),'utf8');
+  const begin=workflow.indexOf('      - name: Read immutable editorial inputs without changing existing source pins');assert.ok(begin>0);
+  const match=/node --input-type=module <<'JS'\n([\s\S]*?)\n\s+JS/.exec(workflow.slice(begin));assert.ok(match);
+  const code=match[1].split('\n').map(line=>line.replace(/^          /,'')).join('\n');
+  function run(protectedQa,seopress,execute){
+    const directory=mkdtempSync(join(tmpdir(),'mrn-protected-source-selection-')),file=join(directory,'output');writeFileSync(file,'',{mode:0o600});
+    try{
+      const result=spawnSync(process.execPath,['--input-type=module','-e',code],{cwd:root,encoding:'utf8',timeout:10000,
+        env:{PATH:process.env.PATH,GITHUB_OUTPUT:file,EDITORIAL_PROTECTED_QA:protectedQa,EDITORIAL_SEOPRESS:seopress,EDITORIAL_EXECUTE:execute}});
+      const lines=readFileSync(file,'utf8').trim().split('\n').filter(Boolean),pairs=lines.map(line=>line.split('='));
+      assert.equal(new Set(pairs.map(x=>x[0])).size,pairs.length,'Duplicate source output');
+      return {status:result.status,values:Object.fromEntries(pairs)};
+    }finally{rmSync(directory,{recursive:true,force:true});}
+  }
+  const frozen=JSON.parse(readFileSync(new URL('./runtime/editorial-sources.json',import.meta.url))),protectedSource=JSON.parse(readFileSync(new URL('./runtime/protected-editorial-sources.json',import.meta.url)));
+  for(const [protectedFlag,seopressFlag,execute]of [['false','true','false'],['true','true','true'],['true','false','true'],['false','false','false']]){
+    const got=run(protectedFlag,seopressFlag,execute);assert.equal(got.status,0);const source=protectedFlag==='true'?protectedSource:frozen;
+    const expected={runtimeTransport:protectedSource.transport.commit,provider:source.provider.commit,runner:source.runner.commit,transport:source.transport.commit,
+      ...(source.providerFixture?{providerFixture:source.providerFixture.commit}:{})};
+    if(seopressFlag==='true')Object.assign(expected,{runtimeProvider:'32cd685e1d50ae7edce98d553446499e9138e08c',
+      runtimeRunner:protectedFlag==='true'?nativeSeopressProtectedRunnerCommit:'8123d83fa9c8e0bcdabccac26637aea7e94798c2',providerFixture:'5e5e621759bd4bb596f1c9903ab77936fe087969'});
+    assert.deepEqual(got.values,expected);
+  }
+  const denied=run('false','true','true');assert.notEqual(denied.status,0);assert.equal(denied.values.runtimeRunner,undefined);
 });

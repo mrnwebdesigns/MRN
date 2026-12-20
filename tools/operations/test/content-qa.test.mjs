@@ -452,3 +452,51 @@ test('core fixture retains request hash verification and the original production
   assert.equal(f.policy.approval.maxAgeSeconds,900);
   assert.equal(ticket.approval.authorizationMode,undefined);
 });
+
+// Source-free synthetic values from accepted native preview50625096985; no execution claim.
+const seopressOriginalBody = "<p>Independent current editorial fixture verifies careful publishing, meaningful documentation, stable navigation, thoughtful typography, accessible presentation, reliable architecture, predictable maintenance, transparent delivery, practical collaboration, healthy operations, consistent branding, useful resources, readable guidance, accurate instructions, comprehensive examples, trusted ownership, measured quality, disciplined improvement, and deliberate content preservation. Separate keyword records must remain unchanged throughout each approved operation and reversal.</p>";
+
+function seopressOwnerUnit(field='post_title',inverse=false,mutate=()=>{}) {
+  return coreOwnerUnit(field,inverse,r=>{
+    r.before_snapshot.post_content=field==='post_content'&&inverse?'<p>Reviewed native MCP <strong>body</strong>.</p>':seopressOriginalBody;
+    r.new_value=field==='post_title'?(inverse?'Original lifecycle title':'Reviewed native MCP title')
+      :(inverse?seopressOriginalBody:'<p>Reviewed native MCP <strong>body</strong>.</p>');
+    r.profile.sha256=field==='post_title'?'9934179dc50677391abdfcb3a2f1365f68d6a6b7239a3e59a37272b376aa11d5':'f1462e4640f3d6b2663a39e6f56ba9f5e87c483be5a915db37f0f6660c871477';
+    r.profile.runtime_context_sha256='98f79a0de9c608bd2f29e48b4c9a5a9ac14206cbb7e08525e5815db461785a33';
+    mutate(r);
+  });
+}
+for(const field of ['post_title','post_content'])for(const inverse of [false,true]){
+  test('qualified SEOPress fixture scope binds '+field+' '+(inverse?'inverse':'forward')+' through unchanged protected dispatch',async()=>{
+    const f=approvalDispatchFixture(()=>seopressOwnerUnit(field,inverse),true);
+    assert.equal(assertFixtureOwnerScope(f.request),true);
+    const pairs=field==='post_title'?['35262a0202f70d3cc35574a196f405c76e91127e3cdfe59c80a5318aa5cae0f2','236d775aaafb8f45db3cd32283b14411e56716da97ff5176fae21db182c13602']
+      :['e5c6d5ed96ce059c1a8a15f62f979ddbd181b8f287445ef465bce77c7811f56d','76a110f036ed71b3632fa8e33d729cb646b2a4f139612e4814b3c23801903307'];
+    assert.equal(f.request.before_sha256,pairs[inverse?1:0]);assert.equal(f.request.candidate_sha256,pairs[inverse?0:1]);
+    const ticket=await f.dispatch(),posts=f.calls.filter(c=>c.method==='POST');
+    assert.equal(posts.length,2);assert.equal(ticket.approval.authorizationMode,'owner-authorized-fixture');
+    assert.equal(posts[1].body.inputs.request_sha256,delegationDigest(f.request));
+    assert.equal(posts[1].body.inputs.parent_run_id,'789');assert.equal(posts[1].body.inputs.parent_sha,'d'.repeat(40));
+    assert.equal(Boolean(f.request.rollback_operation_id),inverse);
+  });
+}
+test('SEOPress fixture scope rejects semantic substitutions before dispatch and keeps old enrollments distinct',async()=>{
+  for(const field of ['post_title','post_content'])for(const inverse of [false,true])for(const mutate of [
+    r=>{r.site_id=r.before_snapshot.site_id=126;},r=>{r.site_url=r.before_snapshot.site_url='https://platform.mrndev.io';},
+    r=>{r.target.post_id=r.before_snapshot.target.post_id=20;},r=>{r.target.post_type=r.before_snapshot.target.post_type='post';},
+    r=>{r.before_snapshot.post_status='draft';},r=>{r.before_snapshot.post_name='other';},r=>{r.before_snapshot.post_excerpt='Other';},
+    r=>{r.before_snapshot.post_content+='Unrelated';},r=>{r.before_snapshot.post_title+='Unrelated';},r=>{r.new_value+='Unapproved';},
+    r=>{r.profile.sha256='0'.repeat(64);},r=>{r.profile.runtime_context_sha256='0'.repeat(64);},r=>{r.profile.id='other';},
+    r=>{r.profile.covered_fields=['post_title','post_content'];},r=>{r.runtime_url=r.profile.runtime_url='https://other.invalid';},
+    r=>{r.affected_paths=['/native-child-fixture/','/extra/'];},r=>{r.stable_selector.post_path='other';},
+    r=>{r.rollback_operation_id=inverse?'':'11111111-1111-4111-8111-111111111111';},r=>{r.rollback_operation_id=r.operation_id;},
+  ]){
+    const f=approvalDispatchFixture(()=>seopressOwnerUnit(field,inverse,mutate),true);
+    await assert.rejects(f.dispatch());assert.equal(f.calls.length,0);
+  }
+  for(const field of ['post_title','post_content']){
+    const request=coreOwnerUnit(field).request;
+    request.profile.sha256=field==='post_title'?'9934179dc50677391abdfcb3a2f1365f68d6a6b7239a3e59a37272b376aa11d5':'f1462e4640f3d6b2663a39e6f56ba9f5e87c483be5a915db37f0f6660c871477';
+    assert.throws(()=>assertFixtureOwnerScope(request),{code:'FIXTURE_OWNER_SCOPE'});
+  }
+});

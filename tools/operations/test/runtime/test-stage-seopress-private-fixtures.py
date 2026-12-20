@@ -19,7 +19,7 @@ import zipfile
 spec = importlib.util.spec_from_file_location('seopress_delivery', Path(__file__).with_name('stage-seopress-private-fixtures.py'))
 delivery = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(delivery)
-BEFORE_LEASE = datetime.datetime(2026, 12, 19, 15, 0, tzinfo=datetime.timezone.utc)
+BEFORE_LEASE = datetime.datetime(2026, 12, 20, 14, 37, tzinfo=datetime.timezone.utc)
 GH_STUB = """#!/usr/bin/env python3
 import json, os, pathlib, sys, time
 c=json.loads(pathlib.Path(os.environ['MRN_TEST_GH_CONFIG']).read_text())
@@ -151,7 +151,8 @@ class Delivery(unittest.TestCase):
     def test_bad_authority_asset_ids_hosts_keys_and_ssh_refuse_before_gh(self):
         cases = [dict(GITHUB_ACTIONS='false'), dict(GITHUB_EVENT_NAME='push'), dict(GITHUB_REPOSITORY='other/repo'),
                  dict(GITHUB_REF='refs/heads/main'), dict(MRN_DISPOSABLE_EDITORIAL_SEOPRESS='0'), dict(GH_TOKEN=''),
-                 dict(MRN_PHASE3_SEOPRESS_FREE_ASSET_ID='906464598'), dict(MRN_PHASE3_SEOPRESS_PRO_ASSET_ID='906464524'),
+                 dict(MRN_PHASE3_SEOPRESS_FREE_ASSET_ID='911068185'), dict(MRN_PHASE3_SEOPRESS_PRO_ASSET_ID='911068186'),
+                  dict(MRN_PHASE3_SEOPRESS_FREE_ASSET_ID='906464524'), dict(MRN_PHASE3_SEOPRESS_PRO_ASSET_ID='906464598'),
                  dict(GH_HOST='unapproved.invalid'), dict(GITHUB_API_URL='https://unapproved.invalid'),
                  dict(MRN_DISPOSABLE_CONTENT_SSH='1'), dict(MRN_DISPOSABLE_PROTECTED_QA='true'),
                  dict(MRN_CONTENT_QA_ED25519_PRIVATE_KEY='SYNTHETIC_PRIVATE'),
@@ -166,11 +167,11 @@ class Delivery(unittest.TestCase):
                 self.assertEqual(case['output'].read_text(), '')
 
     def test_final_lease_is_anchored_below_24_hours_with_no_rolling_budget(self):
-        self.assertEqual(delivery.LEASE_EXPIRES.isoformat(), '2026-12-20T15:11:54.727390+00:00')
-        anchor = datetime.datetime(2026, 12, 19, 15, 11, 55, tzinfo=datetime.timezone.utc)
+        self.assertEqual(delivery.LEASE_EXPIRES.isoformat(), '2026-12-21T14:35:00+00:00')
+        anchor = datetime.datetime(2026, 12, 20, 14, 36, 51, tzinfo=datetime.timezone.utc)
         self.assertGreater(delivery.LEASE_EXPIRES, anchor)
         self.assertLess(delivery.LEASE_EXPIRES - anchor, datetime.timedelta(hours=24))
-        for at in (datetime.datetime(2026, 12, 19, 23, 11, 55, tzinfo=datetime.timezone.utc),
+        for at in (datetime.datetime(2026, 12, 20, 14, 36, 52, tzinfo=datetime.timezone.utc),
                    delivery.LEASE_EXPIRES - datetime.timedelta(microseconds=1)):
             with self.subTest(allowed=at.isoformat()), patch.object(delivery, 'now_utc', lambda: at):
                 delivery.budget()

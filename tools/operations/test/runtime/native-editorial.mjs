@@ -19,7 +19,7 @@ import { acfScalar } from '../../src/content.mjs';
 import { nativeProfileCapturePhp } from './native-content.mjs';
 import seopressSupervisor from './native-seopress-supervisor.cjs';
 import { seopressProviderCommit, seopressPublicToggle, seopressRuntimeSources, nativeSeopressPreflightPhp, qualifySeopressPreflight, qualifySeopressWarmup, qualifySeopressOperationalChanges, createSeopressRecoveryObserver, seopressRecoveryBinding, captureSeopressEnrollment, recordSeopressForward } from './native-seopress.mjs';
-import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedProducer, nativeProtectedAcfEnrollment, stageNativeProtectedAcfProfile } from './native-protected-editorial.mjs';
+import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedProducer, nativeProtectedAcfEnrollment, stageNativeProtectedAcfProfile, nativeProtectedSeopressEnrollment, stageNativeProtectedSeopressProfile, nativeProtectedSeopressRuntimeRunner } from './native-protected-editorial.mjs';
 export const nativeEditorialParityProjectionPhp = `if(($v["success"]??false)!==true){echo wp_json_encode(array("success"=>false,"stage"=>in_array($v["stage"]??null,array("input","activation","core","extensions","roots","render_options","metadata","encoding"),true)?$v["stage"]:"withheld"));return;}$c=static function($x)use(&$c){if(is_array($x)){if(array_keys($x)!==range(0,count($x)-1))ksort($x,SORT_STRING);foreach($x as&$y)$y=$c($y);}return $x;};$h=array();foreach(($v["manifest"]??array())as$k=>$x)$h[$k]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));foreach(($v["manifest"]["render_options"]??array())as$x)$h["render_options:".$x["key"]]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));$meta=array();foreach(($v["manifest"]["target_meta"]??array())as$x)$meta[hash("sha256",wp_json_encode($x["key"],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS))]=array("sha256"=>hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS)),"types"=>array_column($x["values"],"type"));echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null,"sections"=>$h,"metadata"=>(object)$meta,"runtime"=>array("extensions"=>array_column($v["manifest"]["php_extensions"],"name"),"languagePresent"=>array_values(array_filter($v["manifest"]["render_options"],static function($x){return $x["key"]==="WPLANG";}))[0]["present"])));`;
 const origin = 'https://child.fixture.example.invalid';
 const options = ['WPLANG', 'blog_charset', 'blogdescription', 'blogname', 'html_type', 'mainwp_child_changes_logs_enabled', 'mainwp_child_recent_custom_cpt_ids_limit', 'permalink_structure', 'show_on_front'];
@@ -145,11 +145,12 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   const source = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url)));
   const sourceCompatibility = JSON.parse(readFileSync(new URL(protectedQa||protectedKey ? './protected-editorial-sources.json' : './editorial-sources.json', import.meta.url)));
   const compatible = seopress ? seopressRuntimeSources(sourceCompatibility, JSON.parse(readFileSync(new URL('./seopress-editorial-sources.json', import.meta.url)))) : sourceCompatibility;
+  if(seopress&&(protectedQa||protectedKey)) compatible.runner=nativeProtectedSeopressRuntimeRunner();
   assert.equal(compatible.runner.repository, source.runner.repository);
   assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), compatible.runner.commit);
   assert.equal(execFileSync('git', ['-C', root, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim(), '');
   const lock = JSON.parse(readFileSync(join(root, 'runtime/lock.json')));
-  if(protectedKey) protectedQa=await nativeProtectedProducer(protectedKey,root,compatible.runner.commit,lock,{acf});
+  if(protectedKey) protectedQa=await nativeProtectedProducer(protectedKey,root,compatible.runner.commit,lock,{acf,seopress});
   const contracts = await import(pathToFileURL(join(root, 'src/content-contracts.mjs')));
   const site = JSON.parse(readFileSync(join(privateDirectory, 'native-site.json')));
   assert.equal(site.site_url, origin);
@@ -232,10 +233,12 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   capture.profile.checks.find(x => x.path === '/native-child-fixture/').required_text = ['MRN isolated QA'];
   // This composition qualifies core DB content, never legacy file mutation.
   capture.profile.covered_paths = [capture.qa_path];
-  const profilePath = protectedQa ? (acf?'profiles/native-acf-child.json':'profiles/native-editorial-child.json') : 'profiles/native-editorial-owned.json', profileFile = join(root, profilePath);
+  const profilePath = protectedQa ? (acf?'profiles/native-acf-child.json':seopress?'profiles/native-editorial-seopress-child.json':'profiles/native-editorial-child.json') : 'profiles/native-editorial-owned.json', profileFile = join(root, profilePath);
   const profileBytes = Buffer.from(delegationCanonical(editorialSeedProfile(capture.profile)));
   if(seopress){seopressWarmup.profileComparison={beforeSha256:coldIdentity.sha256,afterSha256:digest(profileBytes),unchanged:coldIdentity.sha256===digest(profileBytes),beforeFileCount:coldIdentity.files,afterFileCount:capture.profile.files.length,historicalUnqualifiedSha256:'12546f7577ddc340d9eb7dfbcf59659c8c0ff57d966bfb45b7da15d5b1701de1'};assert.equal(capture.profile.files.length,4234);}
-  if (protectedQa && acf) {
+  if (protectedQa && seopress) {
+    await stageNativeProtectedSeopressProfile(root,process.env.MRN_DISPOSABLE_SEOPRESS_FREE_ARCHIVE,process.env.MRN_DISPOSABLE_SEOPRESS_PRO_ARCHIVE,profileBytes);
+  } else if (protectedQa && acf) {
     await stageNativeProtectedAcfProfile(root,process.env.MRN_DISPOSABLE_ACF_PRO_ARCHIVE,profileBytes);
   } else if (protectedQa) {
     const stat=lstatSync(profileFile);assert.ok(stat.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size<=48*1048576);
@@ -262,6 +265,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     return p;
   });
   if(protectedQa&&acf)assert.deepEqual(profiles,(await nativeProtectedAcfEnrollment(root)).profiles,'NATIVE_PROTECTED_ENROLLMENT_MISMATCH');
+  if(protectedQa&&seopress)assert.deepEqual(profiles,(await nativeProtectedSeopressEnrollment(root)).profiles,'NATIVE_PROTECTED_ENROLLMENT_MISMATCH');
   const seopressCapture = seopress && process.env.MRN_EDITORIAL_PREVIEW_ONLY === '1'
     ? captureSeopressEnrollment({ profiles, profile: JSON.parse(profileBytes), profileBytes, providerSource,
       runtimeRunner: compatible.runner, gatewayCommit: process.env.GITHUB_SHA, sourceProof: seopressSourceProof }) : null;
@@ -286,11 +290,11 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     profiles: profiles.map(p => ({ siteUrl: origin, profile: p.descriptor, targets: [{ target: p.target, selector: p.selector, ...(acf ? { acfPath: p.acf_path, providerSource: p.provider_source } : {}) }] })) });
   const stats={qa:0,backups:0,claims:0,evidence:[]},runs=new Map();
   const qa=protectedQa ? nativeProtectedQa(protectedQa,{profiles,runnerCommit:compatible.runner.commit,engineCommit:lock.engine_commit,stats,
-    ownerContext:{parentRunId:hostedRunId,parentCommit:process.env.GITHUB_SHA}})
+    ownerContext:{parentRunId:hostedRunId,parentCommit:process.env.GITHUB_SHA},seopress})
     : new ProtectedContentQa(null,qaPolicy);
   const owner = { schema: 1, enabled: true, repository: 'mrnwebdesigns/mrn-code-qa-runner', repository_id: 1416143362,
     actors: ['native-fixture[bot]'], profiles };
-  const privateProfiles = protectedQa&&!acf ? [] : [{ path: profileFile, sha256: digest(profileBytes) }];
+  const privateProfiles = protectedQa&&!acf&&!seopress ? [] : [{ path: profileFile, sha256: digest(profileBytes) }];
   if (!protectedQa) {
   qa.dispatch = async (request, authorize) => {
     await authorize(); qa.qualifyRequest(request);

@@ -39,6 +39,31 @@ export function assertFixtureOwnerScope(request) {
     const parsed = contentQaRequest.safeParse(request);
     requireThat(parsed.success, 'FIXTURE_OWNER_SCOPE', 'Core owner authorization requires the complete closed request contract.');
     const r = parsed.data, field = r.target.field;
+    // Exact disposable SEOPress case accepted by native preview run 50625096985.
+    // Canonical snapshot pairs commit the complete captured values, including
+    // every unrelated core property; contentCandidate independently rebuilds them.
+    const seopress = {
+      post_title: { sha256: '9934179dc50677391abdfcb3a2f1365f68d6a6b7239a3e59a37272b376aa11d5',
+        snapshots: ['35262a0202f70d3cc35574a196f405c76e91127e3cdfe59c80a5318aa5cae0f2', '236d775aaafb8f45db3cd32283b14411e56716da97ff5176fae21db182c13602'] },
+      post_content: { sha256: 'f1462e4640f3d6b2663a39e6f56ba9f5e87c483be5a915db37f0f6660c871477',
+        snapshots: ['e5c6d5ed96ce059c1a8a15f62f979ddbd181b8f287445ef465bce77c7811f56d', '76a110f036ed71b3632fa8e33d729cb646b2a4f139612e4814b3c23801903307'] },
+    }[field];
+    if (seopress && r.profile.sha256 === seopress.sha256) {
+      const inverse = r.rollback_operation_id !== '';
+      const profile = { id: 'native-editorial-' + field, sha256: seopress.sha256,
+        runtime_url: 'https://mrn-qa.internal:9443', runtime_context_sha256: '98f79a0de9c608bd2f29e48b4c9a5a9ac14206cbb7e08525e5815db461785a33',
+        ownership: 'wordpress-post', covered_fields: [field], requires_render_assertions: true };
+      requireThat(r.site_id === 1 && r.site_url === 'https://child.fixture.example.invalid'
+        && contentSame(r.target, { kind: 'post', post_type: 'page', post_id: 5, field })
+        && (!inverse || r.rollback_operation_id !== r.operation_id)
+        && r.before_sha256 === seopress.snapshots[inverse ? 1 : 0]
+        && r.candidate_sha256 === seopress.snapshots[inverse ? 0 : 1]
+        && contentSame(r.profile, profile) && r.runtime_url === profile.runtime_url
+        && contentSame(r.affected_paths, ['/native-child-fixture/'])
+        && contentSame(r.stable_selector, { post_type: 'page', post_path: 'native-child-fixture' }),
+      'FIXTURE_OWNER_SCOPE', 'SEOPress owner authorization is limited to the exact four qualified disposable requests.');
+      contentCandidate(r); return true;
+    }
     const values = { post_title: ['Original lifecycle title', 'Reviewed native MCP title'],
       post_content: ['<p>Original.</p>', '<p>Reviewed native MCP <strong>body</strong>.</p>'] };
     const pair = values[field], inverse = r.rollback_operation_id !== '';

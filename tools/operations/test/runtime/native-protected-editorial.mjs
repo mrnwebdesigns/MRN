@@ -6,7 +6,7 @@ import { GithubApp } from '../../src/github.mjs';
 import { digest } from '../../src/contracts.mjs';
 import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { readFileSync, lstatSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 export const nativeProtectedSigner = Object.freeze({
   actor: 'mrn-enhanced-mcp-qa[bot]', keyId: 'mrn-content-qa-20261205',
@@ -24,7 +24,13 @@ export const nativeFixtureOwnerApproval = Object.freeze({
   workflowSha256:'c80fb3dc53bcadc93e9e574f120e7547350e838bd50a2fcb0455bb9638a51b32',
   environment:'mrn-native-fixture-approval',reviewerId:273106862,
 });
-export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, stats, ownerContext }) {
+export const nativeSeopressProtectedRunnerCommit = '4ec1490d83cf93182b0904dd5895d8a521183c0c';
+export function nativeProtectedSeopressRuntimeRunner() {
+  assert.match(nativeSeopressProtectedRunnerCommit ?? '', /^[a-f0-9]{40}$/, 'NATIVE_SEOPRESS_RUNNER_UNPINNED');
+  return {repository:'mrnwebdesigns/mrn-code-qa-runner',commit:nativeSeopressProtectedRunnerCommit};
+}
+export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, stats, ownerContext, seopress = false }) {
+  assert.equal(typeof seopress,'boolean');
   // Do not accept another implementation or an instance with receipt/dispatch
   // replaced by the old in-process fixture producer.
   assert.equal(qa?.constructor, ProtectedContentQa, 'NATIVE_PROTECTED_PRODUCER_REQUIRED');
@@ -37,6 +43,8 @@ export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, st
     'mrnwebdesigns/MRN': 1202407760, 'mrnwebdesigns/mrn-code-qa-runner': 1416143362,
   });
   const management=profiles.length===1&&profiles[0].target.kind==='wordpress-content';
+  assert.ok(!seopress || !management, 'NATIVE_PROTECTED_SEPARATE_CASE');
+  if(seopress) assert.equal(runnerCommit,nativeProtectedSeopressRuntimeRunner().commit,'NATIVE_SEOPRESS_RUNNER_SOURCE');
   if(management) {
     const p=profiles[0];
     assert.equal(p.site_id,1);assert.deepEqual(p.target,{kind:'wordpress-content',post_type:'page',post_id:5});
@@ -49,10 +57,18 @@ export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, st
     for (const p of profiles) {
       assert.equal(p.site_id, 1); assert.equal(p.target.post_id, 5);
       assert.equal(p.descriptor.id, 'native-editorial-' + p.target.field);
-      assert.equal(p.descriptor.sha256, p.target.field === 'post_title'
-        ? '1ecb185a11370cb326743046414eb3aa503bda9fe3ce7f29a2e3c984afbe26db'
-        : '5c793c10bbb31882e7f26606ac1b444c4d9c18af1fb2cb6d81567a4aa29cff69');
-      assert.equal(p.descriptor.runtime_context_sha256, 'e8f997bd79e7204e9a52deff6f274d3a4796aa2ce187f636ff701c5ffc964006');
+      assert.equal(p.descriptor.sha256, seopress
+        ? (p.target.field === 'post_title' ? '9934179dc50677391abdfcb3a2f1365f68d6a6b7239a3e59a37272b376aa11d5' : 'f1462e4640f3d6b2663a39e6f56ba9f5e87c483be5a915db37f0f6660c871477')
+        : (p.target.field === 'post_title' ? '1ecb185a11370cb326743046414eb3aa503bda9fe3ce7f29a2e3c984afbe26db' : '5c793c10bbb31882e7f26606ac1b444c4d9c18af1fb2cb6d81567a4aa29cff69'));
+      assert.equal(p.descriptor.runtime_context_sha256, seopress ? '98f79a0de9c608bd2f29e48b4c9a5a9ac14206cbb7e08525e5815db461785a33' : 'e8f997bd79e7204e9a52deff6f274d3a4796aa2ce187f636ff701c5ffc964006');
+      if(seopress) {
+        assert.equal(p.runtime_profile,'profiles/native-editorial-seopress-child.json');
+        assert.equal(p.runtime_profile_sha256,'12546f7577ddc340d9eb7dfbcf59659c8c0ff57d966bfb45b7da15d5b1701de1');
+        assert.equal(p.qa_path,'wp-content/themes/mrn-qa-fixture/index.php');
+        assert.equal(p.wordpress_version,'7.1.4');assert.equal(p.php_minor,'8.2');
+        assert.equal(p.parity_sha256,'11b5c9ec5fb4feca6e1418bd79288471250bcc3080947eaaf1b3482262814b38');
+        assert.deepEqual(p.render_options,['WPLANG','blog_charset','blogdescription','blogname','html_type','mainwp_child_changes_logs_enabled','mainwp_child_recent_custom_cpt_ids_limit','permalink_structure','seopress_toggle','show_on_front']);
+      }
       assert.equal(p.selector, p.target.field === 'post_title' ? '.qa-title' : '.qa-content');
     }
   }
@@ -119,6 +135,8 @@ export function takeNativeProtectedCredential(env) {
   assert.equal(env.MRN_EDITORIAL_PREVIEW_ONLY,'0');
   assert.ok(env.MRN_DISPOSABLE_CONTENT_SSH!=='1');
   assert.ok(['0','1'].includes(env.MRN_DISPOSABLE_EDITORIAL_ACF??'0'),'NATIVE_PROTECTED_ACF_MODE');
+  assert.ok(['0','1'].includes(env.MRN_DISPOSABLE_EDITORIAL_SEOPRESS??'0'),'NATIVE_PROTECTED_SEOPRESS_MODE');
+  if(env.MRN_DISPOSABLE_EDITORIAL_SEOPRESS==='1')assert.notEqual(env.MRN_DISPOSABLE_EDITORIAL_ACF,'1','NATIVE_PROTECTED_SEPARATE_CASE');
   if(env.MRN_DISPOSABLE_EDITORIAL_ACF==='1') {
     assert.equal(env.MRN_DISPOSABLE_ACF_REQUIRE_PRO,'1','NATIVE_PROTECTED_ACF_CUSTODY');
     assert.equal(env.MRN_DISPOSABLE_ACF_PRO_VERSION,'6.8.7','NATIVE_PROTECTED_ACF_CUSTODY');
@@ -132,10 +150,12 @@ export function takeNativeProtectedCredential(env) {
     '67807b1c04da54cd94c2353109670676ce9aec2b881ec4414262c579cd2e5327','NATIVE_PROTECTED_KEY_MISMATCH');
   return key;
 }
-export async function nativeProtectedProducer(key,root,runnerCommit,lock,{acf=false}={}) {
-  const path=join(root,acf?'profiles/native-acf-enrollment.json':'profiles/native-editorial-enrollment.json'),stat=lstatSync(path);
+export async function nativeProtectedProducer(key,root,runnerCommit,lock,{acf=false,seopress=false}={}) {
+  assert.equal(typeof acf,'boolean');assert.equal(typeof seopress,'boolean');assert.ok(!(acf&&seopress),'NATIVE_PROTECTED_SEPARATE_CASE');
+  if(seopress) assert.equal(runnerCommit,nativeProtectedSeopressRuntimeRunner().commit,'NATIVE_SEOPRESS_RUNNER_SOURCE');
+  const path=join(root,seopress?'profiles/native-seopress-enrollment.json':acf?'profiles/native-acf-enrollment.json':'profiles/native-editorial-enrollment.json'),stat=lstatSync(path);
   assert.ok(stat.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size<=262144,'NATIVE_PROTECTED_ENROLLMENT_CUSTODY');
-  const enrolled=acf?await nativeProtectedAcfEnrollment(root):JSON.parse(readFileSync(path));
+  const enrolled=seopress?await nativeProtectedSeopressEnrollment(root):acf?await nativeProtectedAcfEnrollment(root):JSON.parse(readFileSync(path));
   assert.equal(enrolled.schema,1);
   if(acf) {
     assert.deepEqual(enrolled.sources,{
@@ -143,7 +163,7 @@ export async function nativeProtectedProducer(key,root,runnerCommit,lock,{acf=fa
       gateway:{repository:'mrnwebdesigns/MRN',commit:'6dd0b9a813e1e458f81db8ba9dc2c9c68ed621a5'},
       fixture:{repository:'mrnwebdesigns/mrn-mainwp-operations-api',commit:'5e5e621759bd4bb596f1c9903ab77936fe087969'},
     });
-  } else {
+  } else if(!seopress) {
     assert.equal(enrolled.sources?.provider?.commit,'5e5e621759bd4bb596f1c9903ab77936fe087969');
     assert.equal(enrolled.sources?.gateway?.commit,'1a909a5833c61502ba28c751e4f704f39009ec3f');
   }
@@ -173,4 +193,29 @@ export async function stageNativeProtectedAcfProfile(root,archive,observedBytes)
   const path='profiles/native-acf-child.json',file=join(root,path);
   writeFileSync(file,bytes,{flag:'wx',mode:0o600});
   return {path,file,sha256:digest(bytes)};
+}
+
+// New source-only enrollment is bound to the accepted preview, never an old FAIL capture.
+export async function nativeProtectedSeopressEnrollment(root) {
+  const path=join(root,'profiles/native-seopress-enrollment.json'),stat=lstatSync(path);
+  assert.ok(stat.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size<=262144,'NATIVE_PROTECTED_ENROLLMENT_CUSTODY');
+  const {nativeSeopressEnrollment}=await import(pathToFileURL(join(root,'test/content-native-seopress-enrollment.mjs')));
+  const enrolled=nativeSeopressEnrollment(readFileSync(path));
+  assert.equal(enrolled.schema,1);assert.equal(enrolled.caseId,'native-seopress-10.3-core-v1');
+  assert.equal(enrolled.profiles.length,2);
+  return enrolled;
+}
+export async function stageNativeProtectedSeopressProfile(root,freeArchive,proArchive,observedBytes) {
+  assert.equal(basename(freeArchive),'wp-seopress.10.3.zip');assert.equal(basename(proArchive),'wp-seopress-pro-10-3.zip');
+  assert.equal(dirname(freeArchive),dirname(proArchive),'NATIVE_SEOPRESS_PRIVATE_CUSTODY');
+  const {seopressPrivateDirectory,reconstructSeopressPrivateProfile,readSeopressProfileBytes}=await import(pathToFileURL(join(root,'test/native-seopress-staging.mjs')));
+  seopressPrivateDirectory(dirname(freeArchive),process.env.RUNNER_TEMP);
+  const staged=reconstructSeopressPrivateProfile(root,dirname(freeArchive));
+  assert.equal(staged.profile,'profiles/native-editorial-seopress-child.json');
+  assert.equal(staged.profileSha256,'12546f7577ddc340d9eb7dfbcf59659c8c0ff57d966bfb45b7da15d5b1701de1');
+  assert.equal(staged.qualified,false);assert.equal(staged.executionAuthority,false);assert.equal(staged.signing,false);
+  const file=join(root,staged.profile),read=readSeopressProfileBytes(file);
+  assert.equal(digest(read.bytes),'12546f7577ddc340d9eb7dfbcf59659c8c0ff57d966bfb45b7da15d5b1701de1','NATIVE_PROTECTED_RENDERER_DRIFT');
+  assert.ok(read.bytes.equals(observedBytes),'NATIVE_PROTECTED_RENDERER_DRIFT');
+  return {path:staged.profile,file,sha256:digest(read.bytes)};
 }

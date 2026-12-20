@@ -56,7 +56,7 @@ test('bounded profile parser, redaction and cleanup failure tests', () => {
 
 test('ordinary integration workflow matches its reviewed checksum and profile stop precedes capture', () => {
   const candidate = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
-  assert.equal(createHash('sha256').update(candidate).digest('hex'), 'c96faeb3cc9dd6476e2031fc4670877c237dae6c2a1b4e1d83fd1af6456b91ad');
+  assert.equal(createHash('sha256').update(candidate).digest('hex'), '6f73eece74da34cde7e3f559e0a8a15eb5b5fc6dc71fd90d9aaa37c8177c331c');
   // Reverse only the exact protected-editorial/ACF fixture delta in a disposable directory.
   // Both original provenance checks below remain byte-for-byte enforced.
   const directory=mkdtempSync(join(tmpdir(),'mrn-workflow-baseline-'));
@@ -64,6 +64,12 @@ test('ordinary integration workflow matches its reviewed checksum and profile st
   try {
     mkdirSync(join(directory,'.github/workflows'),{recursive:true});
     writeFileSync(join(directory,'.github/workflows/operations-ci.yml'),candidate);
+    // Reverse only the exact additive protected-SEOPress runner selection first.
+    const protectedSeopressPatch=fileURLToPath(new URL('./fixtures/native-seopress-protected-workflow.patch',import.meta.url));
+    assert.equal(createHash('sha256').update(readFileSync(protectedSeopressPatch)).digest('hex'), 'c307209c94411c8e21b3babf87752f2a2fa1ed41c9642489c112d5b111cdb126');
+    execFileSync('git',['apply','--reverse','--check',protectedSeopressPatch],{cwd:directory,stdio:'pipe'});
+    execFileSync('git',['apply','--reverse',protectedSeopressPatch],{cwd:directory,stdio:'pipe'});
+    assert.equal(createHash('sha256').update(readFileSync(join(directory,'.github/workflows/operations-ci.yml'))).digest('hex'), 'c96faeb3cc9dd6476e2031fc4670877c237dae6c2a1b4e1d83fd1af6456b91ad');
     // Remove only the reviewed optional current-SEOPress fixture delta first.
     const seopressPatch=fileURLToPath(new URL('./fixtures/native-seopress-workflow.patch',import.meta.url));
     assert.equal(createHash('sha256').update(readFileSync(seopressPatch)).digest('hex'), 'fe4962415e424ef8c242bb97c0fdb2a21d9c90e9569721bc8e2e2d671fe18909');
