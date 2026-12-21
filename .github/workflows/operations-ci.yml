@@ -854,7 +854,7 @@ jobs:
             assert.equal(runtime.provider.commit, '32cd685e1d50ae7edce98d553446499e9138e08c');
             assert.equal(runtime.runner.commit, '8123d83fa9c8e0bcdabccac26637aea7e94798c2');
             assert.equal(runtime.providerFixture.commit, '5e5e621759bd4bb596f1c9903ab77936fe087969');
-            const runner = process.env.EDITORIAL_PROTECTED_QA === 'true' ? '4ec1490d83cf93182b0904dd5895d8a521183c0c' : runtime.runner.commit;
+            const runner = process.env.EDITORIAL_PROTECTED_QA === 'true' ? '64ae08aa490b7fce11c624345f675d4e1c91e651' : runtime.runner.commit;
             appendFileSync(process.env.GITHUB_OUTPUT, `runtimeProvider=${runtime.provider.commit}\nruntimeRunner=${runner}\n`);
             if (a.providerFixture === undefined) appendFileSync(process.env.GITHUB_OUTPUT, `providerFixture=${runtime.providerFixture.commit}\n`);
           }
