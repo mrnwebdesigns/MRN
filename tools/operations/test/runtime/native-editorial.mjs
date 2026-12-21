@@ -608,6 +608,24 @@ export function nativeSeopressPreExecutionParity({ expected, expectedTables = se
   } };
 }
 
+// Diagnostic attempts cannot prove execution, mutation or a successful commit.
+export function nativeSeopressContentQueryWitness(events) {
+  assert.ok(Array.isArray(events) && events.length > 0 && events.length <= 256);
+  const sequences=new Map();
+  for(const event of events) {
+    assert.ok(event && typeof event==='object' && !Array.isArray(event));
+    assert.deepEqual(Object.keys(event).sort(),['kind','locking','requestRefSha256','saveStack','schema','sequence','sqlClass','targetMatches']);
+    assert.equal(event.schema,1); assert.equal(event.kind,'content-query-attempt');
+    assert.match(event.requestRefSha256,/^[a-f0-9]{64}$/);
+    assert.ok(Number.isSafeInteger(event.sequence) && event.sequence>=1 && event.sequence<=64);
+    assert.equal(event.sequence,(sequences.get(event.requestRefSha256)??0)+1);
+    sequences.set(event.requestRefSha256,event.sequence);
+    assert.ok(['parity-meta','compat-settings','compat-keywords','target-post-update','transaction-rollback','transaction-commit','observation-limit'].includes(event.sqlClass));
+    for(const key of ['targetMatches','locking','saveStack'])assert.equal(typeof event[key],'boolean');
+  }
+  return {schema:1,attemptsOnly:true,executionProof:false,events};
+}
+
 // Observe the real guarded session where ContentWorkflow.bind stores its
 // operation. A transport client intentionally has no session-owned binding.
 export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress = null, seopressProgress = null, seopressBeforeBackup = null, seopressBeforeExecute = null }) {
@@ -724,6 +742,14 @@ export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopres
         }
         return result;
       } catch (error) {
+        if (seopress && !acf && requestKind === 'content-execute') {
+          try {
+            const queryAttempts = JSON.parse(cli("if(!class_exists('MRN_Seopress_Operational_Observer'))throw new RuntimeException('Observer absent');echo wp_json_encode(MRN_Seopress_Operational_Observer::query_snapshot());"));
+            process.stderr.write(JSON.stringify({seopressContentQueryAttempts:nativeSeopressContentQueryWitness(queryAttempts)})+'\n');
+          } catch {
+            process.stderr.write(JSON.stringify({seopressContentQueryAttempts:{schema:1,attemptsOnly:true,executionProof:false,readback:'refused'}})+'\n');
+          }
+        }
         if (seopress) {
           try {
             const receipt = request.arguments?.backup_receipt;

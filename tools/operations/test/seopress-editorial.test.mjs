@@ -10,7 +10,7 @@ import {toolNames} from '../src/mainwp.mjs';
 import {contentSchemas} from '../src/content-contract.mjs';
 import seopressSupervisor from './runtime/native-seopress-supervisor.cjs';
 import { digest } from '../src/contracts.mjs';
-import { checkNativeEditorial, editorialFailure, nativeSeopressPreExecutionParity, nativeSeopressDiagnosticTables, nativeEditorialRecoveryObserver, nativeEditorialParityProjectionPhp } from './runtime/native-editorial.mjs';
+import { checkNativeEditorial, editorialFailure, nativeSeopressPreExecutionParity, nativeSeopressDiagnosticTables, nativeEditorialRecoveryObserver, nativeEditorialParityProjectionPhp, nativeSeopressContentQueryWitness } from './runtime/native-editorial.mjs';
 import { contentQaInput } from '../src/content-qa.mjs';
 import { makePlan, original as coreOriginal } from './fixtures/content.mjs';
 import { seopressProviderCommit, seopressFixtureTableNames, seopressNativeBackupSchemaProof, seopressPublicToggleKeys, seopressPublicToggle, seopressRuntimeSources,
@@ -1252,4 +1252,63 @@ test('default protected fixture leaves the temporary diagnostic disabled and pre
   assert.equal(observed.seopress,recovery);assert.equal(observed.seopressProgress,progress);
   assert.equal(observed.seopressBeforeBackup,beforeBackup);assert.equal(Object.hasOwn(observed,'seopressBeforeExecute'),false);
   assert.equal(helperCalls,0);assert.equal(readCalls,0);
+});
+
+test('content query observer preserves every SQL byte and records only bounded source-bound attempts',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'mrn-query-observer-'));chmodSync(directory,0o700);
+  const original=readFileSync(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url),'utf8');
+  let source=original.replace("'/fixture-control/seopress-operations'",JSON.stringify(directory));
+  const pins=[['/tmp/mrn-seopress-posts.php','4336234f588fa7192a46429c775daa75b7b99776f70df1274419b93920cab6b3'],
+    ['/tmp/mrn-seopress-helper.php','f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872'],
+    ['/tmp/mrn-content-parity.php','0edd7d26728a8215d65a4f4c259e50c7c1899b914e6bc11e0d63b01106a2b4e7']];
+  for(const [i,[path,expected]]of pins.entries()){
+    const file=join(directory,'public-'+i+'.php'),bytes='SYNTHETIC_PINNED_PUBLIC_'+i;
+    writeFileSync(file,bytes,{mode:0o600});source=source.replace("'"+path+"'",JSON.stringify(file)).replace(expected,digest(bytes));
+  }
+  const copy=join(directory,'observer.php'),journal=join(directory,'child-query.jsonl');
+  writeFileSync(copy,source,{mode:0o600});writeFileSync(journal,'',{mode:0o600});
+  const prelude=String.raw`function wp_get_environment_type(){return 'local';}function wp_unslash($v){return stripslashes($v);}
+require $argv[1];putenv('MRN_DISPOSABLE_API_FIXTURE=1');
+$_SERVER['HTTP_HOST']='child.fixture.example.invalid';
+$_POST=['function'=>'code_snippet','action'=>'run_snippet_v2','request'=>addslashes(json_encode(['protocol_version'=>2,'type'=>'R','slug'=>'mrn_content_ops','request_ref'=>'11111111-2222-4333-8444-555555555555']))];
+function exact_query($sql){$before=$_POST;$value=MRN_Seopress_Operational_Observer::content_query($sql);if($value!==$sql||$_POST!==$before)throw new RuntimeException('Original SQL or packet changed');}
+function wp_update_post($sql){exact_query($sql);}`;
+  const php=code=>spawnSync('php',['-r',prelude+code,copy],{encoding:'utf8',timeout:10000,maxBuffer:1048576});
+  const meta='SELECT meta_key, meta_value FROM wp_postmeta WHERE post_id = 5 ORDER BY meta_id LIMIT 2001';
+  const settings="SELECT option_name, CASE WHEN OCTET_LENGTH(option_value) <= 262144 THEN option_value ELSE NULL END AS option_value FROM wp_options WHERE option_name IN ('seopress_instant_indexing_option_name','seopress_can_post_redirect','seopress_advanced_option_name','seopress_toggle','_transient__seopress_freeze_dates_5','_transient_timeout__seopress_freeze_dates_5') ORDER BY option_name FOR UPDATE";
+  const keywords='SELECT id, post_id, word, count, tf + 0e0 AS tf FROM '+String.fromCharCode(96)+'wp_seopress_significant_keywords'+String.fromCharCode(96)+' ORDER BY id LIMIT 50001 FOR UPDATE';
+  const update='UPDATE '+String.fromCharCode(96)+'wp_posts'+String.fromCharCode(96)+" SET "+String.fromCharCode(96)+'post_title'+String.fromCharCode(96)+" = 'SYNTHETIC_PRIVATE_CONTENT' WHERE "+String.fromCharCode(96)+'ID'+String.fromCharCode(96)+' = 5';
+  const literal=x=>JSON.stringify(x),invoke=x=>'exact_query('+literal(x)+');';
+  try{
+    const code=[invoke(meta),invoke(settings),invoke(keywords),'wp_update_post('+literal(update)+');',invoke(meta),"exact_query('ROLLBACK');",
+      "exact_query('UNRECOGNIZED_SYNTHETIC_PRIVATE_SQL');echo json_encode(MRN_Seopress_Operational_Observer::query_snapshot());"].join('');
+    const result=php(code);assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');
+    const events=JSON.parse(result.stdout);assert.deepEqual(events.map(x=>x.sqlClass),['parity-meta','compat-settings','compat-keywords','target-post-update','parity-meta','transaction-rollback']);
+    assert.deepEqual(events.map(x=>x.sequence),[1,2,3,4,5,6]);assert.equal(events[3].saveStack,true);assert.equal(events[4].saveStack,false);
+    assert.equal(events[1].targetMatches,true);assert.equal(events[1].locking,true);assert.equal(events[2].targetMatches,false);
+    assert.doesNotMatch(result.stdout,/PRIVATE|SELECT|UPDATE|wp_posts|observer\.php/);nativeSeopressContentQueryWitness(events);
+    const valid=readFileSync(journal,'utf8');
+    for(const setup of ["$_POST['function']='foreign';","$_POST['action']='foreign';","$_SERVER['HTTP_HOST']='foreign.example.invalid';",
+      "$_POST['request']='{}';","putenv('MRN_DISPOSABLE_API_FIXTURE=0');"]){
+      const denied=php(setup+invoke(meta));assert.equal(denied.status,0,denied.stderr);assert.equal(readFileSync(journal,'utf8'),valid);
+    }
+    chmodSync(journal,0o644);const mode=php(invoke(meta));assert.equal(mode.status,0,mode.stderr);chmodSync(journal,0o600);
+    const hard=join(directory,'hard');linkSync(journal,hard);assert.equal(php(invoke(meta)).status,0);assert.notEqual(php('MRN_Seopress_Operational_Observer::query_snapshot();').status,0);unlinkSync(hard);
+    writeFileSync(journal,'');const cap=php('for($i=0;$i<70;$i++)'+invoke(meta)+'echo json_encode(MRN_Seopress_Operational_Observer::query_snapshot());');
+    assert.equal(cap.status,0,cap.stderr);const bounded=JSON.parse(cap.stdout);assert.equal(bounded.length,64);assert.equal(bounded[63].sqlClass,'observation-limit');
+    writeFileSync(journal,valid);writeFileSync(join(directory,'public-0.php'),'CHANGED_PUBLIC_COPY');assert.equal(php(invoke(meta)).status,0);assert.equal(readFileSync(journal,'utf8'),valid);
+    for(const invalid of ['not-json\n',JSON.stringify({...events[0],rawSQL:'SYNTHETIC_PRIVATE_SQL'})+'\n',JSON.stringify({...events[0],sequence:2})+'\n']){
+      writeFileSync(journal,invalid);assert.notEqual(php('MRN_Seopress_Operational_Observer::query_snapshot();').status,0);
+    }
+  }finally{rmSync(directory,{recursive:true,force:true});}
+});
+test('closed query witness rejects missing, injected, reordered and unbounded diagnostic metadata',()=>{
+  const event={schema:1,kind:'content-query-attempt',requestRefSha256:'a'.repeat(64),sequence:1,sqlClass:'parity-meta',targetMatches:true,locking:false,saveStack:false};
+  assert.deepEqual(nativeSeopressContentQueryWitness([event]),{schema:1,attemptsOnly:true,executionProof:false,events:[event]});
+  for(const events of [[],null,[{...event,rawSQL:'PRIVATE'}],[{...event,sqlClass:'SELECT PRIVATE'}],[{...event,sequence:2}],[{...event,locking:1}],[{...event,requestRefSha256:'bad'}],Array(257).fill(event)])
+    assert.throws(()=>nativeSeopressContentQueryWitness(events));
+  const source=readFileSync(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url),'utf8');
+  const callback=source.split('public static function content_query( $sql ) {')[1].split('public static function query_snapshot()')[0];
+  assert.ok(!callback.includes('$wpdb'));assert.ok(!callback.includes('self::row('));assert.ok(callback.includes('DEBUG_BACKTRACE_IGNORE_ARGS, 32'));
+  assert.ok(source.includes("'query'             => array( 'content_query', 1 )"));
 });

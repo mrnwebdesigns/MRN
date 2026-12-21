@@ -67,7 +67,7 @@ final class MRN_Seopress_Operational_Observer {
 	 * @throws RuntimeException For custody or budget failure.
 	 */
 	public static function journal( $role, $event ) {
-		if ( ! in_array( $role, array( 'child', 'dashboard' ), true ) ) {
+		if ( ! in_array( $role, array( 'child', 'dashboard', 'child-query' ), true ) ) {
 			throw new RuntimeException( 'SEOPRESS_OBSERVER_ROLE' );
 		}
 		$dir  = self::DIR;
@@ -572,6 +572,136 @@ final class MRN_Seopress_Operational_Observer {
 	}
 
 	/**
+	 * Observe fixed query attempts; never change SQL or read the database.
+	 *
+	 * @param mixed $sql Original query.
+	 * @return mixed Exact original query, including every diagnostic failure.
+	 */
+	public static function content_query( $sql ) {
+		static $sequence = 0;
+		try {
+			// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Original authenticated packet is inspected only for a closed hashed fixture identity; never changed or forwarded.
+			if ( ! self::owned() || ( $_SERVER['HTTP_HOST'] ?? null ) !== 'child.fixture.example.invalid' || ( $_POST['function'] ?? null ) !== 'code_snippet' || ( $_POST['action'] ?? null ) !== 'run_snippet_v2' || ! is_string( $_POST['request'] ?? null ) || strlen( $_POST['request'] ) > 393216 || ! is_string( $sql ) || strlen( $sql ) > 1048576 ) {
+				return $sql;
+			}
+			$packet = json_decode( wp_unslash( $_POST['request'] ), true );
+			$ref    = $packet['request_ref'] ?? null;
+			if ( ( $packet['protocol_version'] ?? null ) !== 2 || ( $packet['type'] ?? null ) !== 'R' || ( $packet['slug'] ?? null ) !== 'mrn_content_ops' || ! is_string( $ref ) || ! preg_match( '/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/D', $ref ) ) {
+				return $sql;
+			}
+			// phpcs:enable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
+			$pins = array(
+				'/tmp/mrn-seopress-posts.php' => '4336234f588fa7192a46429c775daa75b7b99776f70df1274419b93920cab6b3',
+				'/tmp/mrn-seopress-helper.php' => 'f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872',
+				'/tmp/mrn-content-parity.php' => '0edd7d26728a8215d65a4f4c259e50c7c1899b914e6bc11e0d63b01106a2b4e7',
+			);
+			foreach ( $pins as $path => $digest ) {
+				if ( ! is_file( $path ) || is_link( $path ) || hash_file( 'sha256', $path ) !== $digest ) {
+					return $sql;
+				}
+			}
+			$class  = null;
+			$target = false;
+			if ( preg_match( '/^SELECT meta_key, meta_value FROM wp_postmeta WHERE post_id = ([1-9][0-9]*) ORDER BY meta_id LIMIT 2001$/D', $sql, $match ) ) {
+				$class = 'parity-meta';
+				$target = '5' === $match[1];
+			} elseif ( preg_match( "/^SELECT option_name, CASE WHEN OCTET_LENGTH\\(option_value\\) <= 262144 THEN option_value ELSE NULL END AS option_value FROM wp_options WHERE option_name IN \\('seopress_instant_indexing_option_name','seopress_can_post_redirect','seopress_advanced_option_name','seopress_toggle','_transient__seopress_freeze_dates_([1-9][0-9]*)','_transient_timeout__seopress_freeze_dates_\\1'\\) ORDER BY option_name(?: FOR UPDATE)?$/D", $sql, $match ) ) {
+				$class = 'compat-settings';
+				$target = '5' === $match[1];
+			} elseif ( preg_match( '/^SELECT id, post_id, word, count, tf \+ 0e0 AS tf FROM \x60wp_seopress_significant_keywords\x60 ORDER BY id LIMIT 50001(?: FOR UPDATE)?$/D', $sql ) ) {
+				$class = 'compat-keywords';
+			} elseif ( preg_match( '/^UPDATE \x60wp_posts\x60 SET [\s\S]+ WHERE \x60ID\x60 = ([1-9][0-9]*)$/D', $sql, $match ) ) {
+				$class = 'target-post-update';
+				$target = '5' === $match[1];
+			} elseif ( in_array( $sql, array( 'ROLLBACK', 'COMMIT' ), true ) ) {
+				$class = 'ROLLBACK' === $sql ? 'transaction-rollback' : 'transaction-commit';
+			}
+			if ( null === $class || $sequence >= 64 ) {
+				return $sql;
+			}
+			$save = false;
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Two fixed function identities only; never arguments or paths.
+			foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 32 ) as $frame ) {
+				if ( in_array( $frame['function'] ?? null, array( 'wp_update_post', 'wp_insert_post' ), true ) ) {
+					$save = true;
+				}
+			}
+			++$sequence;
+			self::journal(
+				'child-query',
+				array(
+					'schema' => 1,
+					'kind' => 'content-query-attempt',
+					'requestRefSha256' => hash( 'sha256', $ref ),
+					'sequence' => $sequence,
+					'sqlClass' => 64 === $sequence ? 'observation-limit' : $class,
+					'targetMatches' => $target,
+					'locking' => substr( $sql, -11 ) === ' FOR UPDATE',
+					'saveStack' => $save,
+				)
+			);
+		} catch ( Throwable $ignored ) {
+			$ignored = null; // Diagnostics cannot change the actual request, SQL or original outcome.
+		}
+		return $sql;
+	}
+	/**
+	 * Read the separate bounded attempt journal, not the operational ledger.
+	 *
+	 * @return array Closed attempt metadata; never successful-execution proof.
+	 * @throws RuntimeException For custody, shape or budget failure.
+	 */
+	public static function query_snapshot() {
+		$d = lstat( self::DIR );
+		$p = self::DIR . '/child-query.jsonl';
+		$s = lstat( $p );
+		if ( ! is_array( $d ) || is_link( self::DIR ) || ! is_dir( self::DIR ) || 0700 !== ( $d['mode'] & 0777 ) || ! is_array( $s ) || is_link( $p ) || ! is_file( $p ) || 0600 !== ( $s['mode'] & 0777 ) || 1 !== $s['nlink'] || $s['uid'] !== $d['uid'] || $s['size'] > 524288 ) {
+			throw new RuntimeException( 'SEOPRESS_QUERY_OBSERVER_CUSTODY' );
+		}
+		$f = fopen( $p, 'rb' );
+		if ( ! $f ) {
+			throw new RuntimeException( 'SEOPRESS_QUERY_OBSERVER_READ' );
+		}
+		try {
+			if ( ! flock( $f, LOCK_SH ) ) {
+				throw new RuntimeException( 'SEOPRESS_QUERY_OBSERVER_LOCK' );
+			}
+			$a = fstat( $f );
+			if ( $a['ino'] !== $s['ino'] || $a['dev'] !== $s['dev'] || 1 !== $a['nlink'] || 0600 !== ( $a['mode'] & 0777 ) || $a['uid'] !== $d['uid'] || $a['size'] > 524288 ) {
+				throw new RuntimeException( 'SEOPRESS_QUERY_OBSERVER_DESCRIPTOR' );
+			}
+			$raw = stream_get_contents( $f, 524289 );
+			$end = fstat( $f );
+			if ( ! is_string( $raw ) || strlen( $raw ) > 524288 || strlen( $raw ) !== $a['size'] || $a['size'] !== $end['size'] ) {
+				throw new RuntimeException( 'SEOPRESS_QUERY_OBSERVER_BOUND' );
+			}
+		} finally {
+			flock( $f, LOCK_UN );
+			fclose( $f );
+		}
+		$lines = array_values( array_filter( explode( "\n", $raw ), 'strlen' ) );
+		if ( count( $lines ) > 256 ) {
+			throw new RuntimeException( 'SEOPRESS_QUERY_OBSERVER_ROWS' );
+		}
+		$out = array();
+		$sequences = array();
+		$keys = array( 'kind', 'locking', 'requestRefSha256', 'saveStack', 'schema', 'sequence', 'sqlClass', 'targetMatches' );
+		foreach ( $lines as $line ) {
+			$event = json_decode( $line, true );
+			if ( ! is_array( $event ) ) {
+				throw new RuntimeException( 'SEOPRESS_QUERY_OBSERVER_JSON' );
+			}
+			$actual = array_keys( $event );
+			sort( $actual, SORT_STRING );
+			if ( $actual !== $keys || 1 !== $event['schema'] || 'content-query-attempt' !== $event['kind'] || ! is_string( $event['requestRefSha256'] ) || ! preg_match( '/^[a-f0-9]{64}$/D', $event['requestRefSha256'] ) || ! is_int( $event['sequence'] ) || $event['sequence'] < 1 || $event['sequence'] > 64 || ! in_array( $event['sqlClass'], array( 'parity-meta', 'compat-settings', 'compat-keywords', 'target-post-update', 'transaction-rollback', 'transaction-commit', 'observation-limit' ), true ) || ! is_bool( $event['targetMatches'] ) || ! is_bool( $event['locking'] ) || ! is_bool( $event['saveStack'] ) || $event['sequence'] !== ( $sequences[ $event['requestRefSha256'] ] ?? 0 ) + 1 ) {
+				throw new RuntimeException( 'SEOPRESS_QUERY_OBSERVER_SHAPE' );
+			}
+			$sequences[ $event['requestRefSha256'] ] = $event['sequence'];
+			$out[] = $event;
+		}
+		return $out;
+	}
+	/**
 	 * Read bounded descriptor-bound metadata only.
 	 *
 	 * @return array
@@ -634,6 +764,7 @@ if ( getenv( 'MRN_DISPOSABLE_API_FIXTURE' ) === '1' ) {
 	// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact ASCII host is compared before WordPress APIs exist; no input is forwarded.
 	} elseif ( 'cli-server' === PHP_SAPI && ( $_SERVER['HTTP_HOST'] ?? null ) === 'child.fixture.example.invalid' ) {
 		foreach ( array(
+			'query'             => array( 'content_query', 1 ),
 			'pre_update_option' => array( 'before', 3 ),
 			'updated_option'    => array( 'updated', 3 ),
 			'added_option'      => array( 'added', 2 ),

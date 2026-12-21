@@ -294,7 +294,7 @@ def main():
         gid = command(['docker', 'exec', child_http, 'id', '-g', 'www-data']).decode().strip()
         need(uid.isdigit() and gid.isdigit() and uid != '0'
              and command(['docker', 'exec', dashboard_http, 'id', '-u', 'www-data']).decode().strip() == uid)
-        bootstrap = "$d='/fixture-control/seopress-operations';if(file_exists($d)||is_link($d)||!mkdir($d,0700)||!chown($d,(int)$argv[1])||!chgrp($d,(int)$argv[2]))throw new RuntimeException('Owned observer directory');foreach(['child','dashboard']as$r){$p=$d.'/'.$r.'.jsonl';$f=fopen($p,'x+b');if(!$f||!chmod($p,0600)||!chown($p,(int)$argv[1])||!chgrp($p,(int)$argv[2]))throw new RuntimeException('Owned observer journal');fclose($f);}"
+        bootstrap = "$d='/fixture-control/seopress-operations';if(file_exists($d)||is_link($d)||!mkdir($d,0700)||!chown($d,(int)$argv[1])||!chgrp($d,(int)$argv[2]))throw new RuntimeException('Owned observer directory');foreach(['child','dashboard','child-query']as$r){$p=$d.'/'.$r.'.jsonl';$f=fopen($p,'x+b');if(!$f||!chmod($p,0600)||!chown($p,(int)$argv[1])||!chgrp($p,(int)$argv[2]))throw new RuntimeException('Owned observer journal');fclose($f);}"
         command(['docker', 'exec', child_http, 'php', '-r', bootstrap, uid, gid])
         for container in [child_http, child_cli, dashboard_http, dashboard_cli]:
             command(['docker', 'cp', str(base / 'class-mrn-seopress-operational-observer.php'), container + ':/tmp/mrn-seopress-operational.php'])
