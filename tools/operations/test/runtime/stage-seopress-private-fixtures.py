@@ -20,18 +20,18 @@ REPOSITORY = 'mrnwebdesigns/mrn-mainwp-operations-api'
 REPOSITORY_ID = 1333363897
 RELEASE_ID = 489188192
 RELEASE_TAG = 'phase3-seopress-10.3-20261219'
-# The completed preview batch was retired before its fixed 2026-12-20 cutoff.
-# This distinct protected batch was uploaded 2026-12-20T14:36:51+00:00;
+# The preceding protected batch was retired before its fixed 2026-12-21 cutoff.
+# This distinct protected batch was uploaded 2026-12-21T13:45:20+00:00;
 # its cap remains below that original upload plus 24 hours, never rolling.
-# Decision SHA-256: 7dbd2447e6a309dd38bf766427bc978fb3cce252d58d1c1460d22e857ff5c698
-LEASE_EXPIRES = datetime.datetime.fromisoformat('2026-12-21T14:35:00+00:00')
+# Decision SHA-256: 47c46eec868a14b25169f8c5bfa7a51817b40ed5628935254d1cc6174c63cfb8
+LEASE_EXPIRES = datetime.datetime.fromisoformat('2026-12-22T13:40:00+00:00')
 ASSETS = {
-    'free': {'variable': 'MRN_PHASE3_SEOPRESS_FREE_ASSET_ID', 'id': 911068186,
+    'free': {'variable': 'MRN_PHASE3_SEOPRESS_FREE_ASSET_ID', 'id': 916067773,
              'name': 'wp-seopress.10.3.zip', 'size': 2896155,
              'sha256': '6000bd2e1f1c6092414b2b1d6045c425a9b5fd0ec05c558c8b876e6b2e4d03c8',
              'slug': 'wp-seopress', 'entry': 'wp-seopress/seopress.php',
              'plugin_name': 'SEOPress', 'version': '10.3', 'entries': 1626},
-    'pro': {'variable': 'MRN_PHASE3_SEOPRESS_PRO_ASSET_ID', 'id': 911068185,
+    'pro': {'variable': 'MRN_PHASE3_SEOPRESS_PRO_ASSET_ID', 'id': 916067757,
             'name': 'wp-seopress-pro-10-3.zip', 'size': 4706682,
             'sha256': '809e10586aa13de117bdc049fb8e0c7beabe66caab13c69c766b644f3db239e3',
             'slug': 'wp-seopress-pro', 'entry': 'wp-seopress-pro/seopress-pro.php',
