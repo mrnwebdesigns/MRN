@@ -1,0 +1,62 @@
+diff --git a/.github/workflows/operations-ci.yml b/.github/workflows/operations-ci.yml
+index bbef46b3..9571edfe 100644
+--- a/.github/workflows/operations-ci.yml
++++ b/.github/workflows/operations-ci.yml
+@@ -217,6 +217,25 @@
+           cache-dependency-path: tools/operations/package-lock.json
+       - name: Install exact service dependencies
+         run: npm ci --ignore-scripts --prefix tools/operations
++      - name: Stage pinned WordPress libraries for the existing HTTP preemption guard
++        run: |
++          set -euo pipefail
++          core_directory="$(mktemp -d "$RUNNER_TEMP/mrn-wordpress-http.XXXXXXXX")"
++          image='wordpress:7.1.4-php8.2-apache@sha256:3aa5b96774a7791d3d2bbd0e213ce56165f47d6011433ff3e78223800a545fb6'
++          docker pull "$image"
++          docker run --rm --pull never --network none --read-only --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --entrypoint tar "$image" -C /usr/src/wordpress/wp-includes -cf - plugin.php class-wp-hook.php class-wp-filter-sentinel.php class-wp-error.php class-wp-http.php |
++            tar -xf - -C "$core_directory" --no-same-owner --no-same-permissions plugin.php class-wp-hook.php class-wp-filter-sentinel.php class-wp-error.php class-wp-http.php
++          (
++            cd "$core_directory"
++            sha256sum --check <<'WORDPRESS_HTTP_SHA256'
++          d70b9e18d34ab3fe46e15548a5e8e089ea5920832f06a4d89a9d64b2f7938b0d  plugin.php
++          b839c0e5672246bca8db1ab781ec8835f7732f253c375a237cbf6ec536e8d12e  class-wp-hook.php
++          68c9c675d3805a343835728d98a0efedf0df9833cb904bebf909c7e0fda5c61c  class-wp-filter-sentinel.php
++          a9e971548bf6a1d93c821f980f530efba985c25d5d0b13d9b63e63b378a81a94  class-wp-error.php
++          6497daba5828091fa173de7fa04c7d86e2b59e6998a364c5acad2b448c899e71  class-wp-http.php
++          WORDPRESS_HTTP_SHA256
++          )
++          printf 'MRN_SEOPRESS_WORDPRESS_SOURCE_DIR=%s\n' "$core_directory" >> "$GITHUB_ENV"
+       - name: Operations authorization, protocol and failure contracts
+         run: npm run lint --prefix tools/operations && npm test --prefix tools/operations
+       - name: Existing Fleet contract regression
+@@ -812,6 +831,7 @@
+         id: sources
+         env:
+           EDITORIAL_PROTECTED_QA: ${{ inputs.editorial_protected_qa }}
++          EDITORIAL_ACF: ${{ inputs.editorial_acf }}
+           EDITORIAL_SEOPRESS: ${{ inputs.editorial_seopress }}
+           EDITORIAL_EXECUTE: ${{ inputs.editorial_execute }}
+         run: |
+@@ -838,8 +858,14 @@
+             assert.equal(entry.repository, repository); assert.match(entry.commit, /^[a-f0-9]{40}$/);
+             appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${entry.commit}\n`);
+           }
++          // This is the qualified main runtime, separate from frozen fixture provenance.
++          const currentRuntime = 'e073cee68794d47afa4907f93db08ff7c1cb3def';
++          const acf = process.env.EDITORIAL_ACF ?? 'false';
+           const seo = process.env.EDITORIAL_SEOPRESS ?? 'false';
++          assert.ok(['true','false'].includes(acf));
+           assert.ok(['true','false'].includes(seo));
++          assert.ok(!(acf === 'true' && seo === 'true'));
++          if (acf === 'true' && process.env.EDITORIAL_PROTECTED_QA === 'true') appendFileSync(process.env.GITHUB_OUTPUT, 'runtimeRunner=' + currentRuntime + '\n');
+           const execute = process.env.EDITORIAL_EXECUTE ?? 'false';
+           assert.ok(['true','false'].includes(execute));
+           if (seo === 'true' && execute === 'true') assert.equal(process.env.EDITORIAL_PROTECTED_QA, 'true');
+@@ -855,7 +881,7 @@
+             assert.equal(runtime.runner.commit, '8123d83fa9c8e0bcdabccac26637aea7e94798c2');
+             assert.equal(runtime.providerFixture.commit, '5e5e621759bd4bb596f1c9903ab77936fe087969');
+             const provider = { ...runtime.provider, commit: 'db210b66b13bdd708e75258431f2f0dcf22d6441' };
+-            const runner = process.env.EDITORIAL_PROTECTED_QA === 'true' ? 'e073cee68794d47afa4907f93db08ff7c1cb3def' : runtime.runner.commit;
++            const runner = process.env.EDITORIAL_PROTECTED_QA === 'true' ? currentRuntime : runtime.runner.commit;
+             appendFileSync(process.env.GITHUB_OUTPUT, `runtimeProvider=${provider.commit}\nruntimeRunner=${runner}\n`);
+             if (a.providerFixture === undefined) appendFileSync(process.env.GITHUB_OUTPUT, `providerFixture=${runtime.providerFixture.commit}\n`);
+           }

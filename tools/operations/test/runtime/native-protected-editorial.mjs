@@ -29,6 +29,9 @@ export function nativeProtectedSeopressRuntimeRunner() {
   assert.match(nativeSeopressProtectedRunnerCommit ?? '', /^[a-f0-9]{40}$/, 'NATIVE_SEOPRESS_RUNNER_UNPINNED');
   return {repository:'mrnwebdesigns/mrn-code-qa-runner',commit:nativeSeopressProtectedRunnerCommit};
 }
+// ACF keeps its frozen source enrollment while using the same qualified,
+// main-only runtime as the protected SEOPress producer.
+export const nativeProtectedAcfRuntimeRunner = nativeProtectedSeopressRuntimeRunner;
 export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, stats, ownerContext, seopress = false }) {
   assert.equal(typeof seopress,'boolean');
   // Do not accept another implementation or an instance with receipt/dispatch
@@ -46,6 +49,7 @@ export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, st
   assert.ok(!seopress || !management, 'NATIVE_PROTECTED_SEPARATE_CASE');
   if(seopress) assert.equal(runnerCommit,nativeProtectedSeopressRuntimeRunner().commit,'NATIVE_SEOPRESS_RUNNER_SOURCE');
   if(management) {
+    assert.equal(runnerCommit,nativeProtectedAcfRuntimeRunner().commit,'NATIVE_ACF_RUNNER_SOURCE');
     const p=profiles[0];
     assert.equal(p.site_id,1);assert.deepEqual(p.target,{kind:'wordpress-content',post_type:'page',post_id:5});
     assert.deepEqual(p.acf_path,['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy']);
@@ -153,6 +157,7 @@ export function takeNativeProtectedCredential(env) {
 export async function nativeProtectedProducer(key,root,runnerCommit,lock,{acf=false,seopress=false}={}) {
   assert.equal(typeof acf,'boolean');assert.equal(typeof seopress,'boolean');assert.ok(!(acf&&seopress),'NATIVE_PROTECTED_SEPARATE_CASE');
   if(seopress) assert.equal(runnerCommit,nativeProtectedSeopressRuntimeRunner().commit,'NATIVE_SEOPRESS_RUNNER_SOURCE');
+  if(acf) assert.equal(runnerCommit,nativeProtectedAcfRuntimeRunner().commit,'NATIVE_ACF_RUNNER_SOURCE');
   const path=join(root,seopress?'profiles/native-seopress-enrollment.json':acf?'profiles/native-acf-enrollment.json':'profiles/native-editorial-enrollment.json'),stat=lstatSync(path);
   assert.ok(stat.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size<=262144,'NATIVE_PROTECTED_ENROLLMENT_CUSTODY');
   const enrolled=seopress?await nativeProtectedSeopressEnrollment(root):acf?await nativeProtectedAcfEnrollment(root):JSON.parse(readFileSync(path));

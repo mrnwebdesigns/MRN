@@ -137,8 +137,53 @@ catch(Throwable $e){need($e->getMessage()==='SEOPRESS_NATIVE_TASK_PROGRESS_REFUS
 `;
   assert.deepEqual(invoke(program),{rejected:true});
 });
+test('hosted WordPress HTTP guard rejects a missing source prerequisite instead of skipping',()=>{
+  const run=spawnSync(process.execPath,['--test','--test-name-pattern=^real pinned WordPress HTTP preemption',fileURLToPath(import.meta.url)],{
+    encoding:'utf8',timeout:30000,maxBuffer:1048576,
+    env:{PATH:process.env.PATH,GITHUB_ACTIONS:'true',MRN_SEOPRESS_WORDPRESS_SOURCE_DIR:''}});
+  assert.equal(run.status,1);
+  assert.match(run.stdout,/PINNED_WORDPRESS_HTTP_SOURCE_REQUIRED/);
+});
+test('hosted WordPress library extraction rejects changed bytes before publishing its source directory',()=>{
+  const workflow=readFileSync(new URL('../../../.github/workflows/operations-ci.yml',import.meta.url),'utf8');
+  const job=workflow.split('  controlled-contracts:\n')[1].split('\n  provider-transport:')[0];
+  const stage='      - name: Stage pinned WordPress libraries for the existing HTTP preemption guard\n        run: |\n';
+  const following='      - name: Operations authorization, protocol and failure contracts';
+  assert.ok(job.indexOf(stage)>0&&job.indexOf(stage)<job.indexOf(following));
+  const script=job.split(stage)[1].split(following)[0].replace(/^ {10}/gm,'');
+  for(const [name,digest]of Object.entries(corePins))assert.ok(script.includes(digest+'  '+name));
+  const directory=mkdtempSync(join(tmpdir(),'mrn-wordpress-http-prerequisite-'));
+  try{
+    const bin=join(directory,'bin'),source=join(directory,'source');mkdirSync(bin);mkdirSync(source);
+    for(const name of Object.keys(corePins))writeFileSync(join(source,name),'synthetic changed public library\n');
+    const archive=join(directory,'public-files.tar'),log=join(directory,'docker.jsonl'),output=join(directory,'environment');
+    const tar=spawnSync('tar',['-cf',archive,'-C',source,...Object.keys(corePins)],{encoding:'utf8'});
+    assert.equal(tar.status,0,tar.stderr);
+    writeFileSync(output,'',{mode:0o600});
+    writeFileSync(join(bin,'docker'),`#!/usr/bin/env python3
+import json,os,sys
+with open(os.environ['MRN_TEST_DOCKER_LOG'],'a') as log:
+    log.write(json.dumps(sys.argv[1:])+'\\n')
+if sys.argv[1]=='run':
+    with open(os.environ['MRN_TEST_DOCKER_TAR'],'rb') as archive:
+        sys.stdout.buffer.write(archive.read())
+elif sys.argv[1]!='pull':
+    raise SystemExit(91)
+`,{mode:0o700});
+    const run=spawnSync('bash',['-c',script],{encoding:'utf8',timeout:30000,maxBuffer:1048576,
+      env:{PATH:bin+':'+process.env.PATH,RUNNER_TEMP:directory,GITHUB_ENV:output,MRN_TEST_DOCKER_LOG:log,MRN_TEST_DOCKER_TAR:archive}});
+    assert.equal(run.status,1);
+    assert.match(run.stdout,/plugin\.php: FAILED/);
+    assert.equal(readFileSync(output,'utf8'),'');
+    const image='wordpress:7.1.4-php8.2-apache@sha256:3aa5b96774a7791d3d2bbd0e213ce56165f47d6011433ff3e78223800a545fb6';
+    const calls=readFileSync(log,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+    assert.deepEqual(calls,[['pull',image],['run','--rm','--pull','never','--network','none','--read-only','--user','10001:10001',
+      '--cap-drop','ALL','--security-opt','no-new-privileges','--entrypoint','tar',image,'-C','/usr/src/wordpress/wp-includes','-cf','-',...Object.keys(corePins)]]);
+  }finally{rmSync(directory,{recursive:true,force:true});}
+});
 test('real pinned WordPress HTTP preemption returns WP_Error with transport implementations unavailable',
-  {skip:!coreDirectory},()=>{
+  {skip:!coreDirectory&&process.env.GITHUB_ACTIONS!=='true'},()=>{
+    assert.ok(coreDirectory,'PINNED_WORDPRESS_HTTP_SOURCE_REQUIRED');
     for(const [name,digest]of Object.entries(corePins))assert.equal(sha(readFileSync(join(coreDirectory,name))),digest);
     const program=String.raw`
 need(MRN_Seopress_Native_Task_Progress::install()===true);

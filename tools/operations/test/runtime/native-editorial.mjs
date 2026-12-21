@@ -19,7 +19,7 @@ import { acfScalar } from '../../src/content.mjs';
 import { nativeProfileCapturePhp } from './native-content.mjs';
 import seopressSupervisor from './native-seopress-supervisor.cjs';
 import { seopressProviderCommit, seopressFixtureTableNames, seopressNativeBackupSchemaProof, seopressPublicToggle, seopressRuntimeSources, nativeSeopressPreflightPhp, qualifySeopressPreflight, qualifySeopressWarmup, qualifySeopressOperationalChanges, createSeopressRecoveryObserver, seopressRecoveryBinding, captureSeopressEnrollment, recordSeopressForward } from './native-seopress.mjs';
-import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedProducer, nativeProtectedAcfEnrollment, stageNativeProtectedAcfProfile, nativeProtectedSeopressEnrollment, stageNativeProtectedSeopressProfile, nativeProtectedSeopressRuntimeRunner } from './native-protected-editorial.mjs';
+import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedProducer, nativeProtectedAcfEnrollment, stageNativeProtectedAcfProfile, nativeProtectedSeopressEnrollment, stageNativeProtectedSeopressProfile, nativeProtectedSeopressRuntimeRunner, nativeProtectedAcfRuntimeRunner } from './native-protected-editorial.mjs';
 export const nativeEditorialParityProjectionPhp = `if(($v["success"]??false)!==true){echo wp_json_encode(array("success"=>false,"stage"=>in_array($v["stage"]??null,array("input","activation","core","extensions","roots","render_options","metadata","encoding"),true)?$v["stage"]:"withheld"));return;}$c=static function($x)use(&$c){if(is_array($x)){if(array_keys($x)!==range(0,count($x)-1))ksort($x,SORT_STRING);foreach($x as&$y)$y=$c($y);}return $x;};$h=array();foreach(($v["manifest"]??array())as$k=>$x)$h[$k]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));foreach(($v["manifest"]["render_options"]??array())as$x)$h["render_options:".$x["key"]]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));$meta=array();foreach(($v["manifest"]["target_meta"]??array())as$x)$meta[hash("sha256",wp_json_encode($x["key"],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS))]=array("sha256"=>hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS)),"types"=>array_column($x["values"],"type"));echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null,"sections"=>$h,"metadata"=>(object)$meta,"runtime"=>array("extensions"=>array_column($v["manifest"]["php_extensions"],"name"),"languagePresent"=>array_values(array_filter($v["manifest"]["render_options"],static function($x){return $x["key"]==="WPLANG";}))[0]["present"])));`;
 const origin = 'https://child.fixture.example.invalid';
 const options = ['WPLANG', 'blog_charset', 'blogdescription', 'blogname', 'html_type', 'mainwp_child_changes_logs_enabled', 'mainwp_child_recent_custom_cpt_ids_limit', 'permalink_structure', 'show_on_front'];
@@ -145,8 +145,9 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   const root = resolve(process.env.MRN_GATEWAY_RUNNER_SOURCE);
   const source = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url)));
   const sourceCompatibility = JSON.parse(readFileSync(new URL(protectedQa||protectedKey ? './protected-editorial-sources.json' : './editorial-sources.json', import.meta.url)));
-  const compatible = seopress ? seopressRuntimeSources(sourceCompatibility, JSON.parse(readFileSync(new URL('./seopress-editorial-sources.json', import.meta.url)))) : sourceCompatibility;
+  const compatible = seopress ? seopressRuntimeSources(sourceCompatibility, JSON.parse(readFileSync(new URL('./seopress-editorial-sources.json', import.meta.url)))) : structuredClone(sourceCompatibility);
   if(seopress&&(protectedQa||protectedKey)) compatible.runner=nativeProtectedSeopressRuntimeRunner();
+  if(acf&&(protectedQa||protectedKey)) compatible.runner=nativeProtectedAcfRuntimeRunner();
   assert.equal(compatible.runner.repository, source.runner.repository);
   assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), compatible.runner.commit);
   assert.equal(execFileSync('git', ['-C', root, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim(), '');
@@ -935,6 +936,7 @@ export async function checkNativeEditorial({ fixture, token, call, toolResult, p
   const invoke = async (name, args, requester = alice) => toolResult(await requester('tools/call', { name, arguments: args }));
   const settle = async id => { await service.jobs.get(id); return invoke('get_operation', { operationId: id }); };
   report.runtimeProvider = fixture.runtimeProvider;
+  if (fixture.acf) report.originalEditorialSourcePins = fixture.sourcePins;
   if (fixture.seopress) { report.seopressPreflight = fixture.seopress; report.seopressWarmup=fixture.seopressWarmup; report.originalEditorialSourcePins = fixture.sourcePins;
     if (fixture.seopressCapture) report.seopressEnrollmentCandidate = fixture.seopressCapture; }
   report.runtimeRunner = fixture.runtimeRunner;

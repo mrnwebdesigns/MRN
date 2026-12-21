@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ProtectedContentQa, contentQaPolicySchema } from '../src/content-qa.mjs';
 import { GithubApp } from '../src/github.mjs';
-import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedApproval, nativeFixtureOwnerApproval, takeNativeProtectedCredential, nativeSeopressProtectedRunnerCommit, nativeProtectedSeopressRuntimeRunner, stageNativeProtectedSeopressProfile, nativeProtectedSeopressFixtureDirectory } from './runtime/native-protected-editorial.mjs';
+import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedApproval, nativeFixtureOwnerApproval, takeNativeProtectedCredential, nativeSeopressProtectedRunnerCommit, nativeProtectedSeopressRuntimeRunner, nativeProtectedAcfRuntimeRunner, nativeProtectedProducer, stageNativeProtectedSeopressProfile, nativeProtectedSeopressFixtureDirectory } from './runtime/native-protected-editorial.mjs';
 import { profile } from './fixtures/content.mjs';
 // Unit data only. This proves composition guards, not hosted approval or QA.
 const key=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
@@ -122,7 +122,7 @@ test('protected runtime enrollment never replaces the accepted keyless source ba
  assert.match(source,/protectedQa\|\|protectedKey \? '.\/protected-editorial-sources.json' : '.\/editorial-sources.json'/);
 });
 
-test('licensed ACF protected mode keeps the same real producer, purpose and independent approval guards',()=>{
+function acfFixture() {
  const f=fixture(),source=Object.fromEntries(['child/content-acf.php','child/content-fields.php','child/content-records.php',
   'includes/class-mrn-mainwp-content-management.php','includes/class-mrn-mainwp-content-source.php','release-source.json'].map(k=>[k,'c'.repeat(64)]));
  const p={site_id:1,site_url:'https://child.fixture.example.invalid',target:{kind:'wordpress-content',post_type:'page',post_id:5},
@@ -132,6 +132,11 @@ test('licensed ACF protected mode keeps the same real producer, purpose and inde
  f.options.ownerContext={parentRunId:789,parentCommit:'d'.repeat(40)};
  f.qa.policy.approval={...nativeFixtureOwnerApproval,...f.options.ownerContext};
  f.options.profiles=[p];f.qa.policy.profiles=[{siteUrl:p.site_url,profile:p.descriptor,targets:[{target:p.target,selector:p.selector,acfPath:p.acf_path,providerSource:source}]}];
+ f.options.runnerCommit=nativeProtectedAcfRuntimeRunner().commit;f.qa.policy.workflowCommit=f.options.runnerCommit;
+ return f;
+}
+test('licensed ACF protected mode keeps the same real producer, purpose and independent approval guards',()=>{
+ const f=acfFixture(),p=f.options.profiles[0],source=p.provider_source;
  assert.deepEqual(nativeProtectedQa(f.qa,f.options).policy,f.qa.policy);
  const current=structuredClone(p);current.descriptor.sha256='e041a8fc83e01ebc7ff2cccf752d00ccdcb6dab6c9d76d912f5e2661c140275f';current.descriptor.runtime_context_sha256=current.descriptor.sha256;
  f.options.profiles=[current];f.qa.policy.profiles=[{siteUrl:current.site_url,profile:current.descriptor,targets:[{target:current.target,selector:current.selector,acfPath:current.acf_path,providerSource:source}]}];
@@ -143,6 +148,60 @@ test('licensed ACF protected mode keeps the same real producer, purpose and inde
   change(f.options.profiles[0]);assert.throws(()=>nativeProtectedQa(f.qa,f.options));
  }
  f.qa.managementProfile=()=>({});assert.throws(()=>nativeProtectedQa(f.qa,f.options),/PRODUCER_CHANGED/);
+});
+test('ACF uses the same qualified main runtime without replacing the accepted source provenance',()=>{
+ assert.equal(nativeProtectedAcfRuntimeRunner,nativeProtectedSeopressRuntimeRunner);
+ const selected=nativeProtectedAcfRuntimeRunner();
+ assert.deepEqual(selected,{repository:'mrnwebdesigns/mrn-code-qa-runner',commit:nativeSeopressProtectedRunnerCommit});
+ const source=JSON.parse(readFileSync(new URL('./runtime/protected-editorial-sources.json',import.meta.url)));
+ assert.equal(source.runner.commit,'584b55b5e628f5b334a46dc88ddaa25e76a293d9');
+ assert.notEqual(selected.commit,source.runner.commit);
+ assert.equal(source.provider.commit,'41b71ccf2aaed993af8f2d1e83453a9008b4d642');
+ assert.equal(source.providerFixture.commit,'5e5e621759bd4bb596f1c9903ab77936fe087969');
+ const f=acfFixture(),observed=nativeProtectedQa(f.qa,f.options);
+ assert.equal(observed.policy.workflowCommit,selected.commit);
+ assert.equal(observed.policy.actor,nativeProtectedSigner.actor);
+ assert.equal(observed.policy.keyId,nativeProtectedSigner.keyId);
+ assert.equal(observed.policy.approval.environment,'mrn-native-fixture-approval');
+ for(const commit of [source.runner.commit,'a'.repeat(40)]) {
+  const other=acfFixture();other.options.runnerCommit=commit;other.qa.policy.workflowCommit=commit;
+  assert.throws(()=>nativeProtectedQa(other.qa,other.options),/NATIVE_ACF_RUNNER_SOURCE/);
+ }
+ const runtime=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
+ assert.match(runtime,/: structuredClone\(sourceCompatibility\)/);
+ assert.match(runtime,/if\(acf&&\(protectedQa\|\|protectedKey\)\) compatible\.runner=nativeProtectedAcfRuntimeRunner\(\)/);
+});
+test('workflow checks out the current ACF runtime while keeping original provider and fixture provenance',()=>{
+ const workflow=readFileSync(new URL('../../../.github/workflows/operations-ci.yml',import.meta.url),'utf8');
+ const script=workflow.split('  native-editorial:')[1].split("node --input-type=module <<'JS'\n")[1].split('\n          JS\n')[0];
+ const root=mkdtempSync(join(tmpdir(),'mrn-acf-runtime-selector-'));
+ try {
+  const output=join(root,'outputs'),run=({protectedQa,acf='true',seo='false',execute='true'})=>{
+   writeFileSync(output,'',{mode:0o600});
+   const result=spawnSync(process.execPath,['--input-type=module','--eval',script],{
+    cwd:fileURLToPath(new URL('../../../',import.meta.url)),encoding:'utf8',
+    env:{GITHUB_OUTPUT:output,EDITORIAL_PROTECTED_QA:String(protectedQa),EDITORIAL_ACF:acf,EDITORIAL_SEOPRESS:seo,EDITORIAL_EXECUTE:execute}});
+   const entries=readFileSync(output,'utf8').trim().split('\n').filter(Boolean).map(line=>line.split('='));
+   assert.equal(entries.length,new Set(entries.map(([key])=>key)).size);
+   return {status:result.status,outputs:Object.fromEntries(entries)};
+  };
+  for(const protectedQa of [false,true]) {
+   const source=JSON.parse(readFileSync(new URL(protectedQa?'./runtime/protected-editorial-sources.json':'./runtime/editorial-sources.json',import.meta.url)));
+   const result=run({protectedQa,execute:protectedQa?'true':'false'});
+   assert.equal(result.status,0);
+   assert.equal(result.outputs.provider,source.provider.commit);
+   assert.equal(result.outputs.runner,source.runner.commit);
+   assert.equal(result.outputs.providerFixture,source.providerFixture?.commit);
+   assert.equal(result.outputs.runtimeProvider,undefined);
+   assert.equal(result.outputs.runtimeRunner,protectedQa?nativeProtectedAcfRuntimeRunner().commit:undefined);
+  }
+  assert.notEqual(run({protectedQa:true,acf:'enabled'}).status,0);
+  assert.notEqual(run({protectedQa:true,seo:'true'}).status,0);
+ } finally {rmSync(root,{recursive:true,force:true});}
+});
+test('ACF producer rejects a historical or substituted runtime before reading any enrollment',async()=>{
+ for(const commit of ['584b55b5e628f5b334a46dc88ddaa25e76a293d9','a'.repeat(40)])
+  await assert.rejects(nativeProtectedProducer(key,'/unregistered-runner',commit,{}, {acf:true}),/NATIVE_ACF_RUNNER_SOURCE/);
 });
 test('ACF flags cannot skip original archive pins or authorize another App key',()=>{
  const base={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'mrnwebdesigns/MRN',GITHUB_REF:'refs/heads/codex/enhanced-mcp-workflows',

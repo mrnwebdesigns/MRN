@@ -56,7 +56,7 @@ test('bounded profile parser, redaction and cleanup failure tests', () => {
 
 test('ordinary integration workflow matches its reviewed checksum and profile stop precedes capture', () => {
   const candidate = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
-  assert.equal(createHash('sha256').update(candidate).digest('hex'), 'a08e0e77b759459740433a0f487daf435acca56e1492b8a035e2838893962b52');
+  assert.equal(createHash('sha256').update(candidate).digest('hex'), '5da2bc990bed4d2e874a169486c849d60fd6b9ceec23c8a2ad45df5a56c90c86');
   // Reverse only the exact protected-editorial/ACF fixture delta in a disposable directory.
   // Both original provenance checks below remain byte-for-byte enforced.
   const directory=mkdtempSync(join(tmpdir(),'mrn-workflow-baseline-'));
@@ -64,6 +64,13 @@ test('ordinary integration workflow matches its reviewed checksum and profile st
   try {
     mkdirSync(join(directory,'.github/workflows'),{recursive:true});
     writeFileSync(join(directory,'.github/workflows/operations-ci.yml'),candidate);
+    // Remove only the exact ACF runtime and hosted prerequisite delta; every earlier
+    // source-provenance checksum remains independently enforced below.
+    const acfRuntimePatch=fileURLToPath(new URL('./fixtures/native-acf-runtime-workflow.patch',import.meta.url));
+    assert.equal(createHash('sha256').update(readFileSync(acfRuntimePatch)).digest('hex'), '799b5760aed29f087474090dbf21126e3e417ff87121bcf1bc3697a68497ad24');
+    execFileSync('git',['apply','--reverse','--check',acfRuntimePatch],{cwd:directory,stdio:'pipe'});
+    execFileSync('git',['apply','--reverse',acfRuntimePatch],{cwd:directory,stdio:'pipe'});
+    assert.equal(createHash('sha256').update(readFileSync(join(directory,'.github/workflows/operations-ci.yml'))).digest('hex'), 'a08e0e77b759459740433a0f487daf435acca56e1492b8a035e2838893962b52');
     // Reverse only the exact additive protected-SEOPress runner selection first.
     const protectedSeopressPatch=fileURLToPath(new URL('./fixtures/native-seopress-protected-workflow.patch',import.meta.url));
     assert.equal(createHash('sha256').update(readFileSync(protectedSeopressPatch)).digest('hex'), '7d6a815be186684b69c07971e358b2de1cdc3d48b0f2398e2d0c1b3716b5b80d');
