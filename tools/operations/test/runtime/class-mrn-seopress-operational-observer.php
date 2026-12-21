@@ -571,6 +571,200 @@ final class MRN_Seopress_Operational_Observer {
 		throw new RuntimeException( 'SEOPRESS_OBSERVER_NATIVE_RETURN' );
 	}
 
+	/** @var array|null Fixed preceding SELECT metadata; original SQL is never retained. */
+	private static $query_pending = null;
+	/** @var array|null First settings-query clock only; never the helper's private start. */
+	private static $query_started = null;
+	/**
+	 * Match the compatibility helper's canonical JSON without invoking a service.
+	 *
+	 * @param mixed $value Already bounded typed values.
+	 * @return string Exact canonical JSON.
+	 * @throws RuntimeException For an encoding failure.
+	 */
+	private static function query_json( $value ) {
+		if ( is_array( $value ) ) {
+			if ( $value && array_keys( $value ) !== range( 0, count( $value ) - 1 ) ) {
+				ksort( $value, SORT_STRING );
+			}
+			foreach ( $value as $key => $item ) {
+				$value[ $key ] = json_decode( self::query_json( $item ), true );
+			}
+		}
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- Pure canonical hashing, not presentation or external data output.
+		$json = json_encode( $value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS );
+		if ( ! is_string( $json ) || strlen( $json ) > 8388608 ) {
+			throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_ENCODING' );
+		}
+		return $json;
+	}
+	/**
+	 * Consume only functionally bound previous SELECT results, without a DB call.
+	 *
+	 * @return void
+	 */
+	private static function query_result() {
+		global $wpdb;
+		$pending = self::$query_pending;
+		self::$query_pending = null;
+		if ( ! is_array( $pending ) ) {
+			return;
+		}
+		$event = array(
+			'schema' => 1, 'kind' => 'content-query-result',
+			'requestRefSha256' => $pending['ref'], 'sequence' => $pending['sequence'],
+			'sqlClass' => $pending['class'], 'selection' => $pending['selection'],
+			'previousQueryBound' => false, 'sqlErrorPresent' => null,
+			'numRowsMatch' => null, 'resultVerified' => false, 'rowCount' => null,
+			'stateSha256' => null, 'schemaSha256' => null, 'ownSha256' => null,
+			'unrelatedSha256' => null, 'ownSemanticSha256' => null,
+			'targetCount' => null, 'unrelatedCount' => null, 'mapShapeValid' => null,
+			'analysisDisabled' => null, 'elapsedLowerBoundMicros' => null,
+			'freezeTransientRows' => null, 'helperStateEligible' => null,
+		);
+		try {
+			if ( isset( $pending['started'] ) && is_int( $pending['started'] ) && function_exists( 'hrtime' ) ) {
+				$elapsed = hrtime( true ) - $pending['started'];
+				if ( is_int( $elapsed ) && $elapsed >= 0 && $elapsed <= 3600000000000 ) {
+					$event['elapsedLowerBoundMicros'] = (int) floor( $elapsed / 1000 );
+				}
+			}
+			if ( ! is_object( $wpdb ) || get_class( $wpdb ) !== 'wpdb' || ! isset( $wpdb->last_query ) || ! is_string( $wpdb->last_query ) || ! hash_equals( $pending['sql'], hash( 'sha256', $wpdb->last_query ) ) ) {
+				throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_UNBOUND' );
+			}
+			$event['previousQueryBound'] = true;
+			if ( ! isset( $wpdb->last_error ) || ! is_string( $wpdb->last_error ) ) {
+				throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_ERROR_TYPE' );
+			}
+			$event['sqlErrorPresent'] = '' !== $wpdb->last_error;
+			if ( $event['sqlErrorPresent'] || ! isset( $wpdb->last_result ) || ! is_array( $wpdb->last_result ) || count( $wpdb->last_result ) > 50000 ) {
+				throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_ROWS' );
+			}
+			$rows = array();
+			foreach ( $wpdb->last_result as $row ) {
+				if ( ! is_object( $row ) || get_class( $row ) !== 'stdClass' ) {
+					throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_ROW' );
+				}
+				$rows[] = get_object_vars( $row );
+			}
+			$event['rowCount'] = count( $rows );
+			$event['numRowsMatch'] = isset( $wpdb->num_rows ) && is_int( $wpdb->num_rows ) && $wpdb->num_rows === count( $rows );
+			if ( ! $event['numRowsMatch'] ) {
+				throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_COUNT' );
+			}
+			if ( 'compat-settings' === $pending['class'] ) {
+				if ( count( $rows ) > 6 ) {
+					throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_SETTINGS_COUNT' );
+				}
+				$settings = array();
+				$seen = array();
+				$event['freezeTransientRows'] = 0;
+				$event['helperStateEligible'] = false;
+				foreach ( $rows as $row ) {
+					if ( array_keys( $row ) !== array( 'option_name', 'option_value' ) || ! is_string( $row['option_name'] ) || ! in_array( $row['option_name'], array( 'seopress_instant_indexing_option_name', 'seopress_can_post_redirect', 'seopress_advanced_option_name', 'seopress_toggle', '_transient__seopress_freeze_dates_5', '_transient_timeout__seopress_freeze_dates_5' ), true ) || ! is_string( $row['option_value'] ) || strlen( $row['option_value'] ) > 262144 || isset( $seen[ $row['option_name'] ] ) ) {
+						throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_SETTINGS_ROW' );
+					}
+					$seen[ $row['option_name'] ] = true;
+					if ( in_array( $row['option_name'], array( '_transient__seopress_freeze_dates_5', '_transient_timeout__seopress_freeze_dates_5' ), true ) ) {
+						++$event['freezeTransientRows'];
+						continue;
+					}
+					$raw = $row['option_value'];
+					// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize -- Same fixed option encoding and object denial as the pinned compatibility helper; values never leave this process.
+					$settings[ $row['option_name'] ] = is_serialized( $raw ) ? unserialize( $raw, array( 'allowed_classes' => false, 'max_depth' => 16 ) ) : $raw;
+				}
+				if ( $event['freezeTransientRows'] > 0 ) {
+					// The helper rejects these rows. Verify only the DB binding; never invent eligible state.
+					$event['resultVerified'] = true;
+					self::journal( 'child-query', $event );
+					return;
+				}
+				$indexing = $settings['seopress_instant_indexing_option_name'] ?? array();
+				$toggles = $settings['seopress_toggle'] ?? array();
+				$advanced = $settings['seopress_advanced_option_name'] ?? array();
+				$notices = $settings['seopress_can_post_redirect'] ?? array();
+				if ( false === $notices || '' === $notices ) {
+					$notices = array();
+				}
+				if ( ! is_array( $indexing ) || ! is_array( $toggles ) || ! is_array( $advanced ) || ! is_array( $notices ) || count( $notices ) > 500 ) {
+					throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_SETTINGS_TYPE' );
+				}
+				$nodes = 0;
+				$bounded = static function ( $value, $depth = 0 ) use ( &$bounded, &$nodes ) {
+					if ( ++$nodes > 4096 || $depth > 4 ) {
+						return false;
+					}
+					if ( is_array( $value ) ) {
+						foreach ( $value as $item ) {
+							if ( ! $bounded( $item, $depth + 1 ) ) {
+								return false;
+							}
+						}
+						return true;
+					}
+					return null === $value || is_bool( $value ) || is_int( $value ) || ( is_string( $value ) && strlen( $value ) <= 2048 );
+				};
+				if ( ! $bounded( $notices ) ) {
+					throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_NOTICES_BOUND' );
+				}
+				$toggle = $toggles['toggle-instant-indexing'] ?? null;
+				if ( null !== $toggle && ( ! is_scalar( $toggle ) || ( is_string( $toggle ) && strlen( $toggle ) > 16 ) ) ) {
+					throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_TOGGLE' );
+				}
+				$event['analysisDisabled'] = (bool) ( $advanced['seopress_advanced_appearance_ca_metaboxe'] ?? false );
+				// Hash only the helper's public state projection, never API keys or entire options.
+				$event['stateSha256'] = hash( 'sha256', self::query_json( array(
+					'notices' => $notices, 'analysis_disabled' => $event['analysisDisabled'],
+					'indexing_toggle' => $toggle, 'automatic_submission' => isset( $indexing['seopress_instant_indexing_automate_submission'] ),
+				) ) );
+				$event['helperStateEligible'] = true;
+			} elseif ( 'compat-schema' === $pending['class'] ) {
+				foreach ( $rows as $row ) {
+					$keys = array_keys( $row );
+					sort( $keys, SORT_STRING );
+					if ( $keys !== array( 'Default', 'Extra', 'Field', 'Key', 'Null', 'Type' ) ) {
+						throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_SCHEMA_KEYS' );
+					}
+					foreach ( $row as $key => $value ) {
+						if ( ! is_string( $value ) && ! ( 'Default' === $key && null === $value ) ) {
+							throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_SCHEMA_TYPE' );
+						}
+					}
+				}
+				$event['schemaSha256'] = hash( 'sha256', self::query_json( $rows ) );
+			} elseif ( 'compat-keywords' === $pending['class'] ) {
+				$own = array();
+				$other = array();
+				$map = array();
+				$map_valid = true;
+				foreach ( $rows as $row ) {
+					if ( array_keys( $row ) !== array( 'id', 'post_id', 'word', 'count', 'tf' ) || ! is_string( $row['word'] ) || strlen( $row['word'] ) > 400 || ! is_numeric( $row['id'] ) || ! is_numeric( $row['post_id'] ) || ! is_numeric( $row['count'] ) || ! is_numeric( $row['tf'] ) ) {
+						throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_KEYWORD_TYPE' );
+					}
+					if ( (int) $row['post_id'] === 5 ) {
+						$own[] = $row;
+						if ( isset( $map[ $row['word'] ] ) ) {
+							$map_valid = false;
+						}
+						$map[ $row['word'] ] = array( (int) $row['count'], bin2hex( pack( 'f', (float) $row['tf'] ) ) );
+					} else {
+						$other[] = $row;
+					}
+				}
+				$event['ownSha256'] = hash( 'sha256', self::query_json( $own ) );
+				$event['unrelatedSha256'] = hash( 'sha256', self::query_json( $other ) );
+				$event['targetCount'] = count( $own );
+				$event['unrelatedCount'] = count( $other );
+				$event['mapShapeValid'] = $map_valid && count( $own ) <= 20;
+				ksort( $map, SORT_STRING );
+				$event['ownSemanticSha256'] = $event['mapShapeValid'] ? hash( 'sha256', self::query_json( $map ) ) : null;
+			}
+			$event['resultVerified'] = true;
+		} catch ( Throwable $ignored ) {
+			$ignored = null; // Unbound or malformed observations stay explicitly unverified.
+		}
+		self::journal( 'child-query', $event );
+	}
 	/**
 	 * Observe fixed query attempts; never change SQL or read the database.
 	 *
@@ -581,7 +775,11 @@ final class MRN_Seopress_Operational_Observer {
 		static $sequence = 0;
 		try {
 			// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Original authenticated packet is inspected only for a closed hashed fixture identity; never changed or forwarded.
-			if ( ! self::owned() || ( $_SERVER['HTTP_HOST'] ?? null ) !== 'child.fixture.example.invalid' || ( $_POST['function'] ?? null ) !== 'code_snippet' || ( $_POST['action'] ?? null ) !== 'run_snippet_v2' || ! is_string( $_POST['request'] ?? null ) || strlen( $_POST['request'] ) > 393216 || ! is_string( $sql ) || strlen( $sql ) > 1048576 ) {
+			if ( ! self::owned() || ( $_SERVER['HTTP_HOST'] ?? null ) !== 'child.fixture.example.invalid' ) {
+				return $sql;
+			}
+			self::query_result();
+			if ( ( $_POST['function'] ?? null ) !== 'code_snippet' || ( $_POST['action'] ?? null ) !== 'run_snippet_v2' || ! is_string( $_POST['request'] ?? null ) || strlen( $_POST['request'] ) > 393216 || ! is_string( $sql ) || strlen( $sql ) > 1048576 ) {
 				return $sql;
 			}
 			$packet = json_decode( wp_unslash( $_POST['request'] ), true );
@@ -602,14 +800,20 @@ final class MRN_Seopress_Operational_Observer {
 			}
 			$class  = null;
 			$target = false;
+			$selection = null;
 			if ( preg_match( '/^SELECT meta_key, meta_value FROM wp_postmeta WHERE post_id = ([1-9][0-9]*) ORDER BY meta_id LIMIT 2001$/D', $sql, $match ) ) {
 				$class = 'parity-meta';
 				$target = '5' === $match[1];
 			} elseif ( preg_match( "/^SELECT option_name, CASE WHEN OCTET_LENGTH\\(option_value\\) <= 262144 THEN option_value ELSE NULL END AS option_value FROM wp_options WHERE option_name IN \\('seopress_instant_indexing_option_name','seopress_can_post_redirect','seopress_advanced_option_name','seopress_toggle','_transient__seopress_freeze_dates_([1-9][0-9]*)','_transient_timeout__seopress_freeze_dates_\\1'\\) ORDER BY option_name(?: FOR UPDATE)?$/D", $sql, $match ) ) {
 				$class = 'compat-settings';
+				$selection = 'settings';
 				$target = '5' === $match[1];
 			} elseif ( preg_match( '/^SELECT id, post_id, word, count, tf \+ 0e0 AS tf FROM \x60wp_seopress_significant_keywords\x60 ORDER BY id LIMIT 50001(?: FOR UPDATE)?$/D', $sql ) ) {
 				$class = 'compat-keywords';
+				$selection = 'keywords';
+			} elseif ( preg_match( '/^SHOW COLUMNS FROM \x60(wp_seopress_(?:ai_conversations|seo_issues|significant_keywords|site_audit_history))\x60$/D', $sql, $match ) ) {
+				$class = 'compat-schema';
+				$selection = substr( $match[1], 3 );
 			} elseif ( preg_match( '/^UPDATE \x60wp_posts\x60 SET [\s\S]+ WHERE \x60ID\x60 = ([1-9][0-9]*)$/D', $sql, $match ) ) {
 				$class = 'target-post-update';
 				$target = '5' === $match[1];
@@ -640,6 +844,14 @@ final class MRN_Seopress_Operational_Observer {
 					'saveStack' => $save,
 				)
 			);
+			if ( null !== $selection && $sequence < 64 ) {
+				$ref_hash = hash( 'sha256', $ref );
+				if ( 'compat-settings' === $class && null === self::$query_started && function_exists( 'hrtime' ) ) {
+					self::$query_started = array( 'ref' => $ref_hash, 'clock' => hrtime( true ) );
+				}
+				$started = is_array( self::$query_started ) && self::$query_started['ref'] === $ref_hash ? self::$query_started['clock'] : null;
+				self::$query_pending = array( 'ref' => $ref_hash, 'sequence' => $sequence, 'class' => $class, 'selection' => $selection, 'sql' => hash( 'sha256', $sql ), 'started' => $started );
+			}
 		} catch ( Throwable $ignored ) {
 			$ignored = null; // Diagnostics cannot change the actual request, SQL or original outcome.
 		}
@@ -685,18 +897,65 @@ final class MRN_Seopress_Operational_Observer {
 		}
 		$out = array();
 		$sequences = array();
+		$attempts = array();
+		$results = array();
 		$keys = array( 'kind', 'locking', 'requestRefSha256', 'saveStack', 'schema', 'sequence', 'sqlClass', 'targetMatches' );
 		foreach ( $lines as $line ) {
 			$event = json_decode( $line, true );
 			if ( ! is_array( $event ) ) {
 				throw new RuntimeException( 'SEOPRESS_QUERY_OBSERVER_JSON' );
 			}
+			if ( ( $event['kind'] ?? null ) === 'content-query-result' ) {
+				$actual = array_keys( $event );
+				sort( $actual, SORT_STRING );
+				$expected = array( 'analysisDisabled', 'elapsedLowerBoundMicros', 'freezeTransientRows', 'helperStateEligible', 'kind', 'mapShapeValid', 'numRowsMatch', 'ownSemanticSha256', 'ownSha256', 'previousQueryBound', 'requestRefSha256', 'resultVerified', 'rowCount', 'schema', 'schemaSha256', 'selection', 'sequence', 'sqlClass', 'sqlErrorPresent', 'stateSha256', 'targetCount', 'unrelatedCount', 'unrelatedSha256' );
+				$key = ( $event['requestRefSha256'] ?? '' ) . ':' . ( $event['sequence'] ?? '' );
+				if ( $actual !== $expected || 1 !== $event['schema'] || ! isset( $attempts[ $key ] ) || isset( $results[ $key ] ) || $attempts[ $key ] !== $event['sqlClass'] || ! in_array( $event['sqlClass'], array( 'compat-settings', 'compat-schema', 'compat-keywords' ), true ) || ! in_array( $event['selection'], array( 'settings', 'keywords', 'seopress_ai_conversations', 'seopress_seo_issues', 'seopress_significant_keywords', 'seopress_site_audit_history' ), true ) ) {
+					throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_SHAPE' );
+				}
+				foreach ( array( 'previousQueryBound', 'resultVerified' ) as $key_name ) {
+					if ( ! is_bool( $event[ $key_name ] ) ) {
+						throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_BOOL' );
+					}
+				}
+				foreach ( array( 'sqlErrorPresent', 'numRowsMatch', 'mapShapeValid', 'analysisDisabled', 'helperStateEligible' ) as $key_name ) {
+					if ( null !== $event[ $key_name ] && ! is_bool( $event[ $key_name ] ) ) {
+						throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_NULLABLE_BOOL' );
+					}
+				}
+				if ( null !== $event['freezeTransientRows'] && ( ! is_int( $event['freezeTransientRows'] ) || $event['freezeTransientRows'] < 0 || $event['freezeTransientRows'] > 2 ) ) {
+					throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_FREEZE_COUNT' );
+				}
+				if ( null !== $event['elapsedLowerBoundMicros'] && ( ! is_int( $event['elapsedLowerBoundMicros'] ) || $event['elapsedLowerBoundMicros'] < 0 || $event['elapsedLowerBoundMicros'] > 3600000000 ) ) {
+					throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_ELAPSED' );
+				}
+				foreach ( array( 'rowCount', 'targetCount', 'unrelatedCount' ) as $key_name ) {
+					if ( null !== $event[ $key_name ] && ( ! is_int( $event[ $key_name ] ) || $event[ $key_name ] < 0 || $event[ $key_name ] > 50000 ) ) {
+						throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_COUNT' );
+					}
+				}
+				foreach ( array( 'stateSha256', 'schemaSha256', 'ownSha256', 'unrelatedSha256', 'ownSemanticSha256' ) as $key_name ) {
+					if ( null !== $event[ $key_name ] && ( ! is_string( $event[ $key_name ] ) || ! preg_match( '/^[a-f0-9]{64}$/D', $event[ $key_name ] ) ) ) {
+						throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_HASH' );
+					}
+				}
+				if ( $event['resultVerified'] && ( ! $event['previousQueryBound'] || false !== $event['sqlErrorPresent'] || true !== $event['numRowsMatch'] || ! is_int( $event['rowCount'] ) ) ) {
+					throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_VERIFICATION' );
+				}
+				if ( ( 'compat-settings' === $event['sqlClass'] && 'settings' !== $event['selection'] ) || ( 'compat-keywords' === $event['sqlClass'] && 'keywords' !== $event['selection'] ) || ( 'compat-schema' === $event['sqlClass'] && in_array( $event['selection'], array( 'settings', 'keywords' ), true ) ) || ( true === $event['helperStateEligible'] && ( ! $event['resultVerified'] || 0 !== $event['freezeTransientRows'] || null === $event['stateSha256'] ) ) || ( $event['freezeTransientRows'] > 0 && ( false !== $event['helperStateEligible'] || null !== $event['stateSha256'] ) ) ) {
+					throw new RuntimeException( 'SEOPRESS_QUERY_RESULT_SELECTION' );
+				}
+				$results[ $key ] = true;
+				$out[] = $event;
+				continue;
+			}
 			$actual = array_keys( $event );
 			sort( $actual, SORT_STRING );
-			if ( $actual !== $keys || 1 !== $event['schema'] || 'content-query-attempt' !== $event['kind'] || ! is_string( $event['requestRefSha256'] ) || ! preg_match( '/^[a-f0-9]{64}$/D', $event['requestRefSha256'] ) || ! is_int( $event['sequence'] ) || $event['sequence'] < 1 || $event['sequence'] > 64 || ! in_array( $event['sqlClass'], array( 'parity-meta', 'compat-settings', 'compat-keywords', 'target-post-update', 'transaction-rollback', 'transaction-commit', 'observation-limit' ), true ) || ! is_bool( $event['targetMatches'] ) || ! is_bool( $event['locking'] ) || ! is_bool( $event['saveStack'] ) || $event['sequence'] !== ( $sequences[ $event['requestRefSha256'] ] ?? 0 ) + 1 ) {
+			if ( $actual !== $keys || 1 !== $event['schema'] || 'content-query-attempt' !== $event['kind'] || ! is_string( $event['requestRefSha256'] ) || ! preg_match( '/^[a-f0-9]{64}$/D', $event['requestRefSha256'] ) || ! is_int( $event['sequence'] ) || $event['sequence'] < 1 || $event['sequence'] > 64 || ! in_array( $event['sqlClass'], array( 'parity-meta', 'compat-settings', 'compat-keywords', 'compat-schema', 'target-post-update', 'transaction-rollback', 'transaction-commit', 'observation-limit' ), true ) || ! is_bool( $event['targetMatches'] ) || ! is_bool( $event['locking'] ) || ! is_bool( $event['saveStack'] ) || $event['sequence'] !== ( $sequences[ $event['requestRefSha256'] ] ?? 0 ) + 1 ) {
 				throw new RuntimeException( 'SEOPRESS_QUERY_OBSERVER_SHAPE' );
 			}
 			$sequences[ $event['requestRefSha256'] ] = $event['sequence'];
+			$attempts[ $event['requestRefSha256'] . ':' . $event['sequence'] ] = $event['sqlClass'];
 			$out[] = $event;
 		}
 		return $out;

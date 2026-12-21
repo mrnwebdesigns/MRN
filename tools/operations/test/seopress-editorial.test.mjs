@@ -1284,10 +1284,10 @@ function wp_update_post($sql){exact_query($sql);}`;
     const code=[invoke(meta),invoke(settings),invoke(keywords),'wp_update_post('+literal(update)+');',invoke(meta),"exact_query('ROLLBACK');",
       "exact_query('UNRECOGNIZED_SYNTHETIC_PRIVATE_SQL');echo json_encode(MRN_Seopress_Operational_Observer::query_snapshot());"].join('');
     const result=php(code);assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');
-    const events=JSON.parse(result.stdout);assert.deepEqual(events.map(x=>x.sqlClass),['parity-meta','compat-settings','compat-keywords','target-post-update','parity-meta','transaction-rollback']);
+    const allEvents=JSON.parse(result.stdout),events=allEvents.filter(x=>x.kind==='content-query-attempt'),unbound=allEvents.filter(x=>x.kind==='content-query-result');assert.equal(unbound.length,2);assert.ok(unbound.every(x=>x.resultVerified===false&&x.previousQueryBound===false));assert.deepEqual(events.map(x=>x.sqlClass),['parity-meta','compat-settings','compat-keywords','target-post-update','parity-meta','transaction-rollback']);
     assert.deepEqual(events.map(x=>x.sequence),[1,2,3,4,5,6]);assert.equal(events[3].saveStack,true);assert.equal(events[4].saveStack,false);
     assert.equal(events[1].targetMatches,true);assert.equal(events[1].locking,true);assert.equal(events[2].targetMatches,false);
-    assert.doesNotMatch(result.stdout,/PRIVATE|SELECT|UPDATE|wp_posts|observer\.php/);nativeSeopressContentQueryWitness(events);
+    assert.doesNotMatch(result.stdout,/PRIVATE|SELECT|UPDATE|wp_posts|observer\.php/);nativeSeopressContentQueryWitness(allEvents);
     const valid=readFileSync(journal,'utf8');
     for(const setup of ["$_POST['function']='foreign';","$_POST['action']='foreign';","$_SERVER['HTTP_HOST']='foreign.example.invalid';",
       "$_POST['request']='{}';","putenv('MRN_DISPOSABLE_API_FIXTURE=0');"]){
@@ -1312,4 +1312,73 @@ test('closed query witness rejects missing, injected, reordered and unbounded di
   const callback=source.split('public static function content_query( $sql ) {')[1].split('public static function query_snapshot()')[0];
   assert.ok(!callback.includes('$wpdb'));assert.ok(!callback.includes('self::row('));assert.ok(callback.includes('DEBUG_BACKTRACE_IGNORE_ARGS, 32'));
   assert.ok(source.includes("'query'             => array( 'content_query', 1 )"));
+});
+
+test('query result observer binds previous typed SELECT results before every next query without database calls',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'mrn-query-result-'));chmodSync(directory,0o700);
+  let source=readFileSync(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url),'utf8').replace("'/fixture-control/seopress-operations'",JSON.stringify(directory));
+  const pins=[['/tmp/mrn-seopress-posts.php','4336234f588fa7192a46429c775daa75b7b99776f70df1274419b93920cab6b3'],
+    ['/tmp/mrn-seopress-helper.php','f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872'],
+    ['/tmp/mrn-content-parity.php','0edd7d26728a8215d65a4f4c259e50c7c1899b914e6bc11e0d63b01106a2b4e7']];
+  for(const [i,[path,expected]]of pins.entries()){
+    const file=join(directory,'public-'+i+'.php'),bytes='SYNTHETIC_PUBLIC_'+i;
+    writeFileSync(file,bytes,{mode:0o600});source=source.replace("'"+path+"'",JSON.stringify(file)).replace(expected,digest(bytes));
+  }
+  const copy=join(directory,'observer.php'),journal=join(directory,'child-query.jsonl');
+  writeFileSync(copy,source,{mode:0o600});writeFileSync(journal,'',{mode:0o600});
+  const program=String.raw`function wp_get_environment_type(){return 'local';}function wp_unslash($v){return stripslashes($v);}
+function is_serialized($s){return is_string($s)&&preg_match('/^a:[0-9]+:/',$s);}
+final class wpdb {public $last_query='';public $last_result=[];public $last_error='';public $num_rows=0;}
+$wpdb=new wpdb();require $argv[1];putenv('MRN_DISPOSABLE_API_FIXTURE=1');
+$_SERVER['HTTP_HOST']='child.fixture.example.invalid';$ref='11111111-2222-4333-8444-555555555555';
+$_POST=['function'=>'code_snippet','action'=>'run_snippet_v2','request'=>addslashes(json_encode(['protocol_version'=>2,'type'=>'R','slug'=>'mrn_content_ops','request_ref'=>$ref]))];
+$settings="SELECT option_name, CASE WHEN OCTET_LENGTH(option_value) <= 262144 THEN option_value ELSE NULL END AS option_value FROM wp_options WHERE option_name IN ('seopress_instant_indexing_option_name','seopress_can_post_redirect','seopress_advanced_option_name','seopress_toggle','_transient__seopress_freeze_dates_5','_transient_timeout__seopress_freeze_dates_5') ORDER BY option_name";
+$keywords='SELECT id, post_id, word, count, tf + 0e0 AS tf FROM '.chr(96).'wp_seopress_significant_keywords'.chr(96).' ORDER BY id LIMIT 50001';
+$schema='SHOW COLUMNS FROM '.chr(96).'wp_seopress_significant_keywords'.chr(96);
+function send_query($sql,$rows){global $wpdb;$post=$_POST;$actual=MRN_Seopress_Operational_Observer::content_query($sql);if($actual!==$sql||$_POST!==$post)throw new RuntimeException('Mutation');
+$wpdb->last_query=$sql;$wpdb->last_error='';$wpdb->last_result=array_map(static function($x){return(object)$x;},$rows);$wpdb->num_rows=count($rows);}
+$settings_rows=[['option_name'=>'seopress_advanced_option_name','option_value'=>serialize([])],['option_name'=>'seopress_toggle','option_value'=>serialize(['toggle-instant-indexing'=>'0'])],['option_name'=>'seopress_instant_indexing_option_name','option_value'=>serialize(['secret_key'=>'PRIVATE_UNUSED_CREDENTIAL_CANARY'])]];
+$rows=[['id'=>'1','post_id'=>'5','word'=>'PRIVATE_WORD_ALPHA','count'=>'2','tf'=>'0.5'],['id'=>'2','post_id'=>'6','word'=>'PRIVATE_SENTINEL_WORD','count'=>'1','tf'=>'0.25']];
+$mode=$argv[2];$settings_rows[]=['option_name'=>'seopress_can_post_redirect','option_value'=>serialize([])];
+if($mode==='six-rows'){$settings_rows[]=['option_name'=>'_transient__seopress_freeze_dates_5','option_value'=>'PRIVATE_FREEZE_VALUE'];$settings_rows[]=['option_name'=>'_transient_timeout__seopress_freeze_dates_5','option_value'=>'12345'];}
+send_query($settings,$settings_rows);
+if($mode==='elapsed'){$r=new ReflectionProperty('MRN_Seopress_Operational_Observer','query_started');$r->setAccessible(true);$r->setValue(null,['ref'=>hash('sha256',$ref),'clock'=>hrtime(true)-11000000000]);}
+send_query($schema,[['Field'=>'id','Type'=>'bigint(20)','Null'=>'NO','Key'=>'PRI','Default'=>null,'Extra'=>'auto_increment']]);
+send_query($keywords,$rows);
+if($mode==='mismatched-sql')$wpdb->last_query='SELECT FOREIGN_PRIVATE_SQL';
+if($mode==='sql-error')$wpdb->last_error='PRIVATE_DATABASE_ERROR';
+if($mode==='wrong-count')$wpdb->num_rows=999;
+if($mode==='wrong-row-type')$wpdb->last_result=[$rows[0],$rows[1]];
+if($mode==='wrong-column')$wpdb->last_result[0]->extra='PRIVATE_FIELD';
+send_query('SELECT unrelated_intervening_query',[]);
+$rows[0]['id']='3';send_query($keywords.' FOR UPDATE',$rows);send_query('SELECT another_unclassified_query',[]);
+$rows[0]['tf']='0.25';$rows[1]['count']='2';send_query($keywords.' FOR UPDATE',$rows);send_query('ROLLBACK',[]);
+echo json_encode(MRN_Seopress_Operational_Observer::query_snapshot());`;
+  const run=mode=>spawnSync('php',['-r',program,copy,mode],{encoding:'utf8',timeout:10000,maxBuffer:1048576});
+  try{
+    for(const mode of ['positive','mismatched-sql','sql-error','wrong-count','wrong-row-type','wrong-column','elapsed','six-rows']){
+      writeFileSync(journal,'');const result=run(mode);assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');
+      const events=JSON.parse(result.stdout),results=events.filter(x=>x.kind==='content-query-result');
+      nativeSeopressContentQueryWitness(events);assert.equal(results.length,5);
+      const [settings,schema,first,second,third]=results;
+      assert.equal(settings.resultVerified,true);
+      if(mode==='six-rows'){assert.equal(settings.rowCount,6);assert.equal(settings.freezeTransientRows,2);assert.equal(settings.helperStateEligible,false);assert.equal(settings.stateSha256,null);}
+      else{assert.equal(settings.analysisDisabled,false);assert.equal(settings.freezeTransientRows,0);assert.equal(settings.helperStateEligible,true);assert.equal(settings.stateSha256,digest(JSON.stringify({analysis_disabled:false,automatic_submission:false,indexing_toggle:'0',notices:[]})));}
+      assert.equal(schema.resultVerified,true);assert.match(schema.schemaSha256,/^[a-f0-9]{64}$/);
+      if(mode==='positive'||mode==='elapsed'||mode==='six-rows'){
+        assert.equal(first.resultVerified,true);assert.equal(first.targetCount,1);assert.equal(first.unrelatedCount,1);
+        assert.notEqual(first.ownSha256,second.ownSha256);assert.equal(first.ownSemanticSha256,second.ownSemanticSha256);
+        assert.equal(first.unrelatedSha256,second.unrelatedSha256);assert.notEqual(second.ownSemanticSha256,third.ownSemanticSha256);
+        assert.notEqual(second.unrelatedSha256,third.unrelatedSha256);
+      }else{assert.equal(first.resultVerified,false);assert.equal(first.ownSemanticSha256,null);}
+      if(mode==='mismatched-sql')assert.equal(first.previousQueryBound,false);
+      if(mode==='sql-error')assert.equal(first.sqlErrorPresent,true);
+      if(mode==='elapsed')assert.ok(first.elapsedLowerBoundMicros>=11000000);
+      assert.ok(settings.elapsedLowerBoundMicros>=0);assert.doesNotMatch(result.stdout,/PRIVATE_|SELECT|option_name|wp_seopress|last_query|post_id/);
+      const tampered=structuredClone(events);tampered.find(x=>x.kind==='content-query-result').rawOption='PRIVATE_CANARY';
+      assert.throws(()=>nativeSeopressContentQueryWitness(tampered));
+    }
+    const callback=source.split('private static function query_result() {')[1].split('public static function content_query(')[0];
+    for(const forbidden of ['->query(','->get_results(','get_option(','seopress_pro_get_service(','seopress_get_service(','retrieveSignificantKeywords('])assert.ok(!callback.includes(forbidden),forbidden);
+  }finally{rmSync(directory,{recursive:true,force:true});}
 });

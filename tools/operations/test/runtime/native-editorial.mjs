@@ -611,17 +611,37 @@ export function nativeSeopressPreExecutionParity({ expected, expectedTables = se
 // Diagnostic attempts cannot prove execution, mutation or a successful commit.
 export function nativeSeopressContentQueryWitness(events) {
   assert.ok(Array.isArray(events) && events.length > 0 && events.length <= 256);
-  const sequences=new Map();
+  const sequences=new Map(),attempts=new Map(),results=new Set();
   for(const event of events) {
     assert.ok(event && typeof event==='object' && !Array.isArray(event));
+    if(event.kind==='content-query-result') {
+      assert.deepEqual(Object.keys(event).sort(),['analysisDisabled','elapsedLowerBoundMicros','freezeTransientRows','helperStateEligible','kind','mapShapeValid','numRowsMatch','ownSemanticSha256','ownSha256','previousQueryBound','requestRefSha256','resultVerified','rowCount','schema','schemaSha256','selection','sequence','sqlClass','sqlErrorPresent','stateSha256','targetCount','unrelatedCount','unrelatedSha256']);
+      assert.equal(event.schema,1);
+      const key=event.requestRefSha256+':'+event.sequence;
+      assert.ok(attempts.has(key)&&!results.has(key));assert.equal(attempts.get(key),event.sqlClass);
+      assert.ok(['compat-settings','compat-schema','compat-keywords'].includes(event.sqlClass));
+      assert.ok(['settings','keywords','seopress_ai_conversations','seopress_seo_issues','seopress_significant_keywords','seopress_site_audit_history'].includes(event.selection));
+      for(const field of ['previousQueryBound','resultVerified'])assert.equal(typeof event[field],'boolean');
+      for(const field of ['sqlErrorPresent','numRowsMatch','mapShapeValid','analysisDisabled','helperStateEligible'])assert.ok(event[field]===null||typeof event[field]==='boolean');
+      assert.ok(event.freezeTransientRows===null||(Number.isSafeInteger(event.freezeTransientRows)&&event.freezeTransientRows>=0&&event.freezeTransientRows<=2));
+      assert.ok(event.elapsedLowerBoundMicros===null||(Number.isSafeInteger(event.elapsedLowerBoundMicros)&&event.elapsedLowerBoundMicros>=0&&event.elapsedLowerBoundMicros<=3600000000));
+      for(const field of ['rowCount','targetCount','unrelatedCount'])assert.ok(event[field]===null||(Number.isSafeInteger(event[field])&&event[field]>=0&&event[field]<=50000));
+      for(const field of ['stateSha256','schemaSha256','ownSha256','unrelatedSha256','ownSemanticSha256'])assert.ok(event[field]===null||typeof event[field]==='string'&&/^[a-f0-9]{64}$/.test(event[field]));
+      if(event.resultVerified){assert.equal(event.previousQueryBound,true);assert.equal(event.sqlErrorPresent,false);assert.equal(event.numRowsMatch,true);assert.ok(Number.isSafeInteger(event.rowCount));}
+      assert.ok(event.sqlClass==='compat-settings'?event.selection==='settings':event.sqlClass==='compat-keywords'?event.selection==='keywords':!['settings','keywords'].includes(event.selection));
+      if(event.helperStateEligible===true){assert.equal(event.resultVerified,true);assert.equal(event.freezeTransientRows,0);assert.notEqual(event.stateSha256,null);}
+      if(event.freezeTransientRows>0){assert.equal(event.helperStateEligible,false);assert.equal(event.stateSha256,null);}
+      results.add(key);continue;
+    }
     assert.deepEqual(Object.keys(event).sort(),['kind','locking','requestRefSha256','saveStack','schema','sequence','sqlClass','targetMatches']);
     assert.equal(event.schema,1); assert.equal(event.kind,'content-query-attempt');
     assert.match(event.requestRefSha256,/^[a-f0-9]{64}$/);
     assert.ok(Number.isSafeInteger(event.sequence) && event.sequence>=1 && event.sequence<=64);
     assert.equal(event.sequence,(sequences.get(event.requestRefSha256)??0)+1);
     sequences.set(event.requestRefSha256,event.sequence);
-    assert.ok(['parity-meta','compat-settings','compat-keywords','target-post-update','transaction-rollback','transaction-commit','observation-limit'].includes(event.sqlClass));
+    assert.ok(['parity-meta','compat-settings','compat-keywords','compat-schema','target-post-update','transaction-rollback','transaction-commit','observation-limit'].includes(event.sqlClass));
     for(const key of ['targetMatches','locking','saveStack'])assert.equal(typeof event[key],'boolean');
+    attempts.set(event.requestRefSha256+':'+event.sequence,event.sqlClass);
   }
   return {schema:1,attemptsOnly:true,executionProof:false,events};
 }
