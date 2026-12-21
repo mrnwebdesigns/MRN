@@ -237,6 +237,12 @@ backup state before returning it to service.
   verified rollback or an authorized abort before activation. Confirm archive
   removal and record it in the signed deployment journal. Retry failed cleanup
   separately from activation and verification.
+- The SiteGround native runner adapter qualifies code-only jobs. Content
+  migrations and any unenrolled site-owned deployment continue to require
+  their existing verified remote gate. Before retiring the legacy policy MU
+  on a site, install the standalone MainWP Child Maintenance MU and verify
+  package checks, form testing, backup labels, and the site's protected
+  update and recovery paths. Keep emergency UpdraftPlus available.
 - Qualify the full lifecycle on staging before enrollment, including blocking
   on backup failure and retaining a snapshot during a failed deployment. The
   standard B2 backup schedules continue independently. Unenrolled workflows

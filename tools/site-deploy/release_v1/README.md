@@ -245,3 +245,45 @@ requires `qa_engine_root`, a Path `proof_output`, and a provider
 `release_proof_request(request, release, urls)` method. Existing installed adapters
 are not replaced automatically. Legacy header-only proof examples remain for
 protocol compatibility; they do not qualify the new device/asset contract.
+
+### SiteGround code-only runner
+
+`SiteGroundCodeAdapter` composes the existing SiteGround job route and the
+MainWP deployment snapshot helper for one explicitly enrolled target. Configure
+the provider, its runner and the controller's same private Journal in the
+protected adapter, outside the repository's
+site code. The provider still owns target identity, source QA, scoped cache
+refresh and ordinary public readback. Legacy SiteGround jobs retain their
+approved remote backup gate. A manifest with any content migration is refused
+before backup or activation on this adapter.
+
+The runner integration prepares a protected immutable job from the supplied
+intent and archive. Its preparation descriptor is exactly `id`,
+`manifest_sha256` and `intent_sha256`. The digest is the SHA-256 of canonical
+v1 JSON. Pin the actual runner manifest and verified payload with the existing
+sealed job approval. Preparing the job cannot activate a release.
+
+Use the existing runner's exact job execution, status, approval and exclusive
+writer lease. Under that lease, the approved job must execute the shared
+`at_write` guard around its atomic code activation or rollback. Its protected
+`holds_job` method independently confirms the approved manifest and intent,
+current execution ownership and writer lease. The guard reads the MainWP
+snapshot from its protected provider again and enforces its original expiry
+after that I/O. Bind the worker's exact target and checksum-verified archive or
+retained rollback generation. The write function must atomically compare the
+active release against the intent under the same lease. Return the guard's
+closed result. Observer or rollout audit receipts cannot substitute for the
+write receipt.
+
+The controller signs and records the exact manifest and intent receipt before
+starting the runner. An uncertain job cannot be restarted on the strength of a new approval or a
+later snapshot. The runner's `quiescent` method must reconcile existing job
+state against those signed attempt records before the v1 controller can
+recover the recorded intent. Proof failure
+preserves the deployment checkpoint and rollback takes a fresh snapshot.
+Verified completion and rollback use the existing scoped snapshot cleanup.
+
+A site's runner wiring, approval manifests, protected verifier, cache routes
+and actual recovery remain site-owned qualification. The shared integration
+does not enroll a site and has no implicit fallback to direct SSH or remote
+Updraft. The old route stays active until the exact replacement is qualified.

@@ -81,6 +81,7 @@ MU_PLUGIN_DIRS=(
 	"mrn-disable-comments"
 	"mrn-editor-lockdown"
 	"mrn-environment-runtime"
+	"mrn-mainwp-child-maintenance"
 	"mrn-public-security-hardening"
 	"mrn-schema-bridge"
 	"mrn-shared-assets"

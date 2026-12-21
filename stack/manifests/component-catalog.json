@@ -646,6 +646,76 @@
         ],
         "release_group": "mrn-platform",
         "soft": [
+          "mrn-mainwp-child-maintenance"
+        ]
+      },
+      "deployed_path": "mu-plugins/mrn-mainwp-child-maintenance.php",
+      "lifecycle": "supported",
+      "name": "MRN MainWP Child Maintenance Loader",
+      "purpose": "Loads the independent MainWP Child maintenance component.",
+      "runtime_type": "mu-loader",
+      "slug": "mrn-mainwp-child-maintenance-loader",
+      "source": {
+        "path": "stack/mu-plugins/mrn-mainwp-child-maintenance.php",
+        "repository": "MRN",
+        "state": "confirmed"
+      },
+      "target_tier": "platform-required",
+      "version": "0.1.0"
+    },
+    {
+      "classification": "platform-policy",
+      "current_distribution": "mu-loader",
+      "data": {
+        "cron": [
+          "MRN isolated package-cache cleanup"
+        ],
+        "external_services": [],
+        "options": [],
+        "routes": [],
+        "tables": []
+      },
+      "dependencies": {
+        "hard": [
+          "WordPress"
+        ],
+        "release_group": "mrn-platform",
+        "soft": [
+          "MainWP Child",
+          "UpdraftPlus",
+          "WPForms"
+        ]
+      },
+      "deployed_path": "mu-plugins/mrn-mainwp-child-maintenance",
+      "lifecycle": "supported",
+      "name": "MRN MainWP Child Maintenance",
+      "purpose": "Supplies guarded updates, backup labels and form testing.",
+      "runtime_type": "mu-component",
+      "slug": "mrn-mainwp-child-maintenance",
+      "source": {
+        "path": "mu-plugins/mrn-mainwp-child-maintenance",
+        "repository": "MRN",
+        "state": "confirmed"
+      },
+      "target_tier": "platform-required",
+      "version": "0.1.0"
+    },
+    {
+      "classification": "platform-policy",
+      "current_distribution": "mu-loader",
+      "data": {
+        "cron": [],
+        "external_services": [],
+        "options": [],
+        "routes": [],
+        "tables": []
+      },
+      "dependencies": {
+        "hard": [
+          "WordPress"
+        ],
+        "release_group": "mrn-platform",
+        "soft": [
           "mrn-updraft-local-retention"
         ]
       },
@@ -687,7 +757,8 @@
         "release_group": "mrn-platform",
         "soft": [
           "S3 remote storage",
-          "mrn-environment-runtime"
+          "mrn-environment-runtime",
+          "mrn-mainwp-child-maintenance"
         ]
       },
       "lifecycle": "supported",
@@ -701,7 +772,7 @@
         "state": "confirmed"
       },
       "target_tier": "platform-required",
-      "version": "0.8.17"
+      "version": "0.8.18"
     },
     {
       "classification": "shared-feature",
