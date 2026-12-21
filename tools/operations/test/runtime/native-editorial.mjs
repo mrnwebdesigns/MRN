@@ -393,7 +393,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   // The temporary read-only diagnostic is retired; the approved protected case
   // must exercise its original common guarded forward/inverse workflow.
   const seopressParityDiagnostic = null;
-  const observeRecovery = nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress: seopressRecovery, seopressProgress, seopressBeforeBackup });
+  const observeRecovery = nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress: seopressRecovery, seopressProgress, seopressBeforeBackup, seopressQueryDiagnostic: Boolean(seopressRecovery && protectedQa) });
 
   return { site, profiles, acf, stats, ssh, sshPreflight, seopressParityDiagnostic, seopress: seopressQualification, seopressWarmup, seopressCapture, verifySeopressNoMutation, observeSeopressOptions, readSeopressOperationalJournal:operationalJournal, sourcePins: sourceCompatibility, protectedQa: Boolean(protectedQa), verifySshAudit: requests => {
     if(!ssh)return null;
@@ -628,9 +628,11 @@ export function nativeSeopressContentQueryWitness(events) {
 
 // Observe the real guarded session where ContentWorkflow.bind stores its
 // operation. A transport client intentionally has no session-owned binding.
-export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress = null, seopressProgress = null, seopressBeforeBackup = null, seopressBeforeExecute = null }) {
+export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopress = null, seopressProgress = null, seopressBeforeBackup = null, seopressBeforeExecute = null, seopressQueryDiagnostic = false }) {
   assert.ok(seopress === null ? seopressProgress === null && seopressBeforeBackup === null : typeof seopressProgress === 'function' && typeof seopressBeforeBackup === 'function', 'SEOPRESS_EXACT_TASK_DRIVER_REQUIRED');
   assert.ok(seopressBeforeExecute === null || (seopress && !acf && typeof seopressBeforeExecute === 'function'));
+  assert.equal(typeof seopressQueryDiagnostic, 'boolean');
+  assert.ok(!seopressQueryDiagnostic || (seopress && !acf), 'SEOPRESS_QUERY_DIAGNOSTIC_SCOPE');
   const backups = new Map();
   stats.recovery = { backupStarts: 0, verifiedClaims: 0, boundary: 'not-started' };
   return session => {
@@ -742,13 +744,15 @@ export function nativeEditorialRecoveryObserver({ site, acf, stats, cli, seopres
         }
         return result;
       } catch (error) {
-        if (seopress && !acf && requestKind === 'content-execute') {
+        if (seopressQueryDiagnostic && requestKind === 'content-execute') {
+          let witness = {schema:1,attemptsOnly:true,executionProof:false,readback:'refused'};
           try {
             const queryAttempts = JSON.parse(cli("if(!class_exists('MRN_Seopress_Operational_Observer'))throw new RuntimeException('Observer absent');echo wp_json_encode(MRN_Seopress_Operational_Observer::query_snapshot());"));
-            process.stderr.write(JSON.stringify({seopressContentQueryAttempts:nativeSeopressContentQueryWitness(queryAttempts)})+'\n');
-          } catch {
-            process.stderr.write(JSON.stringify({seopressContentQueryAttempts:{schema:1,attemptsOnly:true,executionProof:false,readback:'refused'}})+'\n');
-          }
+            witness = nativeSeopressContentQueryWitness(queryAttempts);
+          } catch { /* Diagnostic readback cannot replace the original error. */ }
+          try {
+            process.stderr.write(JSON.stringify({seopressContentQueryAttempts:witness})+'\n');
+          } catch { /* A diagnostic sink failure cannot replace the original error. */ }
         }
         if (seopress) {
           try {

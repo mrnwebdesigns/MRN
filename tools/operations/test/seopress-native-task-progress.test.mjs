@@ -814,7 +814,7 @@ test('progress witness uses only exact bounded local source frames and withholds
 const boundaryKeys=['schema','requestKind','phase','operationPresent','operationIdValid','operationDigestValid','requestSiteMatches',
   'trackedBindingPresent','trackedSubjectMatches','trackedOperationMatches','trackedDigestMatches','sessionSiteMatches','sessionTargetMatches',
   'requestOperationMatches','requestDigestMatches','backupReceiptMatches','exceptionClass','exceptionCode'].sort();
-function boundaryFixture({seopress=true}={}){
+function boundaryFixture({seopress=true,seopressQueryDiagnostic=false}={}){
   const op={id:'12345678-1234-4123-8123-123456789abc',digest:'a'.repeat(64)};
   const actor={subject:'PRIVATE_SUBJECT_CANARY',googleSubject:'PRIVATE_GOOGLE_CANARY'},events=[],stats={backups:0,claims:0};
   const nonce='0123456789ab',receipt='PRIVATE_RECEIPT_CANARY',result=body=>({content:[{type:'text',text:JSON.stringify(body)}]});
@@ -829,7 +829,7 @@ function boundaryFixture({seopress=true}={}){
     before(){},restore(){return {synthetic:true};},cli(){return JSON.stringify(audit);}};
   const session={actor,contentOperation:op,siteId:42,target:{url:'https://child.fixture.example.invalid'},authorize(){return behavior.authorize();},
     async callTool(...args){events.push({receiver:this,args});return (response[args[0].name]??(()=>result({synthetic:true})))();}};
-  nativeEditorialRecoveryObserver({site:{site_id:42,site_url:'https://child.fixture.example.invalid'},acf:false,stats,cli:(...args)=>behavior.cli(...args),
+  nativeEditorialRecoveryObserver({site:{site_id:42,site_url:'https://child.fixture.example.invalid'},acf:false,stats,cli:(...args)=>behavior.cli(...args),seopressQueryDiagnostic,
     ...(seopress?{seopress:{capture:(...args)=>behavior.capture(...args),restore:(...args)=>behavior.restore(...args)},
       seopressBeforeBackup:()=>behavior.before(),seopressProgress:(...args)=>behavior.progress(...args)}:{})})(session);
   const request=(name,args={})=>({name,arguments:name===toolNames.contentExecute?
@@ -1276,4 +1276,41 @@ catch(Throwable$e){need($e->getMessage()==='SEOPRESS_NATIVE_TASK_PROGRESS_REFUSE
   }
   const arbitrary=sample();arbitrary.snapshot.table_names=Array.from({length:19},(_,i)=>'wp_table_'+i);
   assert.deepEqual(invoke(program,arbitrary),{accepted:false});
+});
+
+test('query attempt diagnostics stay opt-in and preserve default failure CLI and stderr behavior',async()=>{
+  const f=boundaryFixture(),original=Error('PRIVATE_ORIGINAL_CANARY');let reads=0;
+  await f.session.callTool(f.request(toolNames.backup));
+  await f.session.callTool(f.request(toolNames.backupStatus,{nonce:f.nonce}));
+  f.response[toolNames.contentExecute]=()=>{throw original;};
+  f.behavior.cli=()=>{reads++;throw Error('Default diagnostic CLI must not run');};
+  const observed=await captureBoundary(()=>f.session.callTool(f.request(toolNames.contentExecute)));
+  assert.equal(observed.error,original);assert.equal(reads,0);
+  assert.deepEqual(observed.envelopes,['seopressRecoveryBoundaryWitness']);
+  const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes('seopressQueryDiagnostic = false'));
+  assert.ok(source.includes('seopressQueryDiagnostic: Boolean(seopressRecovery && protectedQa)'));
+});
+test('explicit fixture query diagnostic reads only closed attempt metadata and cannot replace the original error',async()=>{
+  const event={schema:1,kind:'content-query-attempt',requestRefSha256:'a'.repeat(64),sequence:1,
+    sqlClass:'parity-meta',targetMatches:true,locking:false,saveStack:false};
+  for(const mode of ['closed','invalid','read-failure','sink-failure']){
+    const f=boundaryFixture({seopressQueryDiagnostic:true}),original=Error('PRIVATE_ORIGINAL_CANARY'),records=[],calls=[];
+    await f.session.callTool(f.request(toolNames.backup));
+    await f.session.callTool(f.request(toolNames.backupStatus,{nonce:f.nonce}));
+    f.response[toolNames.contentExecute]=()=>{throw original;};
+    f.behavior.cli=(code)=>{calls.push(code);if(mode==='read-failure')throw Error('PRIVATE_READ_CANARY');
+      return JSON.stringify(mode==='invalid'?[{...event,rawSQL:'PRIVATE_SQL_CANARY'}]:[event]);};
+    const before=process.stderr.write;let caught;
+    process.stderr.write=chunk=>{if(mode==='sink-failure')throw Error('PRIVATE_SINK_CANARY');records.push(JSON.parse(String(chunk)));return true;};
+    try{await f.session.callTool(f.request(toolNames.contentExecute));}catch(error){caught=error;}
+    finally{process.stderr.write=before;}
+    assert.equal(caught,original);assert.equal(calls.length,1);assert.ok(calls[0].includes('::query_snapshot()'));
+    if(mode==='sink-failure'){assert.deepEqual(records,[]);continue;}
+    assert.equal(records.length,2);assert.deepEqual(Object.keys(records[1]),['seopressRecoveryBoundaryWitness']);
+    const witness=records[0].seopressContentQueryAttempts;
+    assert.equal(witness.attemptsOnly,true);assert.equal(witness.executionProof,false);
+    if(mode==='closed')assert.deepEqual(witness.events,[event]);else assert.equal(witness.readback,'refused');
+    assert.doesNotMatch(JSON.stringify(records),/PRIVATE_(?:ORIGINAL|READ|SINK|SQL)_CANARY/);
+  }
 });

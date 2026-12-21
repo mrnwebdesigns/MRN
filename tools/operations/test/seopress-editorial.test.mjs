@@ -1245,12 +1245,13 @@ test('default protected fixture leaves the temporary diagnostic disabled and pre
   assert.equal(fixture.includes('nativeSeopressPreExecutionParity('),false);assert.equal(fixture.includes('measureParity(true)'),false);
   const observer=/^  const observeRecovery = (.*);$/m.exec(fixture);assert.ok(observer);
   const sentinel=Object.freeze({constructorOnly:true}),site={},stats={},recovery={},progress=()=>{},beforeBackup=()=>{},cli=()=>{};
-  assert.equal(runInNewContext('('+observer[1]+')',{site,acf:false,stats,cli,seopressRecovery:recovery,
+  assert.equal(runInNewContext('('+observer[1]+')',{site,acf:false,stats,cli,protectedQa:true,seopressRecovery:recovery,
     seopressProgress:progress,seopressBeforeBackup:beforeBackup,
     nativeEditorialRecoveryObserver(options){observerCalls++;observed=options;return sentinel;}}),sentinel);
   assert.equal(observerCalls,1);assert.equal(observed.site,site);assert.equal(observed.stats,stats);
   assert.equal(observed.seopress,recovery);assert.equal(observed.seopressProgress,progress);
   assert.equal(observed.seopressBeforeBackup,beforeBackup);assert.equal(Object.hasOwn(observed,'seopressBeforeExecute'),false);
+  assert.equal(observed.seopressQueryDiagnostic,true);
   assert.equal(helperCalls,0);assert.equal(readCalls,0);
 });
 
