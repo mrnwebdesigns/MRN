@@ -1,14 +1,15 @@
 diff --git a/.github/workflows/operations-ci.yml b/.github/workflows/operations-ci.yml
-index a6439122..201b0815 100644
+index a6439122..bbef46b3 100644
 --- a/.github/workflows/operations-ci.yml
 +++ b/.github/workflows/operations-ci.yml
-@@ -854,7 +854,8 @@ jobs:
+@@ -854,7 +854,9 @@
              assert.equal(runtime.provider.commit, '32cd685e1d50ae7edce98d553446499e9138e08c');
              assert.equal(runtime.runner.commit, '8123d83fa9c8e0bcdabccac26637aea7e94798c2');
              assert.equal(runtime.providerFixture.commit, '5e5e621759bd4bb596f1c9903ab77936fe087969');
 -            appendFileSync(process.env.GITHUB_OUTPUT, `runtimeProvider=${runtime.provider.commit}\nruntimeRunner=${runtime.runner.commit}\n`);
++            const provider = { ...runtime.provider, commit: 'db210b66b13bdd708e75258431f2f0dcf22d6441' };
 +            const runner = process.env.EDITORIAL_PROTECTED_QA === 'true' ? 'e073cee68794d47afa4907f93db08ff7c1cb3def' : runtime.runner.commit;
-+            appendFileSync(process.env.GITHUB_OUTPUT, `runtimeProvider=${runtime.provider.commit}\nruntimeRunner=${runner}\n`);
++            appendFileSync(process.env.GITHUB_OUTPUT, `runtimeProvider=${provider.commit}\nruntimeRunner=${runner}\n`);
              if (a.providerFixture === undefined) appendFileSync(process.env.GITHUB_OUTPUT, `providerFixture=${runtime.providerFixture.commit}\n`);
            }
            if (a.providerFixture !== undefined) {

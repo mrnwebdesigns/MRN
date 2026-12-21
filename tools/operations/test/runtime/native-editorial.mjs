@@ -164,7 +164,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   };
   const cli = (php, stage = 'dashboard-cli') => privateExec(runtimeCli, ['eval', guard + php], { encoding: 'utf8', maxBuffer: 1048576, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }, stage);
   const runtimeProvider = JSON.parse(cli(`$r=json_decode(file_get_contents(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json'),true);echo wp_json_encode(array('commit'=>$r['source_commit']));`));
-  const seopressSourceProof = seopress ? JSON.parse(cli(`$v=MRN_MainWP_Content_Source::verify('32cd685e1d50ae7edce98d553446499e9138e08c');if(is_wp_error($v))throw new RuntimeException('Exact installed package source refused');echo wp_json_encode(array('result'=>'PASS','sourceCommit'=>$v['source_commit'],'runtimeFiles'=>count($v['files']),'releaseStampSha256'=>hash_file('sha256',WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json')));`)) : null;
+  const seopressSourceProof = seopress ? JSON.parse(cli(`$v=MRN_MainWP_Content_Source::verify('${seopressProviderCommit}');if(is_wp_error($v))throw new RuntimeException('Exact installed package source refused');echo wp_json_encode(array('result'=>'PASS','sourceCommit'=>$v['source_commit'],'runtimeFiles'=>count($v['files']),'releaseStampSha256'=>hash_file('sha256',WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json')));`)) : null;
   if (seopress) { assert.equal(seopressSourceProof.runtimeFiles, 73); assert.equal(seopressSourceProof.result, 'PASS'); }
   const pinned = compatible;
   assert.equal(runtimeProvider.commit, pinned.provider.commit, 'EDITORIAL_PROVIDER_SOURCE_MISMATCH');

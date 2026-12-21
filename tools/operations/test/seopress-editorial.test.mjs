@@ -35,7 +35,7 @@ function sample() {
   const baseline = { schema: 1, scenario: 'seopress-10.3-no-external-indexing', target_id: 4,
     target_keyword_rows: 20, unrelated_keyword_rows: 20, public_indexing_toggle: '0', mainwp_logging: '0',
     production_modified: false, default_on_scenario_changed: false };
-  const source = { 'child/content-seopress-compat.php': 'f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872' };
+  const source = { 'child/content-seopress-compat.php': '83893849e4beb91b1bfba40cbff529b20c6377a12abcbf31e64c1f23b7c21684' };
   return { value, baseline, source };
 }
 
@@ -51,8 +51,13 @@ test('runtime selection preserves original provider/runner/transport provenance'
   const original = JSON.parse(readFileSync(new URL('./runtime/editorial-sources.json', import.meta.url)));
   const frozen = structuredClone(original);
   const runtime = JSON.parse(readFileSync(new URL('./runtime/seopress-editorial-sources.json', import.meta.url)));
+  const runtimeFrozen = structuredClone(runtime);
   const selected = seopressRuntimeSources(original, runtime);
-  assert.deepEqual(original, frozen); assert.deepEqual(selected.transport, original.transport);
+  assert.deepEqual(original, frozen); assert.deepEqual(runtime, runtimeFrozen);
+  assert.deepEqual(selected.transport, original.transport);
+  assert.equal(runtime.provider.commit, '32cd685e1d50ae7edce98d553446499e9138e08c');
+  assert.notEqual(selected.provider, runtime.provider);
+  assert.deepEqual(selected.provider, { ...runtime.provider, commit: seopressProviderCommit });
   assert.equal(selected.provider.commit, seopressProviderCommit);
   assert.equal(selected.runner.commit, '8123d83fa9c8e0bcdabccac26637aea7e94798c2');
   for (const key of ['provider','providerFixture','runner']) {
@@ -61,6 +66,10 @@ test('runtime selection preserves original provider/runner/transport provenance'
   }
   const bad = structuredClone(runtime); bad.provider.extra = true;
   assert.throws(() => seopressRuntimeSources(original, bad));
+  for (const commit of [seopressProviderCommit, 'f'.repeat(40)]) {
+    const substituted = structuredClone(runtime); substituted.provider.commit = commit;
+    assert.throws(() => seopressRuntimeSources(original, substituted));
+  }
 });
 
 test('signed factory gate uses fixed native transport and rejects unsafe selectors/options', () => {
@@ -256,7 +265,7 @@ test('supervisor diagnostic failures cannot change delegation and fixed Docker c
 
 test('supervisor observer rejects the frozen old runner instead of falling back to an earlier source', () => {
   const authority={runnerRoot:'/unavailable-fixture-only',runnerCommit:'f0cb7971269468d753555ff70d33bf61c05f549d',
-    providerCommit:'32cd685e1d50ae7edce98d553446499e9138e08c',mode:'preview-only',scenario:'seopress-10.3-no-external-indexing'};
+    providerCommit:seopressProviderCommit,mode:'preview-only',scenario:'seopress-10.3-no-external-indexing'};
   assert.throws(()=>seopressSupervisor.install(authority),/SEOPRESS_SUPERVISOR_OBSERVER_REFUSED/);
   const oldLine=seopressSupervisor.observeSpawn(()=>({status:70,stdout:'',stderr:''}),()=>219);oldLine.spawnSync('docker',[]);
   assert.equal(oldLine.diagnostic(),null);
@@ -1260,7 +1269,7 @@ test('content query observer preserves every SQL byte and records only bounded s
   const original=readFileSync(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url),'utf8');
   let source=original.replace("'/fixture-control/seopress-operations'",JSON.stringify(directory));
   const pins=[['/tmp/mrn-seopress-posts.php','4336234f588fa7192a46429c775daa75b7b99776f70df1274419b93920cab6b3'],
-    ['/tmp/mrn-seopress-helper.php','f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872'],
+    ['/tmp/mrn-seopress-helper.php','83893849e4beb91b1bfba40cbff529b20c6377a12abcbf31e64c1f23b7c21684'],
     ['/tmp/mrn-content-parity.php','0edd7d26728a8215d65a4f4c259e50c7c1899b914e6bc11e0d63b01106a2b4e7']];
   for(const [i,[path,expected]]of pins.entries()){
     const file=join(directory,'public-'+i+'.php'),bytes='SYNTHETIC_PINNED_PUBLIC_'+i;
@@ -1318,7 +1327,7 @@ test('query result observer binds previous typed SELECT results before every nex
   const directory=mkdtempSync(join(tmpdir(),'mrn-query-result-'));chmodSync(directory,0o700);
   let source=readFileSync(new URL('./runtime/class-mrn-seopress-operational-observer.php',import.meta.url),'utf8').replace("'/fixture-control/seopress-operations'",JSON.stringify(directory));
   const pins=[['/tmp/mrn-seopress-posts.php','4336234f588fa7192a46429c775daa75b7b99776f70df1274419b93920cab6b3'],
-    ['/tmp/mrn-seopress-helper.php','f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872'],
+    ['/tmp/mrn-seopress-helper.php','83893849e4beb91b1bfba40cbff529b20c6377a12abcbf31e64c1f23b7c21684'],
     ['/tmp/mrn-content-parity.php','0edd7d26728a8215d65a4f4c259e50c7c1899b914e6bc11e0d63b01106a2b4e7']];
   for(const [i,[path,expected]]of pins.entries()){
     const file=join(directory,'public-'+i+'.php'),bytes='SYNTHETIC_PUBLIC_'+i;

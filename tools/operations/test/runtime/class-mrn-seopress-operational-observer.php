@@ -790,7 +790,7 @@ final class MRN_Seopress_Operational_Observer {
 			// phpcs:enable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
 			$pins = array(
 				'/tmp/mrn-seopress-posts.php' => '4336234f588fa7192a46429c775daa75b7b99776f70df1274419b93920cab6b3',
-				'/tmp/mrn-seopress-helper.php' => 'f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872',
+				'/tmp/mrn-seopress-helper.php' => '83893849e4beb91b1bfba40cbff529b20c6377a12abcbf31e64c1f23b7c21684',
 				'/tmp/mrn-content-parity.php' => '0edd7d26728a8215d65a4f4c259e50c7c1899b914e6bc11e0d63b01106a2b4e7',
 			);
 			foreach ( $pins as $path => $digest ) {

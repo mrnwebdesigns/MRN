@@ -11,7 +11,7 @@ import sys
 import tempfile
 import zipfile
 
-PROVIDER = '32cd685e1d50ae7edce98d553446499e9138e08c'
+PROVIDER = 'db210b66b13bdd708e75258431f2f0dcf22d6441'
 COMPOSER_SHA256 = '5621be1a086b26be3816c988d784071a14db171a2142cb89c6e4ed67f52eda19'
 
 

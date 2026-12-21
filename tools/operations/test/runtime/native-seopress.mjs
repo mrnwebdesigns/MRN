@@ -4,7 +4,7 @@ import { readFileSync, lstatSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { digest } from '../../src/contracts.mjs';
 
-export const seopressProviderCommit = '32cd685e1d50ae7edce98d553446499e9138e08c';
+export const seopressProviderCommit = 'db210b66b13bdd708e75258431f2f0dcf22d6441';
 export const seopressPublicToggleKeys = Object.freeze(['toggle-titles', 'toggle-xml-sitemap', 'toggle-social',
   'toggle-google-analytics', 'toggle-instant-indexing', 'toggle-advanced', 'toggle-dublin-core',
   'toggle-local-business', 'toggle-rich-snippets', 'toggle-breadcrumbs', 'toggle-robots', 'toggle-llms',
@@ -23,11 +23,11 @@ export function seopressRuntimeSources(original, runtime) {
   for (const key of ["provider", "runner", "providerFixture"]) assert.deepEqual(Object.keys(runtime[key]).sort(), ["commit", "repository"]);
   assert.equal(original.provider.repository, runtime.provider.repository);
   assert.equal(original.runner.repository, runtime.runner.repository);
-  assert.equal(runtime.provider.commit, seopressProviderCommit);
+  assert.equal(runtime.provider.commit, '32cd685e1d50ae7edce98d553446499e9138e08c');
   assert.equal(runtime.providerFixture.repository, original.provider.repository);
   assert.equal(runtime.providerFixture.commit, '5e5e621759bd4bb596f1c9903ab77936fe087969');
   assert.equal(runtime.runner.commit, '8123d83fa9c8e0bcdabccac26637aea7e94798c2');
-  return { ...original, provider: runtime.provider, runner: runtime.runner, providerFixture: runtime.providerFixture };
+  return { ...original, provider: { ...runtime.provider, commit: seopressProviderCommit }, runner: runtime.runner, providerFixture: runtime.providerFixture };
 }
 
 export function nativeSeopressPreflightPhp({ siteId, postId, preflightSha256, renderOptions }) {
@@ -294,7 +294,7 @@ export function qualifySeopressPreflight(value, baseline, source, requireEmptyNa
     'SEOPRESS_NON_TARGET_INDEX_REQUIRED');
   assert.equal(baseline.public_indexing_toggle, '0'); assert.equal(baseline.mainwp_logging, '0');
   assert.equal(baseline.production_modified, false); assert.equal(baseline.default_on_scenario_changed, false);
-  assert.equal(source['child/content-seopress-compat.php'], 'f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872');
+  assert.equal(source['child/content-seopress-compat.php'], '83893849e4beb91b1bfba40cbff529b20c6377a12abcbf31e64c1f23b7c21684');
   seopressOptionSnapshot(value.optionSnapshot);
   assert.deepEqual(value.runtimeCoreSources,seopressCoreSources);
   assert.ok(Number.isSafeInteger(value.optionSchema.autoIncrement));

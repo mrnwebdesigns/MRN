@@ -249,7 +249,7 @@ test('actual workflow pins only protected SEOPress to its qualified runner and p
     const got=run(protectedFlag,seopressFlag,execute);assert.equal(got.status,0);const source=protectedFlag==='true'?protectedSource:frozen;
     const expected={runtimeTransport:protectedSource.transport.commit,provider:source.provider.commit,runner:source.runner.commit,transport:source.transport.commit,
       ...(source.providerFixture?{providerFixture:source.providerFixture.commit}:{})};
-    if(seopressFlag==='true')Object.assign(expected,{runtimeProvider:'32cd685e1d50ae7edce98d553446499e9138e08c',
+    if(seopressFlag==='true')Object.assign(expected,{runtimeProvider:'db210b66b13bdd708e75258431f2f0dcf22d6441',
       runtimeRunner:protectedFlag==='true'?nativeSeopressProtectedRunnerCommit:'8123d83fa9c8e0bcdabccac26637aea7e94798c2',providerFixture:'5e5e621759bd4bb596f1c9903ab77936fe087969'});
     assert.deepEqual(got.values,expected);
   }

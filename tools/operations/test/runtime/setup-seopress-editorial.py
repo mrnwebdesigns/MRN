@@ -249,7 +249,7 @@ def main():
          and directory.stat().st_mode & 0o077 == 0)
     candidate = Path(candidate).resolve(strict=True)
     need(command(['git', '-C', str(candidate), 'rev-parse', 'HEAD']).decode().strip()
-         == '32cd685e1d50ae7edce98d553446499e9138e08c')
+         == 'db210b66b13bdd708e75258431f2f0dcf22d6441')
     need(not command(['git', '-C', str(candidate), 'status', '--porcelain', '--untracked-files=no']).strip())
     base = Path(__file__).resolve().parent
     spec = importlib.util.spec_from_file_location('seopress_private_custody', base / 'stage-seopress-private-fixtures.py')
@@ -319,7 +319,7 @@ def main():
         command(['docker', 'cp', child_cli + ':/fixture-private/seopress-baseline.json', str(directory / 'seopress-baseline.json')])
         (directory / 'seopress-baseline.json').chmod(0o600)
     print(json.dumps({'seopress_fixture_stage': {'result': 'PASS', 'version': '10.3',
-                     'source_commit': '32cd685e1d50ae7edce98d553446499e9138e08c',
+                     'source_commit': 'db210b66b13bdd708e75258431f2f0dcf22d6441',
                      'public_indexing_enabled': False, 'mainwp_logging_enabled': False,
                      'production_modified': False}}))
 

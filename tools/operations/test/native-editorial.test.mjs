@@ -549,7 +549,7 @@ test('native inspection uses the real production catalog dependency and retains 
 
 test('only the exact qualified SEO fixture can capture its pinned public CA bundle', () => {
   const source=Object.fromEntries(['content-acf.php','content-fields.php','content-records.php'].map(x=>['child/'+x,'a'.repeat(64)]));
-  const helper='f05173692c235ef5543e426c09a5c2c5d9b2c647f113a0079c6834a3745da872';
+  const helper='83893849e4beb91b1bfba40cbff529b20c6377a12abcbf31e64c1f23b7c21684';
   for(const [sourceMap,options,enabled]of [[source,[],false],[{...source,'child/content-seopress-compat.php':helper},[],false],
     [{...source,'child/content-seopress-compat.php':'b'.repeat(64)},['seopress_toggle'],false],
     [{...source,'child/content-seopress-compat.php':helper},['seopress_toggle'],true]]){
