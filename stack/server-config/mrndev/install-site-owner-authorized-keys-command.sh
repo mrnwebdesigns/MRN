@@ -5,6 +5,7 @@ KEY_SOURCE="/home/mrndev-stack-manager/stack/configs/site-owner-authorized-key.p
 COMMAND_PATH="/usr/local/sbin/mrn-site-owner-authorized-keys"
 SSHD_CONFIG_PATH="/etc/ssh/sshd_config.d/98-mrn-site-owner-cloudpanel.conf"
 DEPLOY_KEY_DIR="/etc/ssh/mrn-site-deploy-keys"
+OPERATOR_KEY_DIR="/etc/ssh/mrn-cloudpanel-site-owner-keys"
 
 if [[ "${EUID}" -ne 0 ]]; then
 	echo "Run as root." >&2
@@ -18,6 +19,7 @@ fi
 
 install -d -m 755 /usr/local/sbin
 install -d -o root -g root -m 755 "${DEPLOY_KEY_DIR}"
+install -d -o root -g root -m 755 "${OPERATOR_KEY_DIR}"
 cat > "${COMMAND_PATH}" <<'SCRIPT'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -33,6 +35,7 @@ USER_NAME="${1:-}"
 CLOUDPANEL_DB="/home/clp/htdocs/app/data/db.sq3"
 SITE_OWNER_KEY="/home/mrndev-stack-manager/stack/configs/site-owner-authorized-key.pub"
 DEPLOY_KEY_DIR="/etc/ssh/mrn-site-deploy-keys"
+OPERATOR_KEY_HELPER="/usr/local/sbin/mrn-cloudpanel-site-ssh"
 
 case "${USER_NAME}" in
 	""|root|clp|kyle|mrn-ops|mrndev-stack-manager)
@@ -83,6 +86,11 @@ DEPLOY_KEY="${DEPLOY_KEY_DIR}/${USER_NAME}.pub"
 if [[ "${IS_SITE_OWNER}" == "1" && -d "${DEPLOY_KEY_DIR}" && ! -L "${DEPLOY_KEY_DIR}" && -O "${DEPLOY_KEY_DIR}" ]] \
 	&& not_shared_writable "${DEPLOY_KEY_DIR}" && trusted_key_file "${DEPLOY_KEY}"; then
 	cat "${DEPLOY_KEY}"
+fi
+
+if [[ "${IS_SITE_OWNER}" == "1" && -x "${OPERATOR_KEY_HELPER}" ]] \
+	&& trusted_key_file "${OPERATOR_KEY_HELPER}"; then
+	"${OPERATOR_KEY_HELPER}" --authorize "${USER_NAME}" || true
 fi
 SCRIPT
 

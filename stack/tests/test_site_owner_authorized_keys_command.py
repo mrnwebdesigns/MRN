@@ -47,6 +47,7 @@ class SiteOwnerAuthorizedKeysCommandTest(unittest.TestCase):
         self.shared.write_text(SHARED_KEY + "\n")
         self.keys = self.tmp / "mrn-site-deploy-keys"
         self.keys.mkdir(mode=0o755)
+        self.operator_helper = self.tmp / "mrn-cloudpanel-site-ssh"
         os.chmod(self.keys, 0o755)
         self.write_deploy_key("mrnwebdesigns-stack")
 
@@ -65,6 +66,7 @@ class SiteOwnerAuthorizedKeysCommandTest(unittest.TestCase):
             ("/home/clp/htdocs/app/data/db.sq3", str(self.db)),
             ("/home/mrndev-stack-manager/stack/configs/site-owner-authorized-key.pub", str(self.shared)),
             ("/etc/ssh/mrn-site-deploy-keys", str(self.keys)),
+            ("/usr/local/sbin/mrn-cloudpanel-site-ssh", str(self.operator_helper)),
         ):
             self.assertIn(old, command)
             command = command.replace(old, new)
@@ -117,6 +119,19 @@ class SiteOwnerAuthorizedKeysCommandTest(unittest.TestCase):
         for user in ("other-site", "root", "kyle", "../etc", "Mrnwebdesigns-stack", "a", ""):
             with self.subTest(user=user):
                 self.assertEqual(self.run_for(user), [])
+
+    def test_operator_helper_only_called_for_site_owner(self) -> None:
+        self.operator_helper.write_text(
+            '#!/bin/sh\n[ "$1" = --authorize ] && printf "operator-%s\\n" "$2"\n'
+        )
+        self.operator_helper.chmod(0o755)
+        self.assertEqual(
+            self.run_for("mrnwebdesigns-stack"),
+            [SHARED_KEY, DEPLOY_KEY, "operator-mrnwebdesigns-stack"],
+        )
+        self.assertEqual(self.run_for("kapil-mrnwebdesigns"), [SHARED_KEY])
+        self.operator_helper.chmod(0o775)
+        self.assertEqual(self.run_for("mrnwebdesigns-stack"), [SHARED_KEY, DEPLOY_KEY])
 
     def test_installer_creates_root_owned_key_directory(self) -> None:
         text = INSTALLER.read_text()

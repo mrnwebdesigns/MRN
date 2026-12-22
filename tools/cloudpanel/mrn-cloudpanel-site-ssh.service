@@ -1,0 +1,19 @@
+[Unit]
+Description=Enroll new CloudPanel site-owner SSH identities
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mrn-cloudpanel-site-ssh --scan
+StateDirectory=mrn-cloudpanel-site-ssh
+StateDirectoryMode=0700
+LoadCredentialEncrypted=onepassword:/etc/mrn/cloudpanel-onepassword.cred
+LoadCredentialEncrypted=infisical:/etc/mrn/cloudpanel-infisical.cred
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/ssh/mrn-cloudpanel-site-owner-keys
+LimitCORE=0
+TimeoutStartSec=240
