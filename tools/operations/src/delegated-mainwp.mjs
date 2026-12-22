@@ -34,6 +34,15 @@ const writeAbilities = new Set(['start-database-backup', 'get-database-backup-st
   'prepare-code-change', 'approve-code-change', 'execute-code-change', 'preflight-stack-plugin-update',
   'update-stack-plugin', 'rollback-stack-plugin', 'prepare-content-change', 'approve-content-change', 'execute-content-change', 'prepare-content-rollback'].map(name => `mrn-mainwp/${name}-v1`));
 for (const name of ['preview-content-edit', 'approve-content-edit', 'execute-content-edit', 'preview-content-edit-rollback']) writeAbilities.add(`mrn-mainwp/${name}-v1`);
+// A plain object, copied receipt or a previous login must never count as a
+// live get-team-access response for an active-workspace opt-in.
+const staffReceipts = new WeakMap();
+export function consumeStaffReceipt(actor, receipt) {
+  const verified = staffReceipts.get(receipt) === actor && receipt?.expires_at * 1000 > Date.now();
+  staffReceipts.delete(receipt);
+  return verified;
+}
+
 const actorSchema = z.object({ oauth_subject: z.string(), google_sub: z.string(), email: z.string() }).strict();
 const resultSchema = z.object({ schema: z.literal(1), request_id: z.string().uuid(), ability: z.string(),
   actor: actorSchema, result: z.unknown(), policy_sha256: sha }).strict();
@@ -88,6 +97,7 @@ export class DelegatedMainwpClient {
     requireThat(identityMatches(result, this.actor) && result.policy_sha256 === claims.policy_sha256
       && result.expires_at > Date.now() / 1000 && result.roles.includes('reader') && result.portfolio_access,
     'AUTH_REQUIRED', 'Active MRN staff membership and portfolio permission could not be verified.');
+    if (result.expires_at === claims.expires_at) staffReceipts.set(result, this.actor);
     return result;
   }
   async callTool({ name, arguments: args = {} }, _schema, options) {

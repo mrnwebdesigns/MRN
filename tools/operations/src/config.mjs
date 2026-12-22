@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { admittedWorkspaceActor } from './auth.mjs';
+import { consumeStaffReceipt } from './delegated-mainwp.mjs';
 import { isAbsolute } from 'node:path';
 import { absoluteUrl, readJson, Registry, requireThat, sha, policySchema } from './contracts.mjs';
 import { codePolicySchema } from './code-qa.mjs';
@@ -11,7 +13,8 @@ export const configSchema = z.object({
   version: z.literal(1), publicUrl: secureUrl.refine(s => new URL(s).pathname === '/mcp'),
   listen: z.object({ host: z.literal('127.0.0.1'), port: z.number().int().min(1024).max(65535) }).strict(),
   auth: z.object({ issuer: secureUrl, audience: z.string().min(1), jwksUrl: secureUrl, verifiedEmailClaims: z.boolean().default(false),
-    googleWorkspace: z.object({ connectionId: z.string().regex(/^con_[A-Za-z0-9]+$/) }).strict().optional(),
+    googleWorkspace: z.object({ connectionId: z.string().regex(/^con_[A-Za-z0-9]+$/),
+      admitActiveStaff: z.literal('mrnwebdesigns.com').optional() }).strict().optional(),
   }).strict(),
   allowedOrigins: z.array(secureUrl).default([]),
   registryPath: absolute.optional(), policyPath: absolute, qualificationsPath: absolute, stateDir: absolute, repositoryRoot: absolute,
@@ -32,6 +35,9 @@ export const configSchema = z.object({
     envRefs: z.record(z.string(), z.object({ env: z.string() }).strict()) }).strict(),
   qa: z.object({ executable: absolute }).strict().optional(),
 }).strict().refine(config => config.auth.audience === config.publicUrl, { path: ['auth', 'audience'], message: 'The access-token audience must equal the published MCP resource URL.' })
+  .refine(config => !config.auth.googleWorkspace?.admitActiveStaff
+    || ((config.readOnlySurface || config.editorialSurface) && !config.readOnlyCodeInspection),
+    { path: ['auth', 'googleWorkspace'], message: 'Workspace staff admission is limited to the delegated reader and editorial catalogs without code access.' })
   .refine(config => !config.readOnlySurface || Boolean(config.auth.googleWorkspace && config.delegation && !config.writesEnabled
     && !config.github && !config.contentAccess && !config.emailAudit && !config.content),
   { path: ['readOnlySurface'], message: 'The read-only release needs signed individual Google delegation and excludes write, raw REST, audit-export and worker capabilities.' })
@@ -57,9 +63,14 @@ export function loadConfig(file) {
   requireThat(config.auth.googleWorkspace && config.delegation, 'AUTH_CONFIG',
     'Hosted Operations requires current Google Workspace verification and signed individual delegation, including read-only access.');
   requireThat(new URL(config.auth.jwksUrl).origin === new URL(config.auth.issuer).origin, 'AUTH_CONFIG', 'Pin JWKS to the configured issuer origin.');
-  const registry = new Registry(() => config.registryPath ? readJson(config.registryPath) : { version: 1, websites: [] }, () => readJson(config.policyPath), { approvedTeam: Boolean(config.auth.googleWorkspace) });
+  const { connectionId, admitActiveStaff } = config.auth.googleWorkspace;
+  const registry = new Registry(() => config.registryPath ? readJson(config.registryPath) : { version: 1, websites: [] },
+    () => readJson(config.policyPath), { approvedTeam: true, workspaceStaff: admitActiveStaff
+      ? { connectionId, confirmed: consumeStaffReceipt, admitted: actor => admittedWorkspaceActor(actor, config.auth),
+        actions: config.editorialSurface ? ['read', 'content'] : ['read'] } : null });
   registry.data();
   const policy = policySchema.parse(readJson(config.policyPath));
+  if (admitActiveStaff) requireThat(!policy.emailDomains.length, 'AUTH_CONFIG', 'Remove legacy domain grants before opting into active Workspace admission.');
   if (config.auth.googleWorkspace) requireThat(policy.members.every(member => /^google-oauth2\|[0-9]{1,64}$/.test(member.subject)),
     'AUTH_CONFIG', 'The approved team roster must use immutable MRN Google subjects.');
   // Preflight and startup must validate the same files before any state is opened.

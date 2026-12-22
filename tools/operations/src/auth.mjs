@@ -11,6 +11,12 @@ import { operationsScope, operationsScopes } from './scopes.mjs';
 // This is historical binding metadata, never a substitute for a fresh
 // principal/Directory/current-access check or permission to dispatch.
 const originalAuthorizations = new WeakMap();
+// An admission belongs to this request's frozen actor and this exact OAuth
+// configuration. Never transfer it by email, JSON copy or subject lookup.
+const workspaceAdmissions = new WeakMap();
+export function admittedWorkspaceActor(actor, config) {
+  return Boolean(config && workspaceAdmissions.get(actor) === config && actor.expiresAt > Date.now());
+}
 const maximumAuthorizationAgeSeconds = 60 * 60;
 export function originalAuthorizationAnchor(actor) {
   const value = originalAuthorizations.get(actor);
@@ -67,6 +73,7 @@ export function createAuthenticator(config, keySet = createRemoteJWKSet(new URL(
         requireThat(typeof verifyStaff === 'function', 'AUTH_REQUIRED', 'Active Google Workspace verification is unavailable.');
         await verifyStaff(actor);
         requireThat(identity.expiresAt > Date.now(), 'AUTH_REQUIRED', 'The original authorization expired during staff verification.');
+        if (config.googleWorkspace.admitActiveStaff === 'mrnwebdesigns.com') workspaceAdmissions.set(actor, config);
         // Hash the exact already-verified resource bearer in memory. Never
         // retain the token or accept a caller-provided token/session hash.
         originalAuthorizations.set(actor, Object.freeze({ schema: 1,

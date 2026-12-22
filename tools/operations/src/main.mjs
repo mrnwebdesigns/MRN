@@ -40,11 +40,7 @@ try {
     const client = await connectMainwp(config.mainwp);
     return signer ? new DelegatedMainwpClient(client, actor, signer, { readOnly: config.readOnlySurface }) : client;
   };
-  const verifyStaff = async actor => {
-    registry.member(actor); // Explicit local revocations still override the domain grant.
-    const client = await connect(actor);
-    try { await client.verifyStaff(); } finally { await client.close(); }
-  };
+  const verifyStaff = actor => registry.verifyStaff(actor, connect);
   const discovery = config.discovery ? new Discovery({ registry, store, connect, ...config.discovery }) : null;
   const content = config.content ? new NativeContentReader({ token: () => process.env[config.content.restKeyEnv] }) : null;
   const service = new Operations({ registry, store, fleet, qa, recoveryEvidence, discovery, content, verifyStaff: signer ? verifyStaff : null, publicProbe: probe,

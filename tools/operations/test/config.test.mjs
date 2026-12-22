@@ -199,6 +199,10 @@ test('editorial publication validates protected content-only configuration witho
   f.config.github.repositories['mrnwebdesigns/MRN']=1202407760;
   writeFileSync(f.config.contentEdits.policyPath,JSON.stringify(f.content));
   f.save();const loaded=loadConfig(f.file);assert.equal(loaded.config.editorialSurface,true);
+  f.config.auth.googleWorkspace.admitActiveStaff = 'mrnwebdesigns.com'; f.save();
+  assert.deepEqual(loadConfig(f.file).registry.workspaceStaff.actions, ['read', 'content']);
+  delete f.config.auth.googleWorkspace.admitActiveStaff;
+
   assert.equal(loaded.config.writesEnabled,false);assert.equal(existsSync(f.config.stateDir),false);
   const mutations=[
     c=>{c.readOnlySurface=true;},c=>{c.readOnlyCodeInspection=true;},c=>{delete c.contentEdits;},
@@ -223,4 +227,28 @@ test('editorial publication validates protected content-only configuration witho
   assert.throws(()=>loadConfig(f.file),{code:'CONTENT_APPROVAL_POLICY'});
   assert.equal(existsSync(f.config.stateDir),false);
 
+});
+
+test('active Workspace admission is an explicit delegated catalog opt-in without legacy domain fallback', t => {
+  const f = fixture(t);
+  const google = f.config.auth.googleWorkspace;
+  google.admitActiveStaff = 'mrnwebdesigns.com';
+  f.save(); assert.throws(() => loadConfig(f.file));
+  f.config.readOnlySurface = true;
+  f.save(); assert.throws(() => loadConfig(f.file));
+  f.config.readOnlyCodeInspection = false;
+  f.save(); assert.equal(loadConfig(f.file).registry.workspaceStaff.connectionId, google.connectionId);
+  for (const domain of [true, '*', 'sub.mrnwebdesigns.com', 'other.invalid']) {
+    google.admitActiveStaff = domain;
+    f.save(); assert.throws(() => loadConfig(f.file));
+  }
+  google.admitActiveStaff = 'mrnwebdesigns.com'; f.save();
+  const enabled = { subject: 'google-oauth2|123', enabled: true };
+  for (const diff of [{ emailDomains: [{ domain: 'mrnwebdesigns.com', enabled: true,
+    portfolio: { sources: ['mainwp'], actions: ['read'] } }] }, { members: [enabled, { ...enabled, enabled: false }] },
+    { members: [{ subject: 'auth0|invalid', enabled: true }] }]) {
+    writeFileSync(f.config.policyPath, JSON.stringify({ version: 1, members: [], ...diff }));
+    assert.throws(() => loadConfig(f.file));
+  }
+  assert.equal(existsSync(f.config.stateDir), false);
 });

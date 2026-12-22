@@ -87,8 +87,8 @@ const targetConfiguration = target => {
 };
 
 export class Registry {
-  constructor(loadRegistry, loadPolicy, { approvedTeam = false } = {}) {
-    Object.assign(this, { loadRegistry, loadPolicy, approvedTeam }); this.discovered = new Map();
+  constructor(loadRegistry, loadPolicy, { approvedTeam = false, workspaceStaff = null } = {}) {
+    Object.assign(this, { loadRegistry, loadPolicy, approvedTeam, workspaceStaff }); this.discovered = new Map();
   }
   data(actor) {
     const r = registrySchema.parse(this.loadRegistry());
@@ -129,24 +129,45 @@ export class Registry {
     }
     return r;
   }
-  member(actor) {
+  #confirmed = new WeakSet();
+  // The sole pre-admission call is the delegated staff lookup. Re-read
+  // explicit revocations after it returns, even during initial OAuth login.
+  async verifyStaff(actor, connect) {
+    try {
+      this.#membership(actor, true);
+      const client = await connect(actor);
+      let receipt;
+      try { receipt = await client.verifyStaff(); } finally { await client.close(); }
+      this.#membership(actor, true);
+      if (this.workspaceStaff) {
+        requireThat(this.workspaceStaff.confirmed(actor, receipt), 'AUTH_REQUIRED', 'Current signed Workspace verification is required.');
+        this.#confirmed.add(actor);
+      }
+      return receipt;
+    } catch (error) { this.#confirmed.delete(actor); throw error; }
+  }
+  member(actor) { return this.#membership(actor, false); }
+  #membership(actor, checkingStaff) {
     requireThat(actor?.subject && Number.isFinite(actor.expiresAt) && actor.expiresAt > Date.now(), 'AUTH_REQUIRED', 'Individual authentication is missing or expired.');
     const policy = policySchema.parse(this.loadPolicy());
     const explicit = policy.members.find(m => m.subject === actor.subject);
     if (this.approvedTeam) {
-      // Identity was authenticated and checked against the current Workspace by
-      // the existing admission/dispatch path. Local approval is a separate veto;
-      // neither an active Directory account nor an email-domain claim grants it.
       requireThat(actor.identityProvider === 'google-oauth2' && typeof actor.googleSubject === 'string' && /^[0-9]{1,64}$/.test(actor.googleSubject)
         && actor.subject === `google-oauth2|${actor.googleSubject}` && actor.hostedDomain === 'mrnwebdesigns.com'
         && typeof actor.googleConnection === 'string' && /^con_[A-Za-z0-9]+$/.test(actor.googleConnection)
         && typeof actor.verifiedEmail === 'string' && /^[^@\s]+@mrnwebdesigns\.com$/.test(actor.verifiedEmail),
       'AUTH_REQUIRED', 'A verified individual MRN Google identity is required.');
-      requireThat(explicit?.enabled === true, 'FORBIDDEN', 'Your account is not an approved MRN Operations member.');
+      if (this.workspaceStaff) {
+        requireThat(!policy.emailDomains.length && policy.members.every(m => /^google-oauth2\|[0-9]{1,64}$/.test(m.subject))
+          && actor.googleConnection === this.workspaceStaff.connectionId && explicit?.enabled !== false,
+        'FORBIDDEN', 'The current local policy does not permit this Workspace identity.');
+        if (checkingStaff) return;
+        requireThat(this.#confirmed.has(actor) && this.workspaceStaff.admitted(actor), 'AUTH_REQUIRED', 'A current delegated Workspace verification is required.');
+      } else requireThat(explicit?.enabled === true, 'FORBIDDEN', 'Your account is not an approved MRN Operations member.');
       // All approved people share the same portfolio and operations. Existing
       // per-person grants remain parseable for legacy integrations only.
       return { subject: actor.subject, enabled: true,
-        portfolio: { sources: ['mainwp', 'local-hub'], actions: [...actions] }, grants: [] };
+        portfolio: { sources: ['mainwp', 'local-hub'], actions: [...(this.workspaceStaff?.actions ?? actions)] }, grants: [] };
     }
     // Legacy read integrations retain their existing scoped policy semantics.
     if (explicit) {
@@ -162,7 +183,7 @@ export class Registry {
     const member = this.member(actor);
     const direct = member.grants.some(g => [target.websiteId, target.url].includes(g.website) && g.environments.includes(target.environment) && g.actions.includes(action));
     const portfolio = member.portfolio?.actions.includes(action) && target.sources?.some(s => member.portfolio.sources.includes(s));
-    const team = this.approvedTeam && actions.includes(action);
+    const team = this.approvedTeam && member.portfolio.actions.includes(action);
     requireThat(team || direct || portfolio, 'FORBIDDEN', 'Your account does not have this operation permission for this website and environment.');
     if (!['read', 'test'].includes(action)) requireWriteScope(actor);
     if (['code', 'content'].includes(action)) requireThat(actor.identityProvider === 'google-oauth2'

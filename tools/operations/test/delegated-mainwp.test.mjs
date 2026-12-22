@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, randomUUID, verify } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { loadConfig } from '../src/config.mjs';
+import { contentQaFixture } from './fixtures/content.mjs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:net';
@@ -516,4 +518,106 @@ test('portfolio updates and existing batch status use signed read delegation onl
   assert.deepEqual(f.state.calls, [delegationTools.challenge, delegationTools.read, delegationTools.challenge, delegationTools.read]);
   assert.deepEqual(f.state.dispatched.map(d => d.ability), ['mainwp/list-updates-v1', 'mainwp/get-batch-job-status-v1']);
   assert.ok(f.state.dispatched.every(d => d.person.google_sub === '123'));
+});
+
+test('active Workspace admission composes OAuth, signed delegated checks and local revocation per request', async t => {
+  const f = fixture(), local = setup({ approvedTeam: true }); t.after(local.close);
+  const file = join(local.root, 'service.json'), policyPath = join(local.root, 'staff.json');
+  const service = JSON.parse(readFileSync(new URL('../config/service.example.json', import.meta.url)));
+  const issuer = 'https://oauth.example.invalid/', audience = service.publicUrl;
+  Object.assign(service, { readOnlySurface: true, readOnlyCodeInspection: false, policyPath,
+    delegation: { keyId: 'fixture', privateKeyPath: '/unread' }, auth: { issuer, audience, jwksUrl: issuer + 'jwks',
+      verifiedEmailClaims: true, googleWorkspace: { connectionId: 'con_MRNGoogle', admitActiveStaff: 'mrnwebdesigns.com' } } });
+  const policy = (members = [], emailDomains = []) => writeFileSync(policyPath, JSON.stringify({ version: 1, members, emailDomains }));
+  policy(); writeFileSync(file, JSON.stringify(service));
+  const { registry, config } = loadConfig(file);
+  const connect = async actor => new DelegatedMainwpClient(f.client, actor, f.signer, { readOnly: true });
+  const { privateKey, publicKey } = await generateKeyPair('ES256');
+  const keys = createLocalJWKSet({ keys: [await exportJWK(publicKey)] });
+  const auth = createAuthenticator(config.auth, keys, actor => registry.verifyStaff(actor, connect));
+  const token = async (id = '123', claims = {}, expiry = '5m') => 'Bearer ' + await new SignJWT({
+    scope: 'mrn:operations', [audience + '/email']: 'staff' + id + '@mrnwebdesigns.com',
+    [audience + '/email_verified']: true, [audience + '/google_sub']: id,
+    [audience + '/identity_provider']: 'google-oauth2', [audience + '/google_connection']: 'con_MRNGoogle',
+    ...claims }).setIssuer(issuer).setAudience(audience).setSubject('google-oauth2|' + id)
+    .setIssuedAt().setExpirationTime(expiry).setProtectedHeader({ alg: 'ES256' }).sign(privateKey);
+  const first = await token(), second = await token('456');
+  const [a, b] = await Promise.all([auth(first), auth(second)]);
+  for (const actor of [a, b]) {
+    assert.equal(registry.member(actor).subject, actor.subject);
+    assert.deepEqual(registry.member(actor).portfolio.actions, ['read']);
+    for (const action of ['content', 'repair', 'code', 'deploy_development'])
+      assert.throws(() => registry.authorize(actor, { websiteId: 'fixture', sources: ['mainwp'] }, action), { code: 'FORBIDDEN' });
+    assert.throws(() => registry.member({ ...actor }), { code: 'AUTH_REQUIRED' });
+  }
+  assert.equal(f.state.consumed.size, 2);
+  assert.notEqual(await auth(first), a);
+  assert.equal(f.state.consumed.size, 3);
+  assert.throws(() => loadConfig(file).registry.member(a), { code: 'AUTH_REQUIRED' });
+  const noLookup = await createAuthenticator(config.auth, keys, async () => true)(first);
+  assert.throws(() => registry.member(noLookup), { code: 'AUTH_REQUIRED' });
+  const fake = await (await connect(a)).verifyStaff();
+  for (const receipt of [{ ...fake }, fake])
+    await assert.rejects(registry.verifyStaff(noLookup, async () => ({ async verifyStaff() { return receipt; }, async close() {} })), { code: 'AUTH_REQUIRED' });
+  const calls = f.state.calls.length;
+  for (const changed of [
+    { [audience + '/google_connection']: 'con_Other' }, { [audience + '/identity_provider']: 'auth0' },
+    { [audience + '/google_sub']: b.googleSubject }, { [audience + '/email_verified']: false },
+    { [audience + '/email_verified']: 'true' }, { [audience + '/email']: 'user@other.mrnwebdesigns.com' },
+    { [audience + '/email']: 'user@mrnwebdesigns.com.attacker.invalid' }, { gty: 'client-credentials' },
+    { scope: 'mrn:operations:write' },
+  ]) await assert.rejects(auth(await token('123', changed)), { code: 'AUTH_REQUIRED' });
+  await assert.rejects(auth(await token('123', {}, -1)), { code: 'AUTH_REQUIRED' });
+  policy([{ subject: a.subject, enabled: false }]);
+  await assert.rejects(auth(first), { code: 'AUTH_REQUIRED' });
+  assert.throws(() => registry.member(a), { code: 'FORBIDDEN' });
+  assert.equal(f.state.calls.length, calls);
+  assert.equal(registry.member(b).subject, b.subject);
+  policy();
+  const baseCall = f.client.callTool.bind(f.client);
+  let tamper;
+  f.client.callTool = async req => {
+    const result = await baseCall(req);
+    if (req.name !== delegationTools.access) return result;
+    const access = JSON.parse(result.content[0].text);
+    tamper(access); return response(access);
+  };
+  for (const change of [
+    { email: 'alias@mrnwebdesigns.com' }, { google_sub: b.googleSubject }, { oauth_subject: b.subject },
+    { policy_sha256: 'c'.repeat(64) }, { portfolio_access: false }, { roles: [] },
+    { expires_at: 1 }, { expires_at: Math.floor(Date.now() / 1000) + 3600 },
+  ]) { tamper = access => Object.assign(access, change); await assert.rejects(auth(first), { code: 'AUTH_REQUIRED' }); }
+  tamper = () => policy([{ subject: a.subject, enabled: false }]);
+  await assert.rejects(auth(first), { code: 'AUTH_REQUIRED' });
+  policy(); f.client.callTool = baseCall;
+  f.state.revoked.add(a.googleSubject);
+  await assert.rejects(auth(first), { code: 'AUTH_REQUIRED' });
+  await assert.rejects(registry.verifyStaff(a, connect), /Membership revoked/);
+  assert.throws(() => registry.member(a), { code: 'AUTH_REQUIRED' });
+  assert.equal(registry.member(await auth(second)).subject, b.subject);
+  // The same delegated account needs explicit OAuth write consent for the
+  // editor. No domain membership or prior read-only grant upgrades the token.
+  const content = contentQaFixture().policy;
+  content.approval = { repository: 'mrnwebdesigns/MRN', repositoryId: 1202407760,
+    workflowPath: '.github/workflows/content-qa-approval.yml', workflowSha256: 'a'.repeat(64),
+    environment: 'mrn-content-approval', reviewerId: 310626530, maxAgeSeconds: 900 };
+  service.contentEdits = { policyPath: join(local.root, 'qa.json') };
+  service.github = { appId: '1', installationId: 1, privateKeyPath: '/unread-qa',
+    repositories: { [content.repository]: 1, [content.approval.repository]: content.approval.repositoryId } };
+  delete service.qa;
+  Object.assign(service, { readOnlySurface: false, editorialSurface: true });
+  writeFileSync(service.contentEdits.policyPath, JSON.stringify(content));
+  writeFileSync(file, JSON.stringify(service));
+  const editor = loadConfig(file);
+  const authEditor = createAuthenticator(editor.config.auth, keys, actor => editor.registry.verifyStaff(actor, connect));
+  const site = { websiteId: 'fixture', environment: 'development', sources: ['mainwp'] };
+  const reader = await authEditor(second);
+  assert.throws(() => editor.registry.authorize(reader, site, 'content'), { code: 'INSUFFICIENT_SCOPE' });
+  const writer = await authEditor(await token('456', { scope: 'mrn:operations mrn:operations:write' }));
+  editor.registry.authorize(writer, site, 'content');
+  assert.throws(() => editor.registry.authorize(writer, site, 'code'), { code: 'FORBIDDEN' });
+  assert.throws(() => editor.registry.member(b), { code: 'AUTH_REQUIRED' });
+  policy([{ subject: writer.subject, enabled: false }]);
+  assert.throws(() => editor.registry.authorize(writer, site, 'content'), { code: 'FORBIDDEN' });
+  assert.equal(f.state.dispatched.length, 0);
 });
