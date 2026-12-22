@@ -11,6 +11,7 @@ from tempfile import TemporaryFile
 MAX_RECEIPT_BYTES = 32768
 RECEIPT_LIFETIME = 900
 DIGEST = re.compile(r"[a-f0-9]{64}")
+NATIVE_ID = re.compile(r"[1-9][0-9]{0,18}")
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.mrndev\.io")
 USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
@@ -113,7 +114,7 @@ def verify_common(record, fields, observed, now):
 def validate_mainwp_enrollment(enrollment, origin):
     """Bind the native destination and Development tag before the handoff writes."""
     if (enrollment.get("url") != origin
-            or not matches(LABEL, enrollment.get("destination_id"))
+            or not matches(NATIVE_ID, enrollment.get("destination_id"))
             or not positive(enrollment.get("development_tag_id"))
             or ("site_id" in enrollment and not positive(enrollment["site_id"]))):
         raise RecoveryBlocked("MainWP destination or Development tag enrollment is incomplete.")
@@ -135,7 +136,7 @@ def verify_mainwp(record, observed, target, enrollment, now):
         or record["site_id"] != enrollment.get("site_id", record["site_id"])
         or record["url"] != "https://" + target["hostname"] or record["url"] != enrollment["url"]
         or not positive(record["snapshot_id"]) or record["backup_type"] != "full"
-        or not matches(LABEL, record["destination_id"]) or record["destination_id"] != enrollment["destination_id"]
+        or not matches(NATIVE_ID, record["destination_id"]) or record["destination_id"] != enrollment["destination_id"]
         or not safe_path(record["destination_path"])
         or not positive(record["development_tag_id"])
         or record["development_tag_id"] != enrollment["development_tag_id"]

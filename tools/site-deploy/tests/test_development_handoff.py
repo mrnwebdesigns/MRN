@@ -96,6 +96,9 @@ class DevelopmentHandoffTest(TestCase):
         for changes in (
             {"development_tag_id": None},
             {"development_tag_id": True},
+            {"destination_id": "backups"},
+            {"destination_id": "03"},
+            {"url": "https://unrelated.mrndev.io"},
             {"destination_layout": handoff.NATIVE_DESTINATION_LAYOUT},  # Cannot also supply an exact folder.
             {"destination_layout": "unreviewed", "destination_path": None},
         ):
