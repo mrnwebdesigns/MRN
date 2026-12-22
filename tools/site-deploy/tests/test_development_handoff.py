@@ -18,7 +18,7 @@ class DevelopmentHandoffTest(TestCase):
                        "root": "/home/fixture/htdocs/" + host, "user": "fixture",
                        "scope": deepcopy(handoff.HANDOFF_SCOPE)}
         self.enrollment = {"site_id": 22, "url": "https://" + host, "destination_id": "3",
-                           "destination_path": "scheduled/qualification"}
+                           "destination_path": "scheduled/qualification", "development_tag_id": 7}
         self.source = {"repository": "mrnwebdesigns/qualification-site", "repository_id": 12,
                        "commit": "c" * 40, "baseline": "d" * 64}
         self.receipt = {
@@ -63,6 +63,7 @@ class DevelopmentHandoffTest(TestCase):
             ("source_commit", "e" * 40), ("backup_type", "db"), ("snapshot_id", 0),
             ("hostname", "other.mrndev.io"), ("site_id", 27), ("destination_path", "wrong/site"),
             ("local_archive_removed", False), ("offsite_verified", False), ("encrypted", False),
+            ("development_tag_id", 8), ("development_tag_id", True), ("development_tag_id", None),
         ):
             with self.subTest(key=key), self.assertRaises(handoff.RecoveryBlocked):
                 result = {**self.receipt, key: value}
@@ -73,6 +74,36 @@ class DevelopmentHandoffTest(TestCase):
                     self.perform()
                 finally:
                     self.assertEqual(["initial-source"], [c.args[0] for c in self.flow.journal.call_args_list])
+
+    def test_new_site_uses_its_mainwp_allocated_folder(self):
+        self.enrollment.pop("destination_path")
+        self.enrollment.pop("site_id")  # MainWP allocates this during pairing.
+        self.enrollment["destination_layout"] = handoff.NATIVE_DESTINATION_LAYOUT
+        for path in ("22-qualification/35", "22/35"):
+            with self.subTest(path=path):
+                receipt = {**self.receipt, "destination_path": path}
+                self.flow.provider.complete_baseline.return_value = receipt
+                self.flow.provider.read_baseline.return_value = receipt.copy()
+                self.assertEqual(self.perform()["mainwp_snapshot_id"], 35)
+        for path in ("23-qualification/35", "22-qualification/36", "22-qualification/35/extra", "22-BAD/35"):
+            with self.subTest(path=path), self.assertRaises(handoff.RecoveryBlocked):
+                receipt = {**self.receipt, "destination_path": path}
+                self.flow.provider.complete_baseline.return_value = receipt
+                self.flow.provider.read_baseline.return_value = receipt.copy()
+                self.perform()
+
+    def test_missing_or_ambiguous_enrollment_prevents_source_publication(self):
+        for changes in (
+            {"development_tag_id": None},
+            {"development_tag_id": True},
+            {"destination_layout": handoff.NATIVE_DESTINATION_LAYOUT},  # Cannot also supply an exact folder.
+            {"destination_layout": "unreviewed", "destination_path": None},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(handoff.RecoveryBlocked):
+                self.enrollment = {**self.receipt, **changes}
+                self.perform()
+        self.flow.publish_source.assert_not_called()
+        self.flow.provider.complete_baseline.assert_not_called()
 
     def test_source_change_during_backup_blocks_ready(self):
         self.flow.read_source.side_effect = [self.source, {**self.source, "baseline": "e" * 64}]

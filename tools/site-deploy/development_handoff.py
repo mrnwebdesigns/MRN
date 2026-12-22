@@ -16,13 +16,14 @@ HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.mrndev\.io")
 USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 REQUIRED_PARTS = frozenset(("files", "wp-config", "database", "ssh-config"))
 RETENTION = {"daily": 7, "weekly": 4, "monthly": 12}
+NATIVE_DESTINATION_LAYOUT = "mainwp-owned-snapshot"
 HANDOFF_SCOPE = {"hosting_provider": "cloudpanel", "environment": "development", "pnp": True,
                  "exclusions": [], "backup_scope": "full"}
 MAINWP_KEYS = frozenset((
     "version", "request_id", "plan_sha256", "hostname", "site_id", "url", "provider", "source_commit",
     "task_ids", "retention", "snapshot_id", "backup_type", "destination_id", "destination_path",
     "encrypted", "manifest_readable", "offsite_verified", "local_archive_removed",
-    "verified_at",
+    "verified_at", "development_tag_id",
 ))
 
 
@@ -109,8 +110,22 @@ def verify_common(record, fields, observed, now):
         raise RecoveryBlocked("Recovery evidence is missing, stale, or differs from provider readback.")
 
 
+def validate_mainwp_enrollment(enrollment, origin):
+    """Bind the native destination and Development tag before the handoff writes."""
+    if (enrollment.get("url") != origin
+            or not matches(LABEL, enrollment.get("destination_id"))
+            or not positive(enrollment.get("development_tag_id"))
+            or ("site_id" in enrollment and not positive(enrollment["site_id"]))):
+        raise RecoveryBlocked("MainWP destination or Development tag enrollment is incomplete.")
+    if "destination_layout" in enrollment:
+        if enrollment["destination_layout"] != NATIVE_DESTINATION_LAYOUT or "destination_path" in enrollment:
+            raise RecoveryBlocked("MainWP destination folder enrollment is ambiguous.")
+    elif not safe_path(enrollment.get("destination_path")):
+        raise RecoveryBlocked("The approved MainWP destination folder is unavailable.")
+
+
 def verify_mainwp(record, observed, target, enrollment, now):
-    """Verify exact daily, weekly and monthly tasks and an offsite snapshot."""
+    """Verify the Development tag, native tasks, and approved offsite snapshot."""
     verify_common(record, MAINWP_KEYS, observed, now)
     if (
         not matches(re.compile(r"[a-f0-9]{40}"), record["source_commit"])
@@ -121,7 +136,9 @@ def verify_mainwp(record, observed, target, enrollment, now):
         or record["url"] != "https://" + target["hostname"] or record["url"] != enrollment["url"]
         or not positive(record["snapshot_id"]) or record["backup_type"] != "full"
         or not matches(LABEL, record["destination_id"]) or record["destination_id"] != enrollment["destination_id"]
-        or not safe_path(record["destination_path"]) or record["destination_path"] != enrollment["destination_path"]
+        or not safe_path(record["destination_path"])
+        or not positive(record["development_tag_id"])
+        or record["development_tag_id"] != enrollment["development_tag_id"]
         or not isinstance(record["task_ids"], dict) or set(record["task_ids"]) != set(RETENTION)
         or not all(positive(value) for value in record["task_ids"].values())
         or len(set(record["task_ids"].values())) != len(RETENTION)
@@ -130,7 +147,17 @@ def verify_mainwp(record, observed, target, enrollment, now):
             "encrypted", "manifest_readable", "offsite_verified", "local_archive_removed",
         ))
     ):
-        raise RecoveryBlocked("MainWP B2 enrollment is incomplete or differs from the approved site or destination.")
+        raise RecoveryBlocked("MainWP B2 enrollment is incomplete or differs from the approved site, destination or tag.")
+    path = record["destination_path"]
+    if "destination_layout" in enrollment:
+        # Mirror MainWP_Backup_Remote_Path::for_upload without trusting a free-form folder.
+        # The native observer supplies the exact recorded prefix independently.
+        site, snapshot = record["site_id"], record["snapshot_id"]
+        pattern = rf"{site}(?:-[a-z0-9](?:[a-z0-9-]{{0,78}}[a-z0-9])?)?/{snapshot}"
+        if re.fullmatch(pattern, path) is None:
+            raise RecoveryBlocked("The MainWP B2 folder does not belong to the selected site and snapshot.")
+    elif path != enrollment["destination_path"]:
+        raise RecoveryBlocked("The MainWP B2 folder differs from its exact enrollment.")
     return record["snapshot_id"]
 
 
@@ -141,6 +168,7 @@ def development_handoff(target, enrollment, provider, publish_source, read_sourc
             or not matches(HOST, target["hostname"]) or not matches(USER, target["user"])
             or not matches(DIGEST, target["request_id"]) or not matches(DIGEST, target["plan_sha256"])):
         raise RecoveryBlocked("Development handoff requires an approved new CloudPanel P&P target.")
+    validate_mainwp_enrollment(enrollment, "https://" + target["hostname"])
     recheck()
     source = publish_source()
     expected_repo = "mrnwebdesigns/" + target["hostname"].removesuffix(".mrndev.io") + "-site"
