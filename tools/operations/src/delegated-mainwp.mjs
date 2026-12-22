@@ -4,10 +4,11 @@ import { payload, validateStatus } from './mainwp.mjs';
 import { delegationCanonical, delegationDigest } from './delegation.mjs';
 import { qualificationRequestSchema, validateQueuePins } from './content-access-store.mjs';
 import { managementQualificationRequestSchema, validateManagementQueuePins } from './content-management-access-store.mjs';
-import { managementSchemas } from './content-management-contract.mjs';
+import { acfScalar } from './content.mjs';
+import { managementSchemas, managementTypes, validateManagementRead } from './content-management-contract.mjs';
 import { validateDraftPreview } from './content-editorial.mjs';
 import { OriginalManagementAuthorizationLedger, originalQualificationAbility } from './original-management-authorization.mjs';
-import { originalReadinessObservation } from './original-authorization-transport.mjs';
+import { OriginalAuthorizationTransport, originalReadinessObservation } from './original-authorization-transport.mjs';
 import { retainProviderRead } from './read-audit.mjs';
 
 export const qualificationQueueTool = 'mrn_mainwp__queue_delegated_qualification_v1';
@@ -210,6 +211,45 @@ export class DelegatedMainwpClient {
       && review.before_sha256 === args.expected_snapshot_sha256,
     'CONTENT_MANAGEMENT_MISMATCH', 'The preview returned a different website, record or baseline.');
     return review; // Complete candidate/migration reconstruction still precedes queue admission.
+  }
+  // Internal only. The service supplies its independently selected rendering
+  // profile and signed read. Neither caller data nor a preview response can
+  // select the private transport, authorize execution or qualify a new path.
+  async bindOriginalAcfReview(input, { ledger, attemptId, transport, read, qualified } = {}) {
+    requireWriteScope(this.actor);
+    requireThat(!this.readOnly && transport instanceof OriginalAuthorizationTransport
+      && ledger instanceof OriginalManagementAuthorizationLedger && ledger.signer === this.signer,
+    'ORIGINAL_AUTHORIZATION', 'A private authorization transport and its requester ledger are required.');
+    const args = managementSchemas['preview-content-edit-v1'].input.parse(input);
+    const target = { kind: 'wordpress-content', post_type: args.post_type, post_id: args.post_id };
+    const baseline = validateManagementRead(read, { site: { id: args.site_id, url: args.site_url }, target });
+    const profile = managementTypes.profile.parse(qualified?.profile);
+    requireThat(args.post_type === 'page' && args.post_id > 0 && baseline.snapshot.core.post_status === 'publish'
+      && baseline.snapshot_sha256 === args.expected_snapshot_sha256 && !Object.keys(args.changes ?? {}).length
+      && args.acf_patches?.length === 1 && Array.isArray(qualified.acfPath)
+      && delegationDigest(qualified.acfPath) === delegationDigest(args.acf_patches[0].path)
+      && qualified.target && delegationDigest(qualified.target) === delegationDigest(target),
+    'CONTENT_TARGET_UNQUALIFIED', 'The reviewed page, current snapshot and single ACF path must agree.');
+    requireThat(acfScalar(baseline.snapshot, qualified.acfPath) !== args.acf_patches[0].value,
+      'NO_CHANGE', 'The requested value already matches the signed snapshot.');
+    const readiness = await transport.status();
+    originalReadinessObservation(readiness);
+    const { originalRequestId, review } = await this.previewOriginalManagementEdit(args, { ledger, attemptId, readiness });
+    const migration = await this.readManagementMigration({ site_id: args.site_id, site_url: args.site_url,
+      operation_id: review.operation_id });
+    await ledger.recordReview(originalRequestId, this.actor, args, { read: baseline, review, migration }, profile);
+    // Retain each purpose independently. A lost response must never cause a
+    // second bind. Only a matching fresh read completes this handoff.
+    for (const kind of ['bind', 'read']) {
+      const ready = await transport.status();
+      const handle = kind === 'bind' ? await ledger.prepareBind(originalRequestId, this.actor, ready)
+        : await ledger.prepareRead(originalRequestId, this.actor, ready);
+      const envelope = await ledger.claimControlDispatch(handle, this.actor);
+      const response = await transport[kind](envelope, ready);
+      await ledger.recordProviderBinding(handle.controlId, this.actor, response);
+    }
+    const { projection } = await ledger.readProviderBinding(originalRequestId, this.actor);
+    return { originalRequestId, review, migration, projection };
   }
   async readManagementMigration(input) {
     const contract = managementSchemas['get-content-edit-migration-v1'], args = contract.input.parse(input);

@@ -1,3 +1,4 @@
+import { managementCandidate, managementCandidateHash } from '../src/content-management-contract.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto';
@@ -3002,4 +3003,102 @@ test('bootstrap delivery never releases after a slow durable commit and does not
   await assert.rejects(f.call);
   assert.equal(JSON.parse(f.delivery().body).state, 'consumed'); assert.equal(f.audits().length, 1);
   f.workerState.mono = 0; await assert.rejects(f.call); assert.equal(f.audits().length, 1);
+});
+
+async function acfBindingFixture(t) {
+  const f = await fixture(t);
+  const { evidence, profile } = f.values.expected;
+  const { review, migration, read } = evidence;
+  // The legacy capture changes a title and a WYSIWYG field together.
+  // This admission is for one existing nested text leaf only.
+  const patch = { path: ['field_rows', 0, 'field_other'], value: 'Independently scoped change' };
+  for (const request of [f.request, migration.request]) {
+    delete request.changes;
+    request.acf_patches = [patch];
+  }
+  const candidate = managementCandidate(read.snapshot, migration.request);
+  migration.candidate_snapshot = review.candidate_snapshot = candidate;
+  migration.candidate_sha256 = review.candidate_sha256 = managementCandidateHash(candidate);
+  review.migration_artifact.sha256 = delegationDigest(migration);
+  delete review.digest; review.digest = delegationDigest(review);
+  const p = originalPreviewClient(f), forward = p.client.callTool.bind(p.client);
+  const migrationAbility = 'mrn-mainwp/get-content-edit-migration-v1';
+  const args = { site_id: f.request.site_id, site_url: f.request.site_url, operation_id: review.operation_id };
+  p.client.callTool = async params => {
+    const { name, arguments: input } = params;
+    if (input.ability !== migrationAbility) return forward(params);
+    if (name === delegationTools.challenge) {
+      assert.equal(input.arguments_sha256, delegationDigest(args));
+      return { content: [{ type: 'text', text: JSON.stringify({ ...f.challenge, nonce: '9'.repeat(64) }) }] };
+    }
+    assert.equal(name, delegationTools.read);
+    const bytes = Buffer.from(input.delegation.payload_base64, 'base64');
+    const c = JSON.parse(bytes);
+    assert.ok(verify(null, Buffer.concat([Buffer.from(delegationPrefix), bytes]),
+      f.keys.publicKey, Buffer.from(input.delegation.signature_base64, 'base64')));
+    assert.equal(c.arguments_sha256, delegationDigest(args));
+    assert.equal(input.arguments_json, delegationCanonical(args));
+    const result = { schema: 1, request_id: c.request_id, ability: c.ability, policy_sha256: c.policy_sha256,
+      actor: { oauth_subject: c.oauth_subject, google_sub: c.google_sub, email: c.email },
+      result: structuredClone(migration) };
+    p.state.beforeMigration?.(result);
+    return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+  };
+  const qualified = { target: review.target, profile, acfPath: [...patch.path] };
+  const options = { ledger: f.ledger, attemptId: f.attempt, read, qualified, transport: f.service.transport };
+  return { f, p, options, bind: () => p.delegated.bindOriginalAcfReview(f.request, options) };
+}
+
+test('private signed ACF review joins preview, migration, original authority and fresh provider read without execution', async t => {
+  const { f, p, bind } = await acfBindingFixture(t);
+  const result = await bind();
+  assert.deepEqual(result.review, f.values.expected.evidence.review);
+  assert.equal(result.projection.state, 'bound-blocked');
+  assert.equal(result.projection.production_qualified, false);
+  assert.equal(result.projection.consumer_binding_issued, false);
+  assert.equal(result.projection.original_delegation_request_id, result.originalRequestId);
+  const saved = await f.ledger.readProviderBinding(result.originalRequestId, f.actor);
+  assert.deepEqual(saved.projection, result.projection);
+  assert.deepEqual(f.store.db.prepare('SELECT kind, state FROM original_management_controls ORDER BY rowid').all()
+    .map(v => [v.kind, v.state]), [['bind', 'observed'], ['read', 'observed']]);
+  assert.equal(p.state.confirmed, 1);
+  await assert.rejects(bind);
+  assert.equal(p.state.confirmed, 1);
+});
+
+test('private ACF review fails before preview on read-only, changed target, mixed edits, stale read or unavailable authority', async t => {
+  for (const problem of ['readOnly', 'path', 'target', 'core', 'baseline', 'transport', 'disabled']) {
+    const { f, p, options, bind } = await acfBindingFixture(t);
+    if (problem === 'readOnly') p.delegated.readOnly = true;
+    if (problem === 'path') options.qualified.acfPath[1] = 1;
+    if (problem === 'target') options.qualified.target = { ...options.qualified.target, post_id: f.request.post_id + 1 };
+    if (problem === 'core') f.request.changes = { post_title: 'Unrelated change' };
+    if (problem === 'baseline') f.request.expected_snapshot_sha256 = '6'.repeat(64);
+    if (problem === 'transport') options.transport = { status: f.ready };
+    if (problem === 'disabled') f.service.state.enabled = false;
+    await assert.rejects(bind, problem);
+    assert.equal(p.state.calls.length, 0, problem);
+    assert.equal(count(f), 0, problem);
+  }
+});
+
+test('private ACF review rejects a substituted migration or changed readback without reissuing the preview', async t => {
+  for (const problem of ['actor', 'operation', 'migration', 'readback']) {
+    const { f, p, bind } = await acfBindingFixture(t);
+    p.state.beforeMigration = result => {
+      if (problem === 'actor') result.actor.google_sub = '777';
+      if (problem === 'operation') result.result.operation_id = randomUUID();
+      if (problem === 'migration') result.result.candidate_snapshot.core.post_title = 'Unrelated change';
+    };
+    if (problem === 'readback') {
+      const transport = f.service.transport;
+      const read = transport.read.bind(transport);
+      transport.read = (...args) => { f.service.state.binding = 'c'.repeat(64); return read(...args); };
+    }
+    await assert.rejects(bind, problem);
+    assert.equal(p.state.confirmed, 1, problem);
+    assert.equal(controls(f), problem === 'readback' ? 2 : 0);
+    await assert.rejects(bind);
+    assert.equal(p.state.confirmed, 1);
+  }
 });
