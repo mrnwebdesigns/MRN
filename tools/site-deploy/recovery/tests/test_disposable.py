@@ -165,6 +165,33 @@ class DisposableRecovery(unittest.TestCase):
         self.refusal("approval_expired_or_out_of_range")
         self.assertEqual("", self.requests.read_text())
 
+    def expire_during_request(self, path_or_segment):
+        expiry = int(time.time()) + 60
+        self.approve(lambda approval: approval.update(expires_at=expiry))
+        marker = self.toggle("expire-during-request")
+        marker.write_text(f"{expiry}\n{path_or_segment}")
+        self.addCleanup((self.fixture / "clock").unlink, missing_ok=True)
+
+    def test_lease_expiring_during_manifest_read_blocks_tag_read(self):
+        self.expire_during_request("/482/manifest.json")
+        self.refusal("approval_expired")
+        self.assertEqual(["85-disposable/482/manifest.json"], self.requests.read_text().splitlines())
+        self.assertTrue(self.invoke("abort")["cleanup_verified"])
+        self.clean()
+
+    def test_lease_expiring_during_chunk_read_preserves_progress_for_abort(self):
+        self.expire_during_request("/chunks/")
+        self.refusal("approval_expired")
+        requests = self.requests.read_text().splitlines()
+        self.assertEqual(7, len(requests))
+        self.assertIn("/chunks/", requests[-1])
+        partial, = (self.job / "stage").glob("*.partial")
+        self.assertEqual(160, partial.stat().st_size)
+        self.refusal("approval_expired_or_out_of_range", "verify")
+        self.assertTrue(self.invoke("abort")["cleanup_verified"])
+        self.assertEqual(requests, self.requests.read_text().splitlines())
+        self.clean()
+
     def test_changed_approval_cannot_resume(self):
         self.invoke("stage", "30")
         self.approve(lambda a: a["files"].update({"wp-content/added.txt": None}))

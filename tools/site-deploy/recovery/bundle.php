@@ -59,6 +59,7 @@ final class Bundle {
 		$bucket   = $approval['bucket'];
 		$base     = $endpoint . '/' . $bucket . '/';
 		$prefixes = array_column( $approval['chain'], 'prefix' );
+		$expiry   = $approval['expires_at'];
 		$limit    = self::UNIT_LIMIT + Cipher::OVERHEAD + 1;
 		$this->storage = new Storage(
 			array(
@@ -69,7 +70,7 @@ final class Bundle {
 				'access_key' => $secrets['access_key'],
 				'secret_key' => $secrets['secret_key'],
 			),
-			static function ( string $url, array $args ) use ( $base, $prefixes, $limit ) {
+			static function ( string $url, array $args ) use ( $base, $prefixes, $expiry, $limit ) {
 				$allowed = false;
 				foreach ( $prefixes as $prefix ) {
 					if ( str_starts_with( $url, $base . $prefix ) ) {
@@ -87,6 +88,7 @@ final class Bundle {
 					'manifest.json.hmac' => 66,
 					default              => $limit,
 				};
+				require_that( time() < $expiry, 'approval_expired' );
 				$response = Storage::default_transport( $url, $args );
 				$status   = (int) wp_remote_retrieve_response_code( $response );
 				require_that( $status < 300 || $status >= 400, 'storage_redirect_refused' );

@@ -334,16 +334,18 @@ function run( array $args ): array {
 
 		$memory = wp_convert_hr_to_bytes( ini_get( 'memory_limit' ) );
 		require_that( $memory < 0 || $memory >= 512 * MB_IN_BYTES, 'recovery_memory_limit_too_low' );
-		$deadline = 'stage' === $mode ? microtime( true ) + (int) $budget : null;
+		$deadline = 'stage' === $mode ? min( microtime( true ) + (int) $budget, (float) $approval['expires_at'] ) : null;
 		$bundle   = new Bundle( $approval, read_secrets(), $stage );
 		$chain    = $bundle->authenticate( $deadline );
 		if ( null === $chain ) {
+			require_that( time() < $approval['expires_at'], 'approval_expired' );
 			return $summary + array( 'status' => 'pending' );
 		}
 		$summary['manifests_sha256'] = array_column( $chain, 'digest' );
 		if ( 'stage' === $mode ) {
 			require_that( ! is_file( $journal ), 'scratch_recovery_required' );
 			$done = $bundle->stage( $chain, $deadline );
+			require_that( time() < $approval['expires_at'], 'approval_expired' );
 			return $summary + array( 'status' => $done ? 'staged' : 'pending' );
 		}
 
