@@ -4,6 +4,9 @@ import { generateKeyPairSync, randomBytes, randomUUID, verify } from 'node:crypt
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadConfig } from '../src/config.mjs';
 import { contentQaFixture } from './fixtures/content.mjs';
+import { toolNames } from '../src/mainwp.mjs';
+import { ContentWorkflow } from '../src/content-workflow.mjs';
+import { managementCandidate, managementCandidateHash } from '../src/content-management-contract.mjs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:net';
@@ -520,10 +523,11 @@ test('portfolio updates and existing batch status use signed read delegation onl
   assert.ok(f.state.dispatched.every(d => d.person.google_sub === '123'));
 });
 
-test('active Workspace admission composes OAuth, signed delegated checks and local revocation per request', async t => {
+async function workspaceFixture(t, resource) {
   const f = fixture(), local = setup({ approvedTeam: true }); t.after(local.close);
   const file = join(local.root, 'service.json'), policyPath = join(local.root, 'staff.json');
   const service = JSON.parse(readFileSync(new URL('../config/service.example.json', import.meta.url)));
+  if (resource) service.publicUrl = resource;
   const issuer = 'https://oauth.example.invalid/', audience = service.publicUrl;
   Object.assign(service, { readOnlySurface: true, readOnlyCodeInspection: false, policyPath,
     delegation: { keyId: 'fixture', privateKeyPath: '/unread' }, auth: { issuer, audience, jwksUrl: issuer + 'jwks',
@@ -541,6 +545,26 @@ test('active Workspace admission composes OAuth, signed delegated checks and loc
     [audience + '/identity_provider']: 'google-oauth2', [audience + '/google_connection']: 'con_MRNGoogle',
     ...claims }).setIssuer(issuer).setAudience(audience).setSubject('google-oauth2|' + id)
     .setIssuedAt().setExpirationTime(expiry).setProtectedHeader({ alg: 'ES256' }).sign(privateKey);
+  function editorConfig(content) {
+    content.approval = { repository: 'mrnwebdesigns/MRN', repositoryId: 1202407760,
+      workflowPath: '.github/workflows/content-qa-approval.yml', workflowSha256: 'a'.repeat(64),
+      environment: 'mrn-content-approval', reviewerId: 310626530, maxAgeSeconds: 900 };
+    service.contentEdits = { policyPath: join(local.root, 'qa.json') };
+    service.github = { appId: '1', installationId: 1, privateKeyPath: '/unread-qa',
+      repositories: { [content.repository]: 1, [content.approval.repository]: content.approval.repositoryId } };
+    delete service.qa;
+    service.registryPath = join(local.root, 'sites.json');
+    writeFileSync(service.registryPath, JSON.stringify(local.registryData));
+    Object.assign(service, { readOnlySurface: false, editorialSurface: true });
+    writeFileSync(service.contentEdits.policyPath, JSON.stringify(content));
+    writeFileSync(file, JSON.stringify(service));
+    return loadConfig(file);
+  }
+  return { f, local, token, editorConfig, file, config, audience, keys, registry, auth, policy, connect };
+}
+
+test('active Workspace admission composes OAuth, signed delegated checks and local revocation per request', async t => {
+  const { f, token, editorConfig, file, config, audience, keys, registry, auth, policy, connect } = await workspaceFixture(t);
   const first = await token(), second = await token('456');
   const [a, b] = await Promise.all([auth(first), auth(second)]);
   for (const actor of [a, b]) {
@@ -597,18 +621,7 @@ test('active Workspace admission composes OAuth, signed delegated checks and loc
   assert.equal(registry.member(await auth(second)).subject, b.subject);
   // The same delegated account needs explicit OAuth write consent for the
   // editor. No domain membership or prior read-only grant upgrades the token.
-  const content = contentQaFixture().policy;
-  content.approval = { repository: 'mrnwebdesigns/MRN', repositoryId: 1202407760,
-    workflowPath: '.github/workflows/content-qa-approval.yml', workflowSha256: 'a'.repeat(64),
-    environment: 'mrn-content-approval', reviewerId: 310626530, maxAgeSeconds: 900 };
-  service.contentEdits = { policyPath: join(local.root, 'qa.json') };
-  service.github = { appId: '1', installationId: 1, privateKeyPath: '/unread-qa',
-    repositories: { [content.repository]: 1, [content.approval.repository]: content.approval.repositoryId } };
-  delete service.qa;
-  Object.assign(service, { readOnlySurface: false, editorialSurface: true });
-  writeFileSync(service.contentEdits.policyPath, JSON.stringify(content));
-  writeFileSync(file, JSON.stringify(service));
-  const editor = loadConfig(file);
+  const editor = editorConfig(contentQaFixture().policy);
   const authEditor = createAuthenticator(editor.config.auth, keys, actor => editor.registry.verifyStaff(actor, connect));
   const site = { websiteId: 'fixture', environment: 'development', sources: ['mainwp'] };
   const reader = await authEditor(second);
@@ -620,4 +633,122 @@ test('active Workspace admission composes OAuth, signed delegated checks and loc
   policy([{ subject: writer.subject, enabled: false }]);
   assert.throws(() => editor.registry.authorize(writer, site, 'content'), { code: 'FORBIDDEN' });
   assert.equal(f.state.dispatched.length, 0);
+});
+
+// Exercise the stateless HTTP handler, signed requester and receipt path. The
+// disposable provider is a test double. Stop deliberately at protected QA.
+test('two active Workspace staff read and prepare ACF over HTTP MCP, then revocation is immediate', async t => {
+  const reservation = createServer();
+  await new Promise(done => reservation.listen(0, '127.0.0.1', done));
+  const port = reservation.address().port; await new Promise(done => reservation.close(done));
+  const url = 'http://127.0.0.1:' + port + '/mcp';
+  const { f, local, token, editorConfig, keys } = await workspaceFixture(t, url.replace('http:', 'https:'));
+  const { read, review: { target }, migration: { request: { acf_patches: [patch] } } } =
+    JSON.parse(readFileSync(new URL('./fixtures/content-management-v1.json', import.meta.url))).cases[0];
+  const snapshot = read.snapshot, site = { id: 1, url: local.state.url, status: 'connected' };
+  Object.assign(snapshot, { site_id: site.id, site_url: site.url });
+  read.snapshot_sha256 = delegationDigest(snapshot);
+  const providerSource = Object.fromEntries(['child/content-acf.php', 'child/content-fields.php', 'child/content-records.php',
+    'includes/class-mrn-mainwp-content-management.php', 'includes/class-mrn-mainwp-content-source.php', 'release-source.json']
+    .map(k => [k, 'a'.repeat(64)]));
+  const context = delegationDigest({ adapter: 'content-management-v1', runtime: snapshot.runtime,
+    acf_definitions: snapshot.acf_definitions, source: providerSource });
+  const profile = { sha256: context, runtime_url: 'https://mrn-qa.internal:9443', runtime_context_sha256: context };
+  const { policy, qa } = contentQaFixture();
+  policy.profiles = [{ siteUrl: site.url, profile, targets: [{ target, selector: '.fixture', acfPath: patch.path, providerSource }] }];
+  local.registryData.websites[0].environments[0].backup = 'mainwp-native';
+  const { registry, config } = editorConfig(policy);
+  assert.deepEqual(registry.loadPolicy(), { version: 1, members: [], emailDomains: [] });
+  const listed = f.client.listTools;
+  f.client.listTools = async () => ({ tools: [...(await listed()).tools, ...[toolNames.site, toolNames.contentRecord,
+    toolNames.editPreview, toolNames.editMigration].map(name => ({ name }))] });
+  const migrations = new Map();
+  f.state.corrupt = (out, args) => {
+    if (out.ability === 'mainwp/get-site-v1') out.result = site;
+    else if (out.ability === 'mrn-mainwp/read-content-record-v1') out.result = read;
+    else if (out.ability === 'mrn-mainwp/preview-content-edit-v1') {
+      const { expected_snapshot_sha256: before_sha256, idempotency_key, reason, ...identity } = args;
+      const request = { ...identity, before_sha256 }, operation_id = randomUUID();
+      const candidate_snapshot = managementCandidate(snapshot, request), candidate_sha256 = managementCandidateHash(candidate_snapshot);
+      const migration = { schema: 1, adapter: 'content-management-v1', operation_id, reason, request,
+        candidate_snapshot, candidate_sha256, rollback_snapshot: snapshot };
+      const plan = { site_id: site.id, site_url: site.url, operation_id, target, before_snapshot: snapshot, candidate_snapshot,
+        before_sha256, candidate_sha256, affected_paths: read.affected_paths, rollback_operation_id: '',
+        migration_artifact: { ref: 'mrn-content://management/' + operation_id, sha256: delegationDigest(migration) },
+        profile, expires_at: Math.floor(Date.now() / 1000) + 900 };
+      migrations.set(operation_id, { migration, subject: out.actor.oauth_subject, idempotency_key });
+      out.result = { ...plan, digest: delegationDigest(plan) };
+    } else if (out.ability === 'mrn-mainwp/get-content-edit-migration-v1') {
+      const record = migrations.get(args.operation_id);
+      assert.equal(record.subject, out.actor.oauth_subject);
+      out.result = record.migration;
+    } else assert.fail('Unexpected provider operation ' + out.ability);
+  };
+  const connect = async actor => new DelegatedMainwpClient(f.client, actor, f.signer);
+  const verifyStaff = actor => registry.verifyStaff(actor, connect);
+  const service = new Operations({ ...local.service, registry, connect, verifyStaff,
+    writesEnabled: false, editorialSurface: true, readOnlyCodeInspection: false });
+  service.contentWorkflow = new ContentWorkflow(service, { qa });
+  const pending = new Map();
+  qa.dispatch = async request => {
+    const wait = Promise.withResolvers();
+    pending.set(request.preview.idempotency_key, wait);
+    return wait.promise;
+  };
+  const server = createHttpServer({ service, authenticate: createAuthenticator(config.auth, keys, verifyStaff),
+    publicUrl: config.publicUrl, issuer: config.auth.issuer });
+  await new Promise(done => server.listen(port, '127.0.0.1', done));
+  t.after(() => new Promise(done => server.close(done)));
+  const call = async (authorization, name, args, status = 200) => {
+    const res = await fetch(url, { method: 'POST', headers: { authorization, 'content-type': 'application/json',
+      accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name, arguments: args } }) });
+    const data = await res.json(); assert.equal(res.status, status);
+    if (status === 401) { assert.equal(data.result, undefined); return; }
+    assert.ok(data.result?.content, JSON.stringify(data.error)); return JSON.parse(data.result.content[0].text);
+  };
+  const audit = new DatabaseSync(join(local.root, 'state/operations.sqlite'), { readOnly: true });
+  t.after(() => audit.close());
+  const page = { website: 'example', kind: 'pages', recordId: target.post_id };
+  const edit = { website: 'example', target, acfPatch: patch, expectedSnapshotSha256: read.snapshot_sha256,
+    reason: 'Fixture-only ACF preview', requestKey: 'same-logical-key' };
+  const tokens = [];
+  for (const id of ['123', '456']) {
+    const person = f.actor(id), reader = await token(id);
+    const writer = await token(id, { scope: 'mrn:operations mrn:operations:write' }); tokens.push(writer);
+    const record = await call(reader, 'read_website_content', page);
+    assert.deepEqual(record.acf.values, snapshot.acf_values);
+    const row = audit.prepare('SELECT * FROM audit WHERE seq=?').get(Number(record.auditReceipt.split(':')[1]));
+    assert.equal(row.event, 'readonly:read_website_content'); assert.equal(row.subject, person.subject);
+    const identity = JSON.parse(row.identity);
+    assert.equal(identity.googleSubject, id); assert.equal(identity.email, person.verifiedEmail);
+    assert.ok(identity.providerReadIds.length >= 2);
+    assert.ok(identity.providerReadIds.some(ref => f.state.receipts.get(ref)?.ability === 'mrn-mainwp/read-content-record-v1'));
+    for (const ref of identity.providerReadIds) assert.equal(f.state.receipts.get(ref)?.person.oauth_subject, person.subject);
+    const before = f.state.dispatched.length;
+    assert.equal((await call(reader, 'prepare_content_edit', edit)).error.code, 'INSUFFICIENT_SCOPE');
+    assert.equal(f.state.dispatched.length, before);
+    const preview = await call(writer, 'prepare_content_edit', edit);
+    assert.equal(preview.status, 'qualifying', JSON.stringify(preview.error));
+    assert.equal(preview.requestedBy, person.subject);
+    assert.deepEqual(preview.preview.acfPath, patch.path); assert.equal(preview.preview.after, patch.value);
+    assert.ok([...migrations.values()].some(m => m.idempotency_key === preview.id && m.subject === person.subject));
+    const rows = audit.prepare('SELECT * FROM audit WHERE operation=?').all(preview.id);
+    assert.ok(rows.some(r => r.event === 'mainwp:' + toolNames.editPreview && r.outcome === 'returned'));
+    assert.ok(rows.every(r => r.subject === person.subject && JSON.parse(r.identity).googleSubject === id));
+    assert.equal((await call(writer, 'execute_operation', { operationId: preview.id })).error.code, 'WRITES_DISABLED');
+    pending.get(preview.id).reject(new Error('Private QA intentionally unavailable in this test'));
+    await service.jobs.get(preview.id);
+    assert.equal(local.store.get(preview.id).status, 'blocked');
+  }
+  assert.equal(migrations.size, 2);
+  f.state.revoked.add('123');
+  const before = f.state.dispatched.length;
+  await call(tokens[0], 'read_website_content', page, 401);
+  await call(tokens[0], 'prepare_content_edit', edit, 401);
+  assert.equal(f.state.dispatched.length, before);
+  assert.deepEqual((await call(tokens[1], 'read_website_content', page)).acf.values, snapshot.acf_values);
+  assert.ok(f.state.dispatched.every(x => ['mainwp/get-site-v1', 'mrn-mainwp/read-content-record-v1',
+    'mrn-mainwp/preview-content-edit-v1', 'mrn-mainwp/get-content-edit-migration-v1'].includes(x.ability)));
+  assert.deepEqual(registry.loadPolicy().members, []);
 });
