@@ -32,6 +32,14 @@ export async function inspectContentTarget(session, input) {
   contentPaths(inspected.affected_paths, site.url);
   return { site, policy, inspected };
 }
+// Only the existing, individually delegated page editor can choose the native
+// route. Recovery qualification is still enforced by the provider at dispatch.
+function requireEditorialBackup(service, target) {
+  requireThat(target.backup === 'updraft' || (service.editorialSurface === true
+    && target.management === 'mainwp' && target.backup === 'mainwp-native'),
+  'BACKUP_UNQUALIFIED', 'This content change needs an enrolled database recovery route.');
+}
+
 export class ContentWorkflow {
   constructor(service, { qa, delay = pause }) { Object.assign(this, { service, qa, delay }); }
   authorize(actor, target) {
@@ -64,7 +72,7 @@ export class ContentWorkflow {
     await authorize();
     validateEditorialScope(target.url);
     requireThat(target.environment === 'development', 'EDITORIAL_FIXTURE_ONLY', 'Use the enrolled development fixture.');
-    requireThat(target.backup === 'updraft', 'BACKUP_UNQUALIFIED', 'Editorial changes require the existing verified remote database recovery route.');
+    requireEditorialBackup(s, target);
     requireThat(typeof reason === 'string' && reason.trim() && reason.isWellFormed() && !reason.includes('\0')
       && Buffer.byteLength(reason) <= 500, 'CONTENT_INPUT', 'Supply a bounded reason for the exact editorial change.');
     const { record: op, created } = s.store.request(actor, requestKey, { editorial: action, target, fields, reason },
@@ -108,7 +116,7 @@ export class ContentWorkflow {
     const s = this.service; await s.discovery?.refresh(actor);
     const target = s.registry.resolve(actor, input.website, input.environment, 'content'), authorize = this.authorize(actor, target); await authorize();
     contentTargetSchema.parse(input.target);
-    requireThat(target.backup === 'updraft', 'BACKUP_UNQUALIFIED', 'Content changes need a qualified remote database-backup route.');
+    requireEditorialBackup(s, target);
     requireThat(input.acfPatch === undefined && typeof input.newValue === 'string' && input.newValue.isWellFormed() && !input.newValue.includes('\0') && Buffer.byteLength(input.newValue) <= 8192
       && typeof input.reason === 'string' && input.reason.length > 0 && input.reason.length <= 1000, 'CONTENT_INPUT', 'Provide a bounded UTF-8 content value and reason.');
     const { record: op, created } = s.store.request(actor, input.requestKey, { content: input, rollbackOf: previous?.id || null },
@@ -257,7 +265,7 @@ export class ContentWorkflow {
     requireThat(input.newValue === undefined && typeof input.reason === 'string' && input.reason.length > 0 && input.reason.length <= 500
       && patch.value.isWellFormed() && !patch.value.includes('\0') && Buffer.byteLength(patch.value) <= 8192,
     'CONTENT_INPUT', 'Provide one existing ACF scalar patch and a bounded reason.');
-    requireThat(target.backup === 'updraft', 'BACKUP_UNQUALIFIED', 'ACF changes require qualified remote database recovery.');
+    requireEditorialBackup(s, target);
     const { record: op, created } = s.store.request(actor, input.requestKey, { content: input, rollbackOf: previous?.id || null },
       () => s.store.create('operation', actor, target, { workflow: 'content', status: 'preparing' }));
     if (!created) return s.view(op);

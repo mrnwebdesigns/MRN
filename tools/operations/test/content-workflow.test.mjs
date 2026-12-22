@@ -557,3 +557,83 @@ test('legacy preview sync and editorial approval, execution and backup sessions 
   assert.ok(executionCalls.every(x => x.allowSync === true));
   assert.equal(f.state.backups,1);assert.equal(f.contentState.applied,1);
 });
+
+function useNativeBackup(f, change = {}) {
+  f.service.editorialSurface = true;
+  f.registryData.websites[0].environments[0].backup = 'mainwp-native';
+  const call = f.client.callTool.bind(f.client);
+  f.client.callTool = async request => {
+    const result = await call(request);
+    if (request.name === toolNames.backup) return response({ ...JSON.parse(result.content[0].text),
+      provider: 'mainwp-native', status: 'started', site_url: 'https://example.test/', database: true,
+      files: false, sent_remote: false, ...change.start });
+    if (request.name === toolNames.backupStatus) return response({ ...JSON.parse(result.content[0].text),
+      provider: 'mainwp-native', site_id: 1, nonce: request.arguments.nonce, ...change.status });
+    return result;
+  };
+}
+
+test('explicit native route retains guarded core and ACF execution', async t => {
+  for (const kind of ['core', 'acf']) await t.test(kind, async t => {
+    const f = kind === 'core' ? configured(t) : managed(t);
+    useNativeBackup(f);
+    const op = kind === 'core' ? await prepared(f) : await f.prepare();
+    const result = await execute(f, op);
+    assert.equal(result.status, 'verified', JSON.stringify(result.error));
+    assert.equal(result.result.backupVerified, true);
+    assert.equal((f.mainwpState ?? f.state).backups, 1);
+  });
+});
+
+test('native ACF dispatch refuses mismatched recovery evidence without a fallback backup', async t => {
+  for (const [name, change] of Object.entries({
+    'start URL': { start: { site_url: 'https://other.test' } },
+    'start site': { start: { site_id: 2 } },
+    'start route': { start: { provider: 'updraft' } },
+    'wrong archive': { start: { database: false } },
+    'mixed routes': { start: { sent_remote: true } },
+    'poll site': { status: { site_id: 2 } },
+    'poll nonce': { status: { nonce: 'def456' } },
+    'poll route': { status: { provider: 'updraft' } },
+    'missing receipt': { status: { receipt: '' } },
+    'early receipt': { status: { status: 'running' } },
+  })) await t.test(name, async t => {
+    const f = managed(t);
+    useNativeBackup(f, change);
+    const op = await f.prepare();
+    const result = await execute(f, op);
+    assert.equal(result.error?.code, 'BACKUP_INVALID', JSON.stringify(result.error));
+    assert.equal(f.state.applied, 0);
+    assert.equal(f.mainwpState.backups, 1);
+    assert.deepEqual(f.state.snapshot, f.initial);
+  });
+});
+
+test('native recovery cannot be used by another surface or without a bound operation', async t => {
+  const f = managed(t);
+  useNativeBackup(f);
+  f.service.editorialSurface = false;
+  await assert.rejects(f.prepare(), { code: 'BACKUP_UNQUALIFIED' });
+  f.service.editorialSurface = true;
+  const session = await f.service.session(person, f.registry.resolve(person, 'example'), 'content');
+  t.after(() => session.close());
+  const site = await session.resolveSite();
+  await assert.rejects(f.service.changeBackup(session, site, Date.now()+5000), { code: 'BACKUP_UNQUALIFIED' });
+  assert.equal(f.mainwpState.backups, 0);
+});
+
+test('editorial UpdraftPlus enrollment rejects a native job or a changed status route', async t => {
+  for (const step of [toolNames.backup, toolNames.backupStatus]) await t.test(step, async t => {
+    const f = managed(t);
+    f.service.editorialSurface = true;
+    const call = f.client.callTool.bind(f.client);
+    f.client.callTool = async request => {
+      const result = await call(request);
+      return request.name === step ? response({ ...JSON.parse(result.content[0].text), provider: 'mainwp-native' }) : result;
+    };
+    const result = await execute(f, await f.prepare());
+    assert.equal(result.error?.code, 'BACKUP_INVALID');
+    assert.equal(f.state.applied, 0);
+    assert.equal(f.mainwpState.backups, 1);
+  });
+});

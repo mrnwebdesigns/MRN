@@ -48,7 +48,7 @@ export const registrySchema = z.object({
       management: z.enum(['mainwp', 'dedicated']),
       // An enrollment record is an operator assertion, never something the chat can write.
       coordination: z.object({ exclusiveWriter: z.literal('mrn-operations'), evidenceRef: z.string().min(1), validUntil: z.string().datetime() }).strict().optional(),
-      backup: z.enum(['updraft', 'kinsta', 'local', 'unknown']),
+      backup: z.enum(['updraft', 'mainwp-native', 'kinsta', 'local', 'unknown']),
       sources: z.array(z.enum(['mainwp', 'local-hub'])).default([]),
       knowledgeIssues: z.array(z.string()).default([]),
       accessRefs: z.array(z.string().min(1)).default([]),

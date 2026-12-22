@@ -324,13 +324,33 @@ export class Operations {
   // opaque receipt is ephemeral; the provider independently enforces the
   // operation-specific remote recovery proof before dispatching a child write.
   async changeBackup(session, site, expiresAt, delay) {
+    const native = session.target?.backup === 'mainwp-native';
+    if (native) requireThat(this.editorialSurface === true && session.action === 'content'
+      && session.target.management === 'mainwp' && session.siteId === site.id && session.target.url === site.url
+      && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(session.contentOperation?.id ?? '')
+      && /^[0-9a-f]{64}$/.test(session.contentOperation?.digest ?? ''),
+    'BACKUP_UNQUALIFIED', 'Native recovery requires an exact bound editorial operation.');
     const started = await session.call(toolNames.backup, { site_id: site.id });
+    // The legacy UpdraftPlus reply omits provider. Never consume a native or
+    // Kinsta receipt under an UpdraftPlus enrollment on the editorial service.
+    const legacy = this.editorialSurface && session.target?.backup === 'updraft';
+    if (legacy) requireThat(!Object.hasOwn(started, 'provider'), 'BACKUP_INVALID', 'The selected backup route changed.');
+    if (native) requireThat(started.provider === 'mainwp-native' && started.status === 'started'
+      && (started.site_url === site.url || started.site_url === site.url + '/')
+      && started.database === true && started.files === false && started.sent_remote === false,
+    'BACKUP_INVALID', 'The enrolled native database backup did not match the requested site and route.');
     requireThat(started.site_id === site.id && typeof started.nonce === 'string' && /^[a-f0-9]+$/i.test(started.nonce),
       'BACKUP_INVALID', 'The remote database backup did not identify this exact site.');
     const deadline = Math.min(expiresAt, Date.now() + 10 * 60000);
     while (Date.now() < deadline) {
       const result = await session.call(toolNames.backupStatus, { site_id: site.id, nonce: started.nonce });
-      requireThat(result.status !== 'failed', 'BACKUP_FAILED', 'The required remote database backup failed.');
+      if (legacy) requireThat(!Object.hasOwn(result, 'provider'), 'BACKUP_INVALID', 'The backup status route changed.');
+      if (native) requireThat(result.provider === 'mainwp-native' && result.site_id === site.id
+        && result.nonce === started.nonce && ['running', 'complete', 'failed'].includes(result.status)
+        && (result.status !== 'running' || result.receipt === '')
+        && (result.status !== 'complete' || (typeof result.receipt === 'string' && result.receipt.trim().length > 0)),
+      'BACKUP_INVALID', 'The native database backup status does not match the original job.');
+      requireThat(result.status !== 'failed', 'BACKUP_FAILED', 'The required database backup failed.');
       if (result.status === 'complete' && typeof result.receipt === 'string' && result.receipt)
         return { site_id: site.id, nonce: started.nonce, receipt: result.receipt };
       await delay(5000);
