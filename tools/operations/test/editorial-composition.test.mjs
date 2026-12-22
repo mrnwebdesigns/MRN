@@ -9,7 +9,7 @@ const script=workflow.split('  native-editorial:')[1].split("node --input-type=m
 const fixture={repository:'mrnwebdesigns/mrn-mainwp-operations-api',commit:'5e5e621759bd4bb596f1c9903ab77936fe087969'};
 const files=Object.fromEntries(['sources.json','editorial-sources.json','protected-editorial-sources.json','seopress-editorial-sources.json'].map(name=>
  [name,JSON.parse(readFileSync(new URL('./runtime/'+name,import.meta.url)))]));
-function run({combined=false,protectedQa=true,seo=false,execute=false,mutate=()=>{},mutateRuntime=()=>{}}={}){
+function run({combined=false,protectedQa=true,seo=false,acf=false,execute=false,mutate=()=>{},mutateRuntime=()=>{}}={}){
  const root=mkdtempSync(join(tmpdir(),'mrn-editorial-inputs-')),folder=join(root,'tools/operations/test/runtime');
  try{
   mkdirSync(folder,{recursive:true});
@@ -20,7 +20,7 @@ function run({combined=false,protectedQa=true,seo=false,execute=false,mutate=()=
   for(const[name,value]of Object.entries(data))writeFileSync(join(folder,name),JSON.stringify(value));
   const output=join(root,'outputs');writeFileSync(output,'',{mode:0o600});
   const result=spawnSync(process.execPath,['--input-type=module','--eval',script],{cwd:root,encoding:'utf8',
-   env:{...process.env,GITHUB_OUTPUT:output,EDITORIAL_PROTECTED_QA:String(protectedQa),EDITORIAL_SEOPRESS:String(seo),EDITORIAL_EXECUTE:String(execute)}});
+   env:{...process.env,GITHUB_OUTPUT:output,EDITORIAL_PROTECTED_QA:String(protectedQa),EDITORIAL_SEOPRESS:String(seo),EDITORIAL_ACF:String(acf),EDITORIAL_EXECUTE:String(execute)}});
   return {status:result.status,lines:readFileSync(output,'utf8').trim().split('\n')};
  }finally{rmSync(root,{recursive:true,force:true});}
 }
@@ -53,6 +53,19 @@ test('actual workflow rejects foreign, stale, open or preview-only fixture compo
  assert.notEqual(run({combined:true,protectedQa:false}).status,0);
 });
 
+test('protected ACF rejects provider, fixture and runner substitutions before checkout',()=>{
+ const original=files['protected-editorial-sources.json'];
+ for(const field of ['provider','providerFixture','runner']) {
+  const result=run({combined:true,acf:true,execute:true,mutate:data=>{
+   data.provider.commit=original.provider.commit;
+   data[field].commit='f'.repeat(40);
+  }});
+  assert.notEqual(result.status,0);
+  assert.equal(result.lines.some(x=>x.startsWith('runtimeProvider=')),false);
+ }
+ assert.notEqual(run({acf:true,execute:true}).status,0);
+});
+
 test('optional SEO runtime keeps every original source value and exact separately reviewed pins',()=>{
  const runtime=files['seopress-editorial-sources.json'];
  for(const protectedQa of [false,true]){
@@ -61,7 +74,7 @@ test('optional SEO runtime keeps every original source value and exact separatel
   const source=files[protectedQa?'protected-editorial-sources.json':'editorial-sources.json'];
   assert.deepEqual(Object.fromEntries(entries),{provider:source.provider.commit,runner:source.runner.commit,
    transport:source.transport.commit,runtimeTransport:files['protected-editorial-sources.json'].transport.commit,
-   runtimeProvider:'db210b66b13bdd708e75258431f2f0dcf22d6441',runtimeRunner:protectedQa?'e073cee68794d47afa4907f93db08ff7c1cb3def':runtime.runner.commit,providerFixture:fixture.commit});
+   runtimeProvider:'db210b66b13bdd708e75258431f2f0dcf22d6441',runtimeRunner:protectedQa?'dbe30806debd98468dade6884242d7cb63db737f':runtime.runner.commit,providerFixture:fixture.commit});
  }
  for(const mutateRuntime of [r=>{r.runner.commit='f'.repeat(40);},r=>{r.provider.commit='f'.repeat(40);},
   r=>{r.provider.repository='other/private';},r=>{r.runner.extra=true;},r=>{r.providerFixture.commit='f'.repeat(40);}])

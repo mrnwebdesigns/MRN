@@ -1,0 +1,25 @@
+diff --git a/.github/workflows/operations-ci.yml b/.github/workflows/operations-ci.yml
+index 9571edfe..5b7dcf92 100644
+--- a/.github/workflows/operations-ci.yml
++++ b/.github/workflows/operations-ci.yml
+@@ -859,13 +859,18 @@ jobs:
+             appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${entry.commit}\n`);
+           }
+           // This is the qualified main runtime, separate from frozen fixture provenance.
+-          const currentRuntime = 'e073cee68794d47afa4907f93db08ff7c1cb3def';
++          const currentRuntime = 'dbe30806debd98468dade6884242d7cb63db737f';
+           const acf = process.env.EDITORIAL_ACF ?? 'false';
+           const seo = process.env.EDITORIAL_SEOPRESS ?? 'false';
+           assert.ok(['true','false'].includes(acf));
+           assert.ok(['true','false'].includes(seo));
+           assert.ok(!(acf === 'true' && seo === 'true'));
+-          if (acf === 'true' && process.env.EDITORIAL_PROTECTED_QA === 'true') appendFileSync(process.env.GITHUB_OUTPUT, 'runtimeRunner=' + currentRuntime + '\n');
++          if (acf === 'true' && process.env.EDITORIAL_PROTECTED_QA === 'true') {
++            assert.equal(a.provider.commit, '41b71ccf2aaed993af8f2d1e83453a9008b4d642');
++            assert.equal(a.providerFixture?.commit, '5e5e621759bd4bb596f1c9903ab77936fe087969');
++            assert.equal(a.runner.commit, '584b55b5e628f5b334a46dc88ddaa25e76a293d9');
++            appendFileSync(process.env.GITHUB_OUTPUT, 'runtimeProvider=db210b66b13bdd708e75258431f2f0dcf22d6441\nruntimeRunner=' + currentRuntime + '\n');
++          }
+           const execute = process.env.EDITORIAL_EXECUTE ?? 'false';
+           assert.ok(['true','false'].includes(execute));
+           if (seo === 'true' && execute === 'true') assert.equal(process.env.EDITORIAL_PROTECTED_QA, 'true');

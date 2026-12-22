@@ -24,14 +24,17 @@ export const nativeFixtureOwnerApproval = Object.freeze({
   workflowSha256:'c80fb3dc53bcadc93e9e574f120e7547350e838bd50a2fcb0455bb9638a51b32',
   environment:'mrn-native-fixture-approval',reviewerId:273106862,
 });
-export const nativeSeopressProtectedRunnerCommit = 'e073cee68794d47afa4907f93db08ff7c1cb3def';
+export const nativeSeopressProtectedRunnerCommit = 'dbe30806debd98468dade6884242d7cb63db737f';
 export function nativeProtectedSeopressRuntimeRunner() {
   assert.match(nativeSeopressProtectedRunnerCommit ?? '', /^[a-f0-9]{40}$/, 'NATIVE_SEOPRESS_RUNNER_UNPINNED');
   return {repository:'mrnwebdesigns/mrn-code-qa-runner',commit:nativeSeopressProtectedRunnerCommit};
 }
-// ACF keeps its frozen source enrollment while using the same qualified,
-// main-only runtime as the protected SEOPress producer.
+// The original fixture pins stay frozen. Protected ACF uses the reviewed
+// current provider enrollment and the same main-only runner as core.
 export const nativeProtectedAcfRuntimeRunner = nativeProtectedSeopressRuntimeRunner;
+const acfEnrollmentPath='profiles/native-acf-db210-enrollment.json';
+export const nativeAcfProviderCommit='db210b66b13bdd708e75258431f2f0dcf22d6441';
+export const nativeAcfReleaseStamp='2764dd75eb9b29cdc1f6767fbbec16a6ae463c387458708570386ffc2ddfdb5f';
 export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, stats, ownerContext, seopress = false }) {
   assert.equal(typeof seopress,'boolean');
   // Do not accept another implementation or an instance with receipt/dispatch
@@ -54,7 +57,7 @@ export function nativeProtectedQa(qa, { profiles, runnerCommit, engineCommit, st
     assert.equal(p.site_id,1);assert.deepEqual(p.target,{kind:'wordpress-content',post_type:'page',post_id:5});
     assert.deepEqual(p.acf_path,['field_mrn_native_rows',0,'field_mrn_native_group','field_mrn_native_copy']);
     assert.equal(p.selector,'.mrn-native-acf-copy');
-    assert.ok(['21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a','e041a8fc83e01ebc7ff2cccf752d00ccdcb6dab6c9d76d912f5e2661c140275f'].includes(p.descriptor.sha256));
+    assert.ok(['21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a','e041a8fc83e01ebc7ff2cccf752d00ccdcb6dab6c9d76d912f5e2661c140275f','b2aa4f5e7b03337ce68624390ffd925b92f80511ff87e1c09a90fca7b3fa2548'].includes(p.descriptor.sha256));
   } else {
     assert.equal(profiles.length, 2);
     assert.deepEqual(profiles.map(p=>p.target.field), ['post_title', 'post_content']);
@@ -158,14 +161,14 @@ export async function nativeProtectedProducer(key,root,runnerCommit,lock,{acf=fa
   assert.equal(typeof acf,'boolean');assert.equal(typeof seopress,'boolean');assert.ok(!(acf&&seopress),'NATIVE_PROTECTED_SEPARATE_CASE');
   if(seopress) assert.equal(runnerCommit,nativeProtectedSeopressRuntimeRunner().commit,'NATIVE_SEOPRESS_RUNNER_SOURCE');
   if(acf) assert.equal(runnerCommit,nativeProtectedAcfRuntimeRunner().commit,'NATIVE_ACF_RUNNER_SOURCE');
-  const path=join(root,seopress?'profiles/native-seopress-enrollment.json':acf?'profiles/native-acf-enrollment.json':'profiles/native-editorial-enrollment.json'),stat=lstatSync(path);
+  const path=join(root,seopress?'profiles/native-seopress-enrollment.json':acf?acfEnrollmentPath:'profiles/native-editorial-enrollment.json'),stat=lstatSync(path);
   assert.ok(stat.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size<=262144,'NATIVE_PROTECTED_ENROLLMENT_CUSTODY');
   const enrolled=seopress?await nativeProtectedSeopressEnrollment(root):acf?await nativeProtectedAcfEnrollment(root):JSON.parse(readFileSync(path));
   assert.equal(enrolled.schema,1);
   if(acf) {
     assert.deepEqual(enrolled.sources,{
-      provider:{repository:'mrnwebdesigns/mrn-mainwp-operations-api',commit:'41b71ccf2aaed993af8f2d1e83453a9008b4d642'},
-      gateway:{repository:'mrnwebdesigns/MRN',commit:'6dd0b9a813e1e458f81db8ba9dc2c9c68ed621a5'},
+      provider:{repository:'mrnwebdesigns/mrn-mainwp-operations-api',commit:nativeAcfProviderCommit},
+      gateway:{repository:'mrnwebdesigns/MRN',commit:'411aaa8c10508a1d0d2f40865d3feb4f5f138dd0'},
       fixture:{repository:'mrnwebdesigns/mrn-mainwp-operations-api',commit:'5e5e621759bd4bb596f1c9903ab77936fe087969'},
     });
   } else if(!seopress) {
@@ -188,8 +191,14 @@ export async function nativeProtectedProducer(key,root,runnerCommit,lock,{acf=fa
 // fixture contexts. A request or artifact never establishes policy authority.
 export async function nativeProtectedAcfEnrollment(root) {
   const {nativeAcfEnrollment}=await import(pathToFileURL(join(root,'test/content-native-acf-enrollment.mjs')));
-  return nativeAcfEnrollment(readFileSync(join(root,'profiles/native-acf-enrollment.json')),
+  const enrolled=nativeAcfEnrollment(readFileSync(join(root,acfEnrollmentPath)),
     readFileSync(join(root,'profiles/native-acf-template.json')));
+  const [profile]=enrolled.profiles;
+  assert.equal(enrolled.sources.provider.commit,nativeAcfProviderCommit,'NATIVE_ACF_PROVIDER_SOURCE');
+  assert.equal(profile.provider_source['release-source.json'],nativeAcfReleaseStamp,'NATIVE_ACF_RELEASE_STAMP');
+  assert.equal(profile.descriptor.sha256,'b2aa4f5e7b03337ce68624390ffd925b92f80511ff87e1c09a90fca7b3fa2548','NATIVE_ACF_PROFILE');
+  assert.equal(profile.descriptor.runtime_context_sha256,profile.descriptor.sha256,'NATIVE_ACF_PROFILE');
+  return enrolled;
 }
 export async function stageNativeProtectedAcfProfile(root,archive,observedBytes) {
   const {reconstructStagedNativeAcf}=await import(pathToFileURL(join(root,'test/native-acf-staging.mjs')));

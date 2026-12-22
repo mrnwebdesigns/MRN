@@ -56,7 +56,7 @@ test('bounded profile parser, redaction and cleanup failure tests', () => {
 
 test('ordinary integration workflow matches its reviewed checksum and profile stop precedes capture', () => {
   const candidate = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
-  assert.equal(createHash('sha256').update(candidate).digest('hex'), '5da2bc990bed4d2e874a169486c849d60fd6b9ceec23c8a2ad45df5a56c90c86');
+  assert.equal(createHash('sha256').update(candidate).digest('hex'), '385641782988857294daf7e34aa5932afe837c20686174a98fec53a622244ac8');
   // Reverse only the exact protected-editorial/ACF fixture delta in a disposable directory.
   // Both original provenance checks below remain byte-for-byte enforced.
   const directory=mkdtempSync(join(tmpdir(),'mrn-workflow-baseline-'));
@@ -64,6 +64,12 @@ test('ordinary integration workflow matches its reviewed checksum and profile st
   try {
     mkdirSync(join(directory,'.github/workflows'),{recursive:true});
     writeFileSync(join(directory,'.github/workflows/operations-ci.yml'),candidate);
+    // Undo only the current-provider ACF integration and verify the prior approved workflow.
+    const currentProviderPatch=fileURLToPath(new URL('./fixtures/native-acf-db210-workflow.patch',import.meta.url));
+    assert.equal(createHash('sha256').update(readFileSync(currentProviderPatch)).digest('hex'), '65e1be9926bf38cd9199f88a8e710a867c5c8181dca3e08f82fe6c368df4c82c');
+    execFileSync('git',['apply','--reverse','--check',currentProviderPatch],{cwd:directory,stdio:'pipe'});
+    execFileSync('git',['apply','--reverse',currentProviderPatch],{cwd:directory,stdio:'pipe'});
+    assert.equal(createHash('sha256').update(readFileSync(join(directory,'.github/workflows/operations-ci.yml'))).digest('hex'), '5da2bc990bed4d2e874a169486c849d60fd6b9ceec23c8a2ad45df5a56c90c86');
     // Remove only the exact ACF runtime and hosted prerequisite delta; every earlier
     // source-provenance checksum remains independently enforced below.
     const acfRuntimePatch=fileURLToPath(new URL('./fixtures/native-acf-runtime-workflow.patch',import.meta.url));

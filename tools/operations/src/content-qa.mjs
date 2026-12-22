@@ -96,7 +96,7 @@ export function assertFixtureOwnerScope(request) {
       ||(old==='Reviewed native ACF copy é雪'&&patch.value==='Original native ACF copy é雪'))
     &&p?.site_id===1&&p.site_url===input.site_url&&p.target?.kind==='wordpress-content'
     &&p.target.post_type==='page'&&p.target.post_id===5
-    &&['21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a','e041a8fc83e01ebc7ff2cccf752d00ccdcb6dab6c9d76d912f5e2661c140275f'].includes(p.profile?.sha256)
+    &&['21737523bc4f6eb10cc911363fc83d02bb4492d2d139a7b25868b46faf4f141a','e041a8fc83e01ebc7ff2cccf752d00ccdcb6dab6c9d76d912f5e2661c140275f','b2aa4f5e7b03337ce68624390ffd925b92f80511ff87e1c09a90fca7b3fa2548'].includes(p.profile?.sha256)
     &&p.profile.runtime_context_sha256===p.profile.sha256&&p.profile.runtime_url==='https://mrn-qa.internal:9443'
     &&rows?.length===2&&rows[0].acf_fc_layout==='mrn_native_row'
     &&rows[0].field_mrn_native_group.field_mrn_native_keep==='Unchanged nested sibling'

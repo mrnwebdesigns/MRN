@@ -19,7 +19,7 @@ import { acfScalar } from '../../src/content.mjs';
 import { nativeProfileCapturePhp } from './native-content.mjs';
 import seopressSupervisor from './native-seopress-supervisor.cjs';
 import { seopressProviderCommit, seopressFixtureTableNames, seopressNativeBackupSchemaProof, seopressPublicToggle, seopressRuntimeSources, nativeSeopressPreflightPhp, qualifySeopressPreflight, qualifySeopressWarmup, qualifySeopressOperationalChanges, createSeopressRecoveryObserver, seopressRecoveryBinding, captureSeopressEnrollment, recordSeopressForward } from './native-seopress.mjs';
-import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedProducer, nativeProtectedAcfEnrollment, stageNativeProtectedAcfProfile, nativeProtectedSeopressEnrollment, stageNativeProtectedSeopressProfile, nativeProtectedSeopressRuntimeRunner, nativeProtectedAcfRuntimeRunner } from './native-protected-editorial.mjs';
+import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedProducer, nativeProtectedAcfEnrollment, stageNativeProtectedAcfProfile, nativeProtectedSeopressEnrollment, stageNativeProtectedSeopressProfile, nativeProtectedSeopressRuntimeRunner, nativeProtectedAcfRuntimeRunner, nativeAcfProviderCommit, nativeAcfReleaseStamp } from './native-protected-editorial.mjs';
 export const nativeEditorialParityProjectionPhp = `if(($v["success"]??false)!==true){echo wp_json_encode(array("success"=>false,"stage"=>in_array($v["stage"]??null,array("input","activation","core","extensions","roots","render_options","metadata","encoding"),true)?$v["stage"]:"withheld"));return;}$c=static function($x)use(&$c){if(is_array($x)){if(array_keys($x)!==range(0,count($x)-1))ksort($x,SORT_STRING);foreach($x as&$y)$y=$c($y);}return $x;};$h=array();foreach(($v["manifest"]??array())as$k=>$x)$h[$k]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));foreach(($v["manifest"]["render_options"]??array())as$x)$h["render_options:".$x["key"]]=hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS));$meta=array();foreach(($v["manifest"]["target_meta"]??array())as$x)$meta[hash("sha256",wp_json_encode($x["key"],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS))]=array("sha256"=>hash("sha256",wp_json_encode($c($x),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_LINE_TERMINATORS)),"types"=>array_column($x["values"],"type"));echo wp_json_encode(array("success"=>$v["success"],"sha256"=>$v["sha256"]??null,"sections"=>$h,"metadata"=>(object)$meta,"runtime"=>array("extensions"=>array_column($v["manifest"]["php_extensions"],"name"),"languagePresent"=>array_values(array_filter($v["manifest"]["render_options"],static function($x){return $x["key"]==="WPLANG";}))[0]["present"])));`;
 const origin = 'https://child.fixture.example.invalid';
 const options = ['WPLANG', 'blog_charset', 'blogdescription', 'blogname', 'html_type', 'mainwp_child_changes_logs_enabled', 'mainwp_child_recent_custom_cpt_ids_limit', 'permalink_structure', 'show_on_front'];
@@ -147,7 +147,12 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   const sourceCompatibility = JSON.parse(readFileSync(new URL(protectedQa||protectedKey ? './protected-editorial-sources.json' : './editorial-sources.json', import.meta.url)));
   const compatible = seopress ? seopressRuntimeSources(sourceCompatibility, JSON.parse(readFileSync(new URL('./seopress-editorial-sources.json', import.meta.url)))) : structuredClone(sourceCompatibility);
   if(seopress&&(protectedQa||protectedKey)) compatible.runner=nativeProtectedSeopressRuntimeRunner();
-  if(acf&&(protectedQa||protectedKey)) compatible.runner=nativeProtectedAcfRuntimeRunner();
+  const currentAcf=acf && Boolean(protectedQa || protectedKey);
+  if(currentAcf) {
+    assert.equal(sourceCompatibility.provider.commit,'41b71ccf2aaed993af8f2d1e83453a9008b4d642','NATIVE_ACF_ORIGINAL_PROVIDER');
+    compatible.provider.commit=nativeAcfProviderCommit;
+    compatible.runner=nativeProtectedAcfRuntimeRunner();
+  }
   assert.equal(compatible.runner.repository, source.runner.repository);
   assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), compatible.runner.commit);
   assert.equal(execFileSync('git', ['-C', root, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim(), '');
@@ -165,8 +170,9 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   };
   const cli = (php, stage = 'dashboard-cli') => privateExec(runtimeCli, ['eval', guard + php], { encoding: 'utf8', maxBuffer: 1048576, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }, stage);
   const runtimeProvider = JSON.parse(cli(`$r=json_decode(file_get_contents(WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json'),true);echo wp_json_encode(array('commit'=>$r['source_commit']));`));
-  const seopressSourceProof = seopress ? JSON.parse(cli(`$v=MRN_MainWP_Content_Source::verify('${seopressProviderCommit}');if(is_wp_error($v))throw new RuntimeException('Exact installed package source refused');echo wp_json_encode(array('result'=>'PASS','sourceCommit'=>$v['source_commit'],'runtimeFiles'=>count($v['files']),'releaseStampSha256'=>hash_file('sha256',WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json')));`)) : null;
-  if (seopress) { assert.equal(seopressSourceProof.runtimeFiles, 73); assert.equal(seopressSourceProof.result, 'PASS'); }
+  const currentSourceProof = seopress || currentAcf ? JSON.parse(cli(`$v=MRN_MainWP_Content_Source::verify('${seopress ? seopressProviderCommit : nativeAcfProviderCommit}');if(is_wp_error($v))throw new RuntimeException('Exact installed package source refused');echo wp_json_encode(array('result'=>'PASS','sourceCommit'=>$v['source_commit'],'runtimeFiles'=>count($v['files']),'releaseStampSha256'=>hash_file('sha256',WP_PLUGIN_DIR.'/mrn-mainwp-operations-api/release-source.json')));`)) : null;
+  if (seopress || currentAcf) { assert.equal(currentSourceProof.runtimeFiles, 73); assert.equal(currentSourceProof.result, 'PASS'); }
+  if (currentAcf) assert.equal(currentSourceProof.releaseStampSha256,nativeAcfReleaseStamp,'NATIVE_ACF_RELEASE_STAMP');
   const pinned = compatible;
   assert.equal(runtimeProvider.commit, pinned.provider.commit, 'EDITORIAL_PROVIDER_SOURCE_MISMATCH');
   if (compatible.providerFixture) {
@@ -271,7 +277,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
   if(protectedQa&&seopress)assert.deepEqual(profiles,(await nativeProtectedSeopressEnrollment(root)).profiles,'NATIVE_PROTECTED_ENROLLMENT_MISMATCH');
   const seopressCapture = seopress && process.env.MRN_EDITORIAL_PREVIEW_ONLY === '1'
     ? captureSeopressEnrollment({ profiles, profile: JSON.parse(profileBytes), profileBytes, providerSource,
-      runtimeRunner: compatible.runner, gatewayCommit: process.env.GITHUB_SHA, sourceProof: seopressSourceProof }) : null;
+      runtimeRunner: compatible.runner, gatewayCommit: process.env.GITHUB_SHA, sourceProof: currentSourceProof }) : null;
   let keyId, publicKeyBase64;
   if(protectedQa) ({keyId, publicKeyBase64}=nativeProtectedSigner);
   else {

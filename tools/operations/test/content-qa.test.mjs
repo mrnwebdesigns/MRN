@@ -552,3 +552,21 @@ test('SEOPress fixture scope rejects semantic substitutions before dispatch and 
     assert.throws(()=>assertFixtureOwnerScope(request),{code:'FIXTURE_OWNER_SCOPE'});
   }
 });
+
+test('db210 owner authorization covers only the reviewed ACF edit and inverse',()=>{
+ for(const make of [ownerRequest,ownerInverseRequest]) {
+  const request=make();
+  request.review.profile.sha256='b2aa4f5e7b03337ce68624390ffd925b92f80511ff87e1c09a90fca7b3fa2548';
+  request.review.profile.runtime_context_sha256=request.review.profile.sha256;
+  assert.equal(assertFixtureOwnerScope(request),true);
+  for(const mutate of [
+    r=>{r.review.profile.runtime_context_sha256='e041a8fc83e01ebc7ff2cccf752d00ccdcb6dab6c9d76d912f5e2661c140275f';},
+    r=>{r.migration.request.acf_patches[0].path[1]=1;},
+    r=>{r.migration.request.site_id=125;},
+    r=>{r.migration.candidate_snapshot.acf_values.field_mrn_native_other='unreviewed';},
+  ]) {
+    const changed=structuredClone(request);mutate(changed);
+    assert.throws(()=>assertFixtureOwnerScope(changed),{code:'FIXTURE_OWNER_SCOPE'});
+  }
+ }
+});

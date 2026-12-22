@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ProtectedContentQa, contentQaPolicySchema } from '../src/content-qa.mjs';
 import { GithubApp } from '../src/github.mjs';
-import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedApproval, nativeFixtureOwnerApproval, takeNativeProtectedCredential, nativeSeopressProtectedRunnerCommit, nativeProtectedSeopressRuntimeRunner, nativeProtectedAcfRuntimeRunner, nativeProtectedProducer, stageNativeProtectedSeopressProfile, nativeProtectedSeopressFixtureDirectory } from './runtime/native-protected-editorial.mjs';
+import { delegationDigest } from '../src/delegation.mjs';
+import { nativeProtectedQa, nativeProtectedSigner, nativeProtectedApproval, nativeFixtureOwnerApproval, takeNativeProtectedCredential, nativeSeopressProtectedRunnerCommit, nativeProtectedSeopressRuntimeRunner, nativeProtectedAcfRuntimeRunner, nativeAcfProviderCommit, nativeAcfReleaseStamp, nativeProtectedProducer, stageNativeProtectedSeopressProfile, nativeProtectedSeopressFixtureDirectory } from './runtime/native-protected-editorial.mjs';
 import { profile } from './fixtures/content.mjs';
 // Unit data only. This proves composition guards, not hosted approval or QA.
 const key=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
@@ -149,6 +150,36 @@ test('licensed ACF protected mode keeps the same real producer, purpose and inde
  }
  f.qa.managementProfile=()=>({});assert.throws(()=>nativeProtectedQa(f.qa,f.options),/PRODUCER_CHANGED/);
 });
+test('protected db210 ACF profile checks both the stamp and the captured field definitions',()=>{
+ const {qa,options}=acfFixture(),p=options.profiles[0];
+ const data=JSON.parse(readFileSync(new URL('./fixtures/native-acf-owner-request.json',import.meta.url)));
+ const source={
+  'child/content-acf.php':'b0afcaff005b18ca52d74812d8851b15709ea6b0b0e314314bdc75ce45218b37',
+  'child/content-fields.php':'482023e8d92a951572adf9ca6baf25bb663d7cb16a041053a6b0f5a79c457bc3',
+  'child/content-records.php':'b11f463d45d34abdf24ba222ff7967f41399b8520fd8c6f95f3345aaf5b4d2b4',
+  'includes/class-mrn-mainwp-content-management.php':'c59c1523798e22ac11a5385f6fd81d273e8c79ea5282ee708225582b68e1b21b',
+  'includes/class-mrn-mainwp-content-source.php':'4b6f621ea10ef018bb03f99d066aff769d18d0683056ae3fcbd42f2f67085e67',
+  'release-source.json':'2764dd75eb9b29cdc1f6767fbbec16a6ae463c387458708570386ffc2ddfdb5f',
+  'child/content-write-records.php':'e284ff5de247ea200a0904934382c02669ba2ebbe90aa28ccd58e668e8087e91',
+ };
+ assert.equal(nativeAcfProviderCommit,'db210b66b13bdd708e75258431f2f0dcf22d6441');
+ assert.equal(source['release-source.json'],nativeAcfReleaseStamp);
+ p.descriptor.sha256='b2aa4f5e7b03337ce68624390ffd925b92f80511ff87e1c09a90fca7b3fa2548';
+ p.descriptor.runtime_context_sha256=p.descriptor.sha256;
+ p.provider_source=source;
+ qa.policy.profiles[0].targets[0].providerSource=source;
+ const {runtime,acf_definitions}=data.read.snapshot;
+ const context=()=>delegationDigest({adapter:'content-management-v1',runtime,acf_definitions,source});
+ assert.equal(context(),p.descriptor.sha256);
+ const qualified=nativeProtectedQa(qa,options);
+ const actual=qualified.managementProfile(p.site_url,p.target,data.read);
+ assert.equal(actual.profile.sha256,p.descriptor.sha256);
+ const changed=structuredClone(data.read);changed.snapshot.acf_definitions=[];
+ assert.throws(()=>qualified.managementProfile(p.site_url,p.target,changed),{code:'CONTENT_PROFILE_UNQUALIFIED'});
+ source['release-source.json']='f10a6762c70727381cdabc93ba028c979a3db340dc688f1319fca4593a6a0cb8';
+ assert.equal(context(),'e041a8fc83e01ebc7ff2cccf752d00ccdcb6dab6c9d76d912f5e2661c140275f');
+ assert.throws(()=>qualified.managementProfile(p.site_url,p.target,data.read),{code:'CONTENT_PROFILE_UNQUALIFIED'});
+});
 test('ACF uses the same qualified main runtime without replacing the accepted source provenance',()=>{
  assert.equal(nativeProtectedAcfRuntimeRunner,nativeProtectedSeopressRuntimeRunner);
  const selected=nativeProtectedAcfRuntimeRunner();
@@ -169,7 +200,7 @@ test('ACF uses the same qualified main runtime without replacing the accepted so
  }
  const runtime=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');
  assert.match(runtime,/: structuredClone\(sourceCompatibility\)/);
- assert.match(runtime,/if\(acf&&\(protectedQa\|\|protectedKey\)\) compatible\.runner=nativeProtectedAcfRuntimeRunner\(\)/);
+ assert.match(runtime,/if\(currentAcf\) \{[^}]+compatible\.provider\.commit=nativeAcfProviderCommit;\s+compatible\.runner=nativeProtectedAcfRuntimeRunner\(\)/);
 });
 test('workflow checks out the current ACF runtime while keeping original provider and fixture provenance',()=>{
  const workflow=readFileSync(new URL('../../../.github/workflows/operations-ci.yml',import.meta.url),'utf8');
@@ -192,7 +223,7 @@ test('workflow checks out the current ACF runtime while keeping original provide
    assert.equal(result.outputs.provider,source.provider.commit);
    assert.equal(result.outputs.runner,source.runner.commit);
    assert.equal(result.outputs.providerFixture,source.providerFixture?.commit);
-   assert.equal(result.outputs.runtimeProvider,undefined);
+   assert.equal(result.outputs.runtimeProvider,protectedQa?nativeAcfProviderCommit:undefined);
    assert.equal(result.outputs.runtimeRunner,protectedQa?nativeProtectedAcfRuntimeRunner().commit:undefined);
   }
   assert.notEqual(run({protectedQa:true,acf:'enabled'}).status,0);
