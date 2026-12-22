@@ -18,7 +18,7 @@ class DevelopmentHandoffTest(TestCase):
                        "root": "/home/fixture/htdocs/" + host, "user": "fixture",
                        "scope": deepcopy(handoff.HANDOFF_SCOPE)}
         self.enrollment = {"site_id": 22, "url": "https://" + host, "destination_id": "3",
-                           "destination_path": "scheduled/qualification", "development_tag_id": 7}
+                           "destination_path": "scheduled/qualification"}
         self.source = {"repository": "mrnwebdesigns/qualification-site", "repository_id": 12,
                        "commit": "c" * 40, "baseline": "d" * 64}
         self.receipt = {
@@ -51,9 +51,16 @@ class DevelopmentHandoffTest(TestCase):
         self.assertLess(names.index("install"), names.index("provider.complete_baseline"))
         requested = self.flow.provider.complete_baseline.call_args.args[0]
         self.assertEqual(self.enrollment["destination_id"], requested["destination_id"])
-        self.assertEqual(self.enrollment["development_tag_id"], requested["development_tag_id"])
         self.flow.provider.read_baseline.assert_called_once_with(requested)
         self.assertEqual(["initial-source", "mainwp-baseline"], [c.args[0] for c in self.flow.journal.call_args_list])
+
+    def test_tagging_metadata_stays_outside_the_backup_handoff(self):
+        self.enrollment["development_tag_id"] = 7
+        self.assertEqual(self.perform()["mainwp_snapshot_id"], 35)
+        requested = self.flow.provider.complete_baseline.call_args.args[0]
+        _, receipt = self.flow.journal.call_args_list[-1].args
+        self.assertNotIn("development_tag_id", requested)
+        self.assertNotIn("development_tag_id", receipt)
 
     def test_unverified_git_stops_before_pairing_or_backup(self):
         self.flow.read_source.return_value["commit"] = "e" * 40
@@ -67,7 +74,6 @@ class DevelopmentHandoffTest(TestCase):
             ("source_commit", "e" * 40), ("backup_type", "db"), ("snapshot_id", 0),
             ("hostname", "other.mrndev.io"), ("site_id", 27), ("destination_path", "wrong/site"),
             ("local_archive_removed", False), ("offsite_verified", False), ("encrypted", False),
-            ("development_tag_id", 8), ("development_tag_id", True), ("development_tag_id", None),
         ):
             with self.subTest(key=key), self.assertRaises(handoff.RecoveryBlocked):
                 result = {**self.receipt, key: value}
@@ -98,8 +104,6 @@ class DevelopmentHandoffTest(TestCase):
 
     def test_missing_or_ambiguous_enrollment_prevents_source_publication(self):
         for changes in (
-            {"development_tag_id": None},
-            {"development_tag_id": True},
             {"destination_id": "backups"},
             {"destination_id": "03"},
             {"url": "https://unrelated.mrndev.io"},

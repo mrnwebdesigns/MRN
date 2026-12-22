@@ -24,7 +24,7 @@ MAINWP_KEYS = frozenset((
     "version", "request_id", "plan_sha256", "hostname", "site_id", "url", "provider", "source_commit",
     "task_ids", "retention", "snapshot_id", "backup_type", "destination_id", "destination_path",
     "encrypted", "manifest_readable", "offsite_verified", "local_archive_removed",
-    "verified_at", "development_tag_id",
+    "verified_at",
 ))
 
 
@@ -112,12 +112,11 @@ def verify_common(record, fields, observed, now):
 
 
 def validate_mainwp_enrollment(enrollment, origin):
-    """Bind the native destination and Development tag before the handoff writes."""
+    """Bind the native destination before the handoff writes."""
     if (enrollment.get("url") != origin
             or not matches(NATIVE_ID, enrollment.get("destination_id"))
-            or not positive(enrollment.get("development_tag_id"))
             or ("site_id" in enrollment and not positive(enrollment["site_id"]))):
-        raise RecoveryBlocked("MainWP destination or Development tag enrollment is incomplete.")
+        raise RecoveryBlocked("MainWP destination enrollment is incomplete.")
     if "destination_layout" in enrollment:
         if enrollment["destination_layout"] != NATIVE_DESTINATION_LAYOUT or "destination_path" in enrollment:
             raise RecoveryBlocked("MainWP destination folder enrollment is ambiguous.")
@@ -126,7 +125,7 @@ def validate_mainwp_enrollment(enrollment, origin):
 
 
 def verify_mainwp(record, observed, target, enrollment, now):
-    """Verify the Development tag, native tasks, and approved offsite snapshot."""
+    """Verify the native tasks and approved offsite snapshot."""
     verify_common(record, MAINWP_KEYS, observed, now)
     if (
         not matches(re.compile(r"[a-f0-9]{40}"), record["source_commit"])
@@ -138,8 +137,6 @@ def verify_mainwp(record, observed, target, enrollment, now):
         or not positive(record["snapshot_id"]) or record["backup_type"] != "full"
         or not matches(NATIVE_ID, record["destination_id"]) or record["destination_id"] != enrollment["destination_id"]
         or not safe_path(record["destination_path"])
-        or not positive(record["development_tag_id"])
-        or record["development_tag_id"] != enrollment["development_tag_id"]
         or not isinstance(record["task_ids"], dict) or set(record["task_ids"]) != set(RETENTION)
         or not all(positive(value) for value in record["task_ids"].values())
         or len(set(record["task_ids"].values())) != len(RETENTION)
@@ -148,7 +145,7 @@ def verify_mainwp(record, observed, target, enrollment, now):
             "encrypted", "manifest_readable", "offsite_verified", "local_archive_removed",
         ))
     ):
-        raise RecoveryBlocked("MainWP B2 enrollment is incomplete or differs from the approved site, destination or tag.")
+        raise RecoveryBlocked("MainWP B2 enrollment is incomplete or differs from the approved site or destination.")
     path = record["destination_path"]
     if "destination_layout" in enrollment:
         # Mirror MainWP_Backup_Remote_Path::for_upload without trusting a free-form folder.
@@ -186,7 +183,6 @@ def development_handoff(target, enrollment, provider, publish_source, read_sourc
         "source_commit": source["commit"],
         "repository_id": source["repository_id"],
         "destination_id": enrollment["destination_id"],
-        "development_tag_id": enrollment["development_tag_id"],
     }
     started_at = now()
     mainwp = provider.complete_baseline(backed_up_target)

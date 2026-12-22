@@ -25,9 +25,8 @@ version 2. An existing site uses its ordinary pre-write recovery gate.
   or resumes the exact private repository, publishes its initial commit,
   and independently reads back the commit and installed source baseline.
   Its source-only journal is separate from automatic deployment enrollment.
-- Install the pinned MainWP Child and pair the exact HTTPS URL. Assign the
-  protected MainWP tag named **Development** and independently confirm
-  membership before handoff. Then apply the native B2 policy. Confirm daily, weekly and monthly tasks, 7/4/12 retention,
+- Install the pinned MainWP Child, pair the exact HTTPS URL and apply the
+  native B2 policy. Confirm daily, weekly and monthly tasks, 7/4/12 retention,
   a full encrypted snapshot, offsite verification, a readable manifest and
   Dashboard-local archive cleanup. Bind the snapshot receipt to the approved
   site and initial Git commit.
@@ -41,9 +40,9 @@ version 2. An existing site uses its ordinary pre-write recovery gate.
 The provisioning workflow must provide `restrict-development` and
 `provision` checks for the exact development boundary. The verifier and the
 protected Dashboard route need access to that exact HTTPS installation.
-The protected handoff enrollment pins the MainWP destination ID and the exact
-**Development** tag ID. The writer and independent observer return the
-same tag ID after checking membership of the exact site.
+Stack Manager applies the **Development** tag as part of rollout. The
+protected backup handoff enrollment pins the MainWP destination ID, and
+its readiness evidence covers source publication and the native backup.
 
 For fresh enrollment, set `destination_layout` to `mainwp-owned-snapshot`
 in the protected destination record. MainWP allocates site and snapshot IDs
