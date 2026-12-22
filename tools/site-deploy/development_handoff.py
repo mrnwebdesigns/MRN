@@ -181,7 +181,13 @@ def development_handoff(target, enrollment, provider, publish_source, read_sourc
     journal("initial-source", source)
     recheck()
     install_child()
-    backed_up_target = {**target, "source_commit": source["commit"], "repository_id": source["repository_id"]}
+    backed_up_target = {
+        **target,
+        "source_commit": source["commit"],
+        "repository_id": source["repository_id"],
+        "destination_id": enrollment["destination_id"],
+        "development_tag_id": enrollment["development_tag_id"],
+    }
     started_at = now()
     mainwp = provider.complete_baseline(backed_up_target)
     snapshot = verify_mainwp(mainwp, provider.read_baseline(backed_up_target), backed_up_target, enrollment, now())

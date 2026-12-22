@@ -49,6 +49,10 @@ class DevelopmentHandoffTest(TestCase):
         names = [call[0] for call in self.flow.mock_calls]
         self.assertLess(names.index("publish_source"), names.index("install"))
         self.assertLess(names.index("install"), names.index("provider.complete_baseline"))
+        requested = self.flow.provider.complete_baseline.call_args.args[0]
+        self.assertEqual(self.enrollment["destination_id"], requested["destination_id"])
+        self.assertEqual(self.enrollment["development_tag_id"], requested["development_tag_id"])
+        self.flow.provider.read_baseline.assert_called_once_with(requested)
         self.assertEqual(["initial-source", "mainwp-baseline"], [c.args[0] for c in self.flow.journal.call_args_list])
 
     def test_unverified_git_stops_before_pairing_or_backup(self):
