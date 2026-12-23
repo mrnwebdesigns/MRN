@@ -4,13 +4,15 @@
 // node test/runtime/check-original-acf-binding-sql.mjs /.../tests/disposable-original-authorization-sql.py /.../downloads /.../mrn-mainwp-operations-api
 // Insert --queue-bridge or --capture-bridge before the independently rebuilt
 // package argument and append the expected full provider source commit.
+// Only --capture-bridge accepts a final, optional absolute path to the pinned local Runner.
 import assert from 'node:assert/strict';
 import console from 'node:console';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createPublicKey, generateKeyPairSync, randomUUID, verify } from 'node:crypto';
 import { once } from 'node:events';
-import { readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -20,8 +22,9 @@ import { validateManagementRead } from '../../src/content-management-contract.mj
 import { originalAcfProfile } from '../../src/content-qa.mjs';
 import { ContentWorkflow } from '../../src/content-workflow.mjs';
 import { DelegatedMainwpClient, delegationTools } from '../../src/delegated-mainwp.mjs';
-import { IdentitySigner, delegationDigest } from '../../src/delegation.mjs';
+import { IdentitySigner, delegationCanonical, delegationDigest } from '../../src/delegation.mjs';
 import { digest, Registry } from '../../src/contracts.mjs';
+import { existingWorkerContractSha256 } from '../../src/existing-management-worker-contract.mjs';
 import { existingManagementHashes, existingManagementProtocol, existingManagementWires } from '../../src/management-existing-contracts.mjs';
 import { createMcp } from '../../src/mcp.mjs';
 import { Operations } from '../../src/service.mjs';
@@ -210,11 +213,93 @@ function rejectAlteredCapture(receipt, current, expected) {
   assert.throws(() => validateExistingManagementCapture(changed, current, expected), { code: 'MANAGEMENT_CAPTURE_MISMATCH' });
 }
 
+// Optional local cross-check only. No public tool accepts a runner path.
+// Pin this reviewed sibling worktree, including the transitive code and wire
+// bytes, before loading its offline verifier. No Git remotes or lazy fetch.
+async function reviewedRunner(root) {
+  const pin = 'edca0fcca7c319e1d44e96a2a71c0e64a961e241';
+  assert.equal(root, fileURLToPath(new URL('../../../../../runner-existing-acf-browser-producer-20261222', import.meta.url)));
+  assert.equal(realpathSync(root), root);
+  const git = (...args) => execFileSync('/usr/bin/git', ['--no-optional-locks', '--no-replace-objects',
+    '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-C', root, ...args], {
+    env: { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  assert.equal(git('rev-parse', '--show-toplevel').toString().trim(), root);
+  assert.equal(git('rev-parse', 'HEAD').toString().trim(), pin);
+  assert.equal(git('status', '--porcelain=v1', '--untracked-files=no').length, 0);
+  assert.equal(git('ls-files', '--others', '--', 'src', 'contracts').length, 0);
+  const files = git('ls-tree', '-r', '-z', '--name-only', pin, '--', 'src', 'contracts').toString().split('\0').filter(Boolean);
+  const entry = 'src/owner-acf-browser.mjs', contract = 'contracts/content-management-existing-worker-v2-proposal.json';
+  assert(files.includes(entry) && files.includes(contract));
+  for (const relative of files) {
+    const path = join(root, relative);
+    assert.equal(realpathSync(path), path);
+    assert(lstatSync(path).isFile());
+    assert(readFileSync(path).equals(git('cat-file', 'blob', pin + ':' + relative)));
+  }
+  assert.equal(digest(readFileSync(join(root, contract))), existingWorkerContractSha256);
+  const { verifyExistingAcfDispatch } = await import(pathToFileURL(join(root, entry)).href);
+  assert.equal(typeof verifyExistingAcfDispatch, 'function');
+  return verifyExistingAcfDispatch;
+}
+
+function fixtureConfiguration(config) {
+  assert.equal(config.schema, 2);
+  assert.equal(config.worker_contract_sha256, existingWorkerContractSha256);
+  assert.equal(config.app_actor_id, '123');
+  const { policy } = config;
+  assert.equal(policy.enabled, false);
+  assert.equal(policy.repository, 'mrnwebdesigns/mrn-code-qa-runner');
+  assert.equal(policy.repository_id, '120');
+  assert.equal(policy.workflow_id, '155');
+  assert.equal(policy.workflow_path, '.github/workflows/fixture.yml');
+  assert.equal(policy.ref, 'refs/heads/main');
+  const snapshot = structuredClone(config);
+  return () => structuredClone(snapshot);
+}
+
+// Reserve one pointer, with no GitHub request, run record, QA or write.
+async function checkPrepared({ jobId, originalRequestId, ledger, store, measured, saved, queued, verifyDispatch }) {
+  const changed = structuredClone(measured);
+  changed.measurements.parity_sha256 = digest('tampered parity');
+  changed.measurement_record_sha256 = delegationDigest(changed.measurements);
+  assert.notEqual(changed.measurement_record_sha256, saved.receipt.measurementSha256);
+  await assert.rejects(() => ledger.prepareWorkerDispatch(jobId, changed), { code: 'ORIGINAL_AUTHORIZATION' });
+  assert.equal(ledger.originalWorkerHistory(jobId).state, 'unused');
+  const { request } = await ledger.prepareWorkerDispatch(jobId, measured);
+  await assert.rejects(() => ledger.prepareWorkerDispatch(jobId, measured), { code: 'ORIGINAL_AUTHORIZATION' });
+  const history = await ledger.readWorkerHistory(jobId);
+  assert.equal(history.state, 'prepared');
+  const { context, prepared } = history.value;
+  assert.deepEqual(prepared.request, request);
+  assert.equal(prepared.app_actor_id, history.configuration.app_actor_id);
+  assert.equal(prepared.original_expires_at, queued.context.binding.expires_at * 1000);
+  assert.deepEqual(context, {
+    binding: queued.context.binding, management_context_sha256: queued.context.binding_sha256,
+    capture_artifact_sha256: saved.receipt.captureArtifactSha256,
+    measurement_record_sha256: saved.receipt.measurementSha256, parity_sha256: measured.measurements.parity_sha256,
+    evidence_policy_epoch: history.configuration.policy.policy_epoch,
+    evidence_policy_sha256: delegationDigest(history.configuration.policy),
+  });
+  assert.equal(request.worker_contract_sha256, existingWorkerContractSha256);
+  assert.equal(request.context_sha256, delegationDigest(context));
+  const rows = store.db.prepare('SELECT dispatch,run FROM original_management_worker_history WHERE original=? ORDER BY ordinal').all(originalRequestId);
+  assert.deepEqual(rows.map(row => [row.dispatch, row.run]), [[null, null], [request.dispatch_id, null]]);
+  const audit = store.db.prepare("SELECT outcome,subject FROM audit WHERE operation=? AND event='original-worker-dispatch'").all(originalRequestId);
+  assert.deepEqual(audit.map(row => [row.outcome, row.subject]), [['prepared', owner.oauth_subject]]);
+  if (verifyDispatch) {
+    const inputs = { request: Buffer.from(delegationCanonical(prepared.request)).toString('base64'), dispatch_id: request.dispatch_id };
+    assert.deepEqual(verifyDispatch(inputs, context), { dispatch_id: request.dispatch_id, context_sha256: request.context_sha256 });
+    assert.throws(() => verifyDispatch({ ...inputs, dispatch_id: randomUUID() }, context), { message: 'EXISTING_DISPATCH' });
+  }
+}
+
 // Separate warmed control connection. The provider must commit a query
 // before requesting a veto. Only its ID and nonce may enter the callback.
 // The independent client reads it with an identity signature and the Gateway
 // consumes it against the original queue before sending a signed answer.
-async function checkCapture({ ledger, store, originalRequestId, queued, expected, identity, registrar,
+async function checkCapture({ ledger, store, originalRequestId, queued, expected, identity, registrar, verifyDispatch,
   tools, exchange, control, counts, calls }) {
   const jobId = queued.context.binding.qualification_job_id;
   const captureTools = Object.values(existingManagementCaptureTools);
@@ -294,13 +379,17 @@ async function checkCapture({ ledger, store, originalRequestId, queued, expected
     assert.equal(measured.measurements.rendered_runtime_qualified, false);
     assert.equal(measured.measurements.consumer_binding_issued, false);
 
+    stage = 'dispatch_preparation';
+    await checkPrepared({ jobId, originalRequestId, ledger, store, measured, saved, queued, verifyDispatch });
+
     // Every currentQueuedJob checks staff twice around a fresh readiness
     // observation. The measurement reader brackets its request with both
-    // current queue and current capture checks, adding four observations.
-    assert.deepEqual(calls.slice(at), Array(13).fill(readiness));
-    assert.equal(counts[delegationTools.access], 62);
-    assert.equal(counts[delegationTools.challenge], 67);
-    assert.equal(counts[readiness], 23);
+    // current queue and current capture checks. The rejected, prepared and
+    // duplicate attempts plus the retained history read add four more.
+    assert.deepEqual(calls.slice(at), Array(17).fill(readiness));
+    assert.equal(counts[delegationTools.access], 70);
+    assert.equal(counts[delegationTools.challenge], 75);
+    assert.equal(counts[readiness], 27);
     stage = 'capture_access';
     const captures = 4 + 2 * measurements.native_calls;
     assert.deepEqual(phases, [...Array(captures).fill('capture'), ...Array(4).fill('read-capture')]);
@@ -333,7 +422,7 @@ async function checkCapture({ ledger, store, originalRequestId, queued, expected
   }
 }
 
-async function qualify(exchange, release, plugin, queue, control) {
+async function qualify(exchange, release, plugin, queue, control, verifyDispatch) {
   const keys = generateKeyPairSync('ed25519');
   const signer = new IdentitySigner({ keyId, privateKey: keys.privateKey, connectionId });
   stage = 'fixture';
@@ -371,7 +460,10 @@ async function qualify(exchange, release, plugin, queue, control) {
   try {
     transport = await createOriginalAuthorizationTransport({ enabled: true, connect: client, policy: () => policy });
     const queueReadiness = queue ? admission(f, plugin, release, policy, transport) : undefined;
-    const ledger = new OriginalManagementAuthorizationLedger(store, { signer, registry, policy: () => f.policy, verifyStaff, queueReadiness });
+    const ledger = new OriginalManagementAuthorizationLedger(store, {
+      signer, registry, policy: () => f.policy, verifyStaff, queueReadiness,
+      ...(control && { workerConfiguration: fixtureConfiguration(f.workerConfiguration) }),
+    });
     const service = new Operations({ registry, store, verifyStaff, editorialSurface: true, readOnlySurface: false,
       writesEnabled: false, readOnlyCodeInspection: false, connect: async person => new DelegatedMainwpClient(client(), person, signer) });
     const trusted = { siteUrl: site.url, target, profile: profileFor(f, plugin), acfPath, context: f.profile_context };
@@ -519,7 +611,7 @@ async function qualify(exchange, release, plugin, queue, control) {
     }
     let captured;
     if (control) {
-      captured = await checkCapture({ ledger, store, originalRequestId, queued, expected: expectedCapture,
+      captured = await checkCapture({ ledger, store, originalRequestId, queued, expected: expectedCapture, verifyDispatch,
         identity: { keyId, privateKey: keys.privateKey }, registrar, tools: f.tools, exchange, control, calls, counts });
       assert.deepEqual(store.get(view.id), operation);
       assert.throws(() => service.contentWorkflow.proof(operation), { code: 'ORIGINAL_QA_REQUIRED' });
@@ -567,6 +659,8 @@ async function qualify(exchange, release, plugin, queue, control) {
       ...(control && { captures: proof.captures, captureReads: proof.capture_reads, independentAccessChecks: captured.accessCallbacks,
         nativeCalls: captured.nativeCalls, duplicateCaptureRejected: true, alteredCaptureRejected: true,
         signerSeparation: true, measurementReads: proof.measurement_reads, measurementMatched: true,
+        dispatchPrepared: true, duplicateDispatchRejected: true, tamperedMeasurementRejected: true,
+        runnerCrossCheck: Boolean(verifyDispatch), runRecorded: false,
         captureArtifactSha256: captured.captureArtifactSha256 }),
       bindingAudits: audit.length + workflowAudit.length + handoff.length + queueAudit.length, staffChecks: counts[delegationTools.access],
       challenges: counts[delegationTools.challenge], readinessChecks: counts[readiness],
@@ -610,10 +704,11 @@ function channel(output, input, control) {
 }
 
 async function main() {
-  const [script, packages, third, fourth, expected] = process.argv.slice(2);
+  const [script, packages, third, fourth, expected, runner] = process.argv.slice(2);
   const capture = third === '--capture-bridge', queue = capture || third === '--queue-bridge';
   const plugin = queue ? fourth : third;
-  assert.equal(process.argv.length, queue ? 7 : 5);
+  assert.equal(process.argv.length, capture && runner !== undefined ? 8 : queue ? 7 : 5);
+  const verifyDispatch = runner === undefined ? undefined : await reviewedRunner(runner);
   assert([script, packages, plugin].every(path => realpathSync(path) === path));
   assert.equal(basename(script), 'disposable-original-authorization-sql.py');
   assert.equal(basename(plugin), 'mrn-mainwp-operations-api');
@@ -636,7 +731,7 @@ async function main() {
   const control = capture ? channel(child.stdio[3], child.stdio[4]) : null;
   const mainPipe = channel(child.stdin, child.stdout, control);
   try {
-    const result = await qualify(mainPipe.exchange, release, plugin, queue, control);
+    const result = await qualify(mainPipe.exchange, release, plugin, queue, control, verifyDispatch);
     mainPipe.end();
     stage = 'teardown';
     await mainPipe.verifyClosed();
