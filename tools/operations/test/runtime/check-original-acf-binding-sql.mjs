@@ -217,7 +217,7 @@ function rejectAlteredCapture(receipt, current, expected) {
 // Pin this reviewed sibling worktree, including the transitive code and wire
 // bytes, before loading its offline verifier. No Git remotes or lazy fetch.
 async function reviewedRunner(root) {
-  const pin = 'edca0fcca7c319e1d44e96a2a71c0e64a961e241';
+  const pin = 'fe45e425b267f93ba5daba536c252a20302fb219';
   assert.equal(root, fileURLToPath(new URL('../../../../../runner-existing-acf-browser-producer-20261222', import.meta.url)));
   assert.equal(realpathSync(root), root);
   const git = (...args) => execFileSync('/usr/bin/git', ['--no-optional-locks', '--no-replace-objects',
