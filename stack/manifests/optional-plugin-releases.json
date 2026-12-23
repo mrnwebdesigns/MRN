@@ -1,6 +1,6 @@
 {
   "authority": "Checksum-locked independently released plugins available to explicit one-site upgrade plans. A release may remain a standard bootstrap default; registration never authorizes installation or a site write.",
-  "catalog_updated": "2026-12-20",
+  "catalog_updated": "2026-12-23",
   "releases": [
     {
       "current_distribution": "catalog-only",
@@ -619,31 +619,31 @@
     {
       "current_distribution": "catalog-only",
       "package": {
-        "filename": "mrn-mainwp-operations-api-0.16.18-b3da30731ec1.zip",
+        "filename": "mrn-mainwp-operations-api-0.16.19-0b7a7f795437.zip",
         "main_file": "mrn-mainwp-operations-api/mrn-mainwp-operations-api.php",
-        "path": "releases/stack-plugins/mrn-mainwp-operations-api-0.16.18-b3da30731ec1.zip",
-        "sha256": "1c090560b633d85af88ce19a6ea5405060f4c830ffe3804ad2006fc8ceee9316",
-        "size_bytes": 280936
+        "path": "releases/stack-plugins/mrn-mainwp-operations-api-0.16.19-0b7a7f795437.zip",
+        "sha256": "dce6bd243e909202fd6b74c4562aac7bce92d2ad13a982c7cf64e1c98f078c16",
+        "size_bytes": 286923
       },
       "runtime_type": "standard-plugin",
       "slug": "mrn-mainwp-operations-api",
       "source": {
-        "git_commit": "b3da30731ec1574607e5205bc62d62f886fbbae4",
+        "git_commit": "0b7a7f7954379ee056f3fc4803b06c617ee5b6f4",
         "path": "/Users/khofmeyer/Development/MRN-plugins/mrn-mainwp-operations-api",
         "repository": "mrnwebdesigns/mrn-mainwp-operations-api"
       },
       "target_tier": "dashboard-only",
       "tree": {
-        "file_count": 58,
+        "file_count": 59,
         "hash_algorithm": "sha256-tree-v1",
-        "sha256": "0e1775adc3b151e3a81ad9d37cac71bd10606812447e625a801d3a313ba64de9"
+        "sha256": "a724d1c7664f6f580802eaf61e7f0c1d43ec544575bf1bad582150514d8c3535"
       },
       "update_policy": {
         "mode": "upgrade-only",
         "new_install": "requires-separate-owner-authorization-and-plan",
         "preserve_active_state": true
       },
-      "version": "0.16.18"
+      "version": "0.16.19"
     },
     {
       "current_distribution": "catalog-only",
