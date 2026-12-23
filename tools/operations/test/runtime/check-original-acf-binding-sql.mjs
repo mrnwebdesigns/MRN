@@ -2,12 +2,12 @@
 // and external MCP confirmation. Real Gateway ledger, provider callbacks,
 // Ed25519 delegation, original controls, and private MariaDB transactions.
 // node test/runtime/check-original-acf-binding-sql.mjs /.../tests/disposable-original-authorization-sql.py /.../downloads /.../mrn-mainwp-operations-api
-// Queue variant: insert --queue-bridge before the independently rebuilt
+// Insert --queue-bridge or --capture-bridge before the independently rebuilt
 // package argument and append the expected full provider source commit.
 import assert from 'node:assert/strict';
 import console from 'node:console';
 import { spawn } from 'node:child_process';
-import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { createPublicKey, generateKeyPairSync, randomUUID, verify } from 'node:crypto';
 import { once } from 'node:events';
 import { readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -22,11 +22,14 @@ import { ContentWorkflow } from '../../src/content-workflow.mjs';
 import { DelegatedMainwpClient, delegationTools } from '../../src/delegated-mainwp.mjs';
 import { IdentitySigner, delegationDigest } from '../../src/delegation.mjs';
 import { digest, Registry } from '../../src/contracts.mjs';
-import { existingManagementHashes, existingManagementProtocol } from '../../src/management-existing-contracts.mjs';
+import { existingManagementHashes, existingManagementProtocol, existingManagementWires } from '../../src/management-existing-contracts.mjs';
 import { createMcp } from '../../src/mcp.mjs';
 import { Operations } from '../../src/service.mjs';
 import { createOriginalAuthorizationTransport, originalReadinessObservation } from '../../src/original-authorization-transport.mjs';
-import { validateExistingManagementCaptureContext } from '../../src/existing-management-capture.mjs';
+import { createExistingManagementAccessRuntime } from '../../src/content-access-runtime.mjs';
+import { createExistingManagementMeasurementsRuntime, existingManagementMeasurementsTool } from '../../src/existing-management-measurements.mjs';
+import { existingManagementAccessReadbackTool } from '../../src/existing-management-access.mjs';
+import { createExistingManagementCaptureRuntime, existingManagementCaptureTools, validateExistingManagementCapture, validateExistingManagementCaptureContext } from '../../src/existing-management-capture.mjs';
 import { OriginalManagementAuthorizationLedger, originalQualificationAbility } from '../../src/original-management-authorization.mjs';
 import { Store } from '../../src/store.mjs';
 import { accessRegistry } from '../fixtures/access-registry.mjs';
@@ -61,9 +64,9 @@ async function authenticate(verifyStaff) {
 // The external MCP client is not present in this socket-only test. Its
 // confirmation consumes a single token for the exact same signed envelope.
 // Every provider operation, including team checks, goes to the PHP process.
-function fixtureClient(tools, exchange, calls, counts, queue) {
+function fixtureClient(tools, exchange, calls, counts, queue, privateTools) {
   let pending, closed = false;
-  const allowed = new Set([delegationTools.challenge, delegationTools.access, delegationTools.read,
+  const allowed = privateTools ?? new Set([delegationTools.challenge, delegationTools.access, delegationTools.read,
     delegationTools.run, readiness, bind, readback]);
   return {
     async readResource({ uri }) {
@@ -182,12 +185,169 @@ async function checkQueue({ actor, ledger, originalRequestId, operation, mcp, in
   return saved;
 }
 
-async function qualify(exchange, release, plugin, queue) {
+// Verify each real outbound envelope under the correct purpose. A registrar
+// signature must never satisfy identity readback or vice versa.
+function verifyEnvelope(envelope, purpose, signer, other) {
+  assert.equal(envelope.key_id, signer.keyId);
+  const bytes = Buffer.concat([Buffer.from(purpose), Buffer.from(envelope.payload_base64, 'base64')]);
+  const signature = Buffer.from(envelope.signature_base64, 'base64');
+  assert(verify(null, bytes, createPublicKey(signer.privateKey), signature));
+  assert(!verify(null, bytes, createPublicKey(other.privateKey), signature));
+}
+
+// Negative test only. A consistent new set of checksums must not replace the
+// original signed snapshot. Nothing derived here goes back to the provider.
+function rejectAlteredCapture(receipt, current, expected) {
+  const changed = structuredClone(receipt);
+  const { dataset } = changed.capture_artifact;
+  dataset.read.snapshot.acf_values.field_rows[1].acf_fc_layout_custom_label = 'HIDDEN label';
+  dataset.read.snapshot_sha256 = delegationDigest(dataset.read.snapshot);
+  changed.capture_artifact.dataset_sha256 = delegationDigest(dataset);
+  changed.capture_artifact_sha256 = delegationDigest(changed.capture_artifact);
+  Object.assign(changed.measurements, { dataset_sha256: changed.capture_artifact.dataset_sha256,
+    capture_artifact_sha256: changed.capture_artifact_sha256, readback_sha256: delegationDigest(dataset.read) });
+  assert.notEqual(changed.capture_artifact_sha256, receipt.capture_artifact_sha256);
+  assert.throws(() => validateExistingManagementCapture(changed, current, expected), { code: 'MANAGEMENT_CAPTURE_MISMATCH' });
+}
+
+// Separate warmed control connection. The provider must commit a query
+// before requesting a veto. Only its ID and nonce may enter the callback.
+// The independent client reads it with an identity signature and the Gateway
+// consumes it against the original queue before sending a signed answer.
+async function checkCapture({ ledger, store, originalRequestId, queued, expected, identity, registrar,
+  tools, exchange, control, counts, calls }) {
+  const jobId = queued.context.binding.qualification_job_id;
+  const captureTools = Object.values(existingManagementCaptureTools);
+  const wire = existingManagementWires.qualification;
+  const workerCounts = {}, controlCounts = {}, phases = [], queries = [];
+  const privateClient = (allowed, request, totals) =>
+    fixtureClient(tools, request, [], totals, false, new Set(allowed));
+  stage = 'access_start';
+  assert.equal((await control.receive()).ready, true);
+  const access = await createExistingManagementAccessRuntime({ enabled: true, ledger, identity,
+    connect: () => privateClient([existingManagementAccessReadbackTool], async value => {
+      verifyEnvelope(value.arguments.signed_request, wire.query_readback_purpose_prefix, identity, registrar);
+      const reply = await control.exchange(value);
+      const query = reply.result?.query;
+      assert.equal(query?.qualification_job_id, jobId);
+      assert.equal(query.management_context_sha256, queued.context.binding_sha256);
+      queries.push(query.query_id);
+      phases.push(query.phase);
+      return reply;
+    }, controlCounts) });
+  control.veto = { async respond(pointer) {
+    const response = await access.veto.respond(pointer);
+    verifyEnvelope(response.signed_veto, wire.veto_purpose_prefix, identity, registrar);
+    return response;
+  } };
+  let worker, measurementReader;
+  try {
+    worker = await createExistingManagementCaptureRuntime({ enabled: true, ledger, registrar,
+      connect: () => privateClient(captureTools, value => {
+        const action = value.name === existingManagementCaptureTools.capture ? 'capture' : 'read-capture';
+        verifyEnvelope(value.arguments.signed_request, wire.purposes[action], registrar, identity);
+        return exchange(value);
+      }, workerCounts) });
+    const at = calls.length;
+    stage = 'capture';
+    const receipt = await worker.capture.capture(jobId, expected);
+    const { capture_artifact: artifact, measurements } = receipt;
+    assert.deepEqual(artifact.binding, queued.context.binding);
+    assert.deepEqual(artifact.review, expected.evidence.review);
+    assert.deepEqual(artifact.migration, expected.evidence.migration);
+    assert.deepEqual(artifact.dataset.read, expected.evidence.read);
+    const rows = artifact.dataset.read.snapshot.acf_values.field_rows;
+    assert.equal(rows[1].acf_fc_layout_disabled, true);
+    assert.deepEqual(rows.map(row => row.acf_fc_layout_custom_label), ['Active label', 'Hidden label']);
+    const proposed = structuredClone(artifact.dataset.read.snapshot);
+    proposed.acf_values.field_rows[0].field_copy = expected.request.acf_patches[0].value;
+    assert.deepEqual(artifact.review.candidate_snapshot, proposed);
+    assert.deepEqual(artifact.migration.rollback_snapshot, artifact.dataset.read.snapshot);
+
+    // Reuse of a capture slot must fail in the ledger before provider I/O.
+    await assert.rejects(() => worker.capture.capture(jobId, expected), { code: 'ORIGINAL_AUTHORIZATION' });
+    stage = 'capture_readback';
+    const recovered = await worker.capture.recover(jobId, expected);
+    assert.deepEqual(recovered, receipt);
+    rejectAlteredCapture(receipt, ledger.originalQueuedJob(jobId), expected);
+    assert.deepEqual(workerCounts, Object.fromEntries(captureTools.map(tool => [tool, 1])));
+    const saved = await ledger.readCapture(jobId);
+    assert.deepEqual(saved, { state: 'captured', recoveryReads: 1, receipt: {
+      bindingSha256: queued.context.binding_sha256, captureArtifactSha256: delegationDigest(artifact),
+      measurementSha256: delegationDigest(measurements), datasetSha256: delegationDigest(artifact.dataset),
+    } });
+    // Read the provider's distinct stored measurement via its own registrar
+    // purpose. It cannot replace an absent capture or issue QA authority.
+    stage = 'measurements';
+    const measurementsCounts = {};
+    measurementReader = await createExistingManagementMeasurementsRuntime({ enabled: true, ledger, registrar,
+      connect: () => privateClient([existingManagementMeasurementsTool], value => {
+        verifyEnvelope(value.arguments.signed_request, wire.purposes['read-measurements'], registrar, identity);
+        return exchange(value);
+      }, measurementsCounts) });
+    const measured = await measurementReader.measurements.read(jobId);
+    assert.deepEqual(measurementsCounts, { [existingManagementMeasurementsTool]: 1 });
+    assert.equal(measured.qualification_job_id, jobId);
+    assert.equal(measured.binding_sha256, saved.receipt.bindingSha256);
+    assert.equal(measured.measurement_record_sha256, saved.receipt.measurementSha256);
+    assert.deepEqual(measured.measurements, recovered.measurements);
+    assert.equal(measured.measurements.rendered_runtime_qualified, false);
+    assert.equal(measured.measurements.consumer_binding_issued, false);
+
+    // Every currentQueuedJob checks staff twice around a fresh readiness
+    // observation. The measurement reader brackets its request with both
+    // current queue and current capture checks, adding four observations.
+    assert.deepEqual(calls.slice(at), Array(13).fill(readiness));
+    assert.equal(counts[delegationTools.access], 62);
+    assert.equal(counts[delegationTools.challenge], 67);
+    assert.equal(counts[readiness], 23);
+    stage = 'capture_access';
+    const captures = 4 + 2 * measurements.native_calls;
+    assert.deepEqual(phases, [...Array(captures).fill('capture'), ...Array(4).fill('read-capture')]);
+    assert.equal(new Set(queries).size, queries.length);
+    assert.equal(controlCounts[existingManagementAccessReadbackTool], queries.length);
+    const accessRows = store.db.prepare('SELECT id,body,digest FROM original_management_access_queries WHERE job=? ORDER BY rowid').all(jobId);
+    assert.deepEqual(accessRows.map(row => row.id), queries);
+    for (const [i, row] of accessRows.entries()) {
+      const entry = JSON.parse(row.body);
+      assert.equal(digest(row.body), row.digest);
+      assert.equal(entry.original, originalRequestId);
+      assert.equal(entry.phase, phases[i]);
+      assert.equal(entry.state, 'clear');
+      assert.equal(entry.actor.subject, owner.oauth_subject);
+    }
+    const trace = store.db.prepare("SELECT event,outcome,subject FROM audit WHERE operation=? AND event IN ('original-qualification-capture','original-queue-access') ORDER BY seq").all(originalRequestId);
+    const expectedTrace = (action, n) => [
+      ['original-qualification-capture', action + ':dispatched'], ...Array(n).fill(['original-queue-access', 'clear']),
+      ['original-qualification-capture', action + ':observed'],
+    ];
+    assert.deepEqual(trace.map(r => [r.event, r.outcome]), [...expectedTrace('capture', captures),
+      ...expectedTrace('read-capture', 2), ...Array(2).fill(['original-queue-access', 'clear'])]);
+    assert(trace.every(r => r.subject === owner.oauth_subject));
+    return { ...saved.receipt, accessCallbacks: queries.length, nativeCalls: measurements.native_calls };
+  } finally {
+    control.veto = undefined;
+    await measurementReader?.close();
+    await worker?.close();
+    await access.close();
+  }
+}
+
+async function qualify(exchange, release, plugin, queue, control) {
   const keys = generateKeyPairSync('ed25519');
   const signer = new IdentitySigner({ keyId, privateKey: keys.privateKey, connectionId });
   stage = 'fixture';
   const publicKey = Buffer.from(keys.publicKey.export({ format: 'jwk' }).x, 'base64url').toString('base64');
-  const f = await exchange({ identity: { id: keyId, public_key_base64: publicKey } });
+  const hello = { identity: { id: keyId, public_key_base64: publicKey } };
+  let registrar;
+  if (control) {
+    const machine = generateKeyPairSync('ed25519');
+    registrar = { keyId: 'registrar-fixture', privateKey: machine.privateKey };
+    const encoded = Buffer.from(machine.publicKey.export({ format: 'jwk' }).x, 'base64url').toString('base64');
+    assert.notEqual(encoded, publicKey);
+    hello.registrar = { id: registrar.keyId, public_key_base64: encoded };
+  }
+  const f = await exchange(hello);
   assert.equal(f.ready, true);
   assert.deepEqual(f.owner, owner);
   assert.equal(f.connectionId, connectionId);
@@ -238,7 +398,9 @@ async function qualify(exchange, release, plugin, queue) {
     const names = (await mcp.listTools()).tools.map(t => t.name);
     assert(names.includes('prepare_content_edit'));
     const queueTool = originalQualificationAbility.replace('/', '__').replaceAll('-', '_');
-    assert(!names.some(name => [readiness, bind, readback, originalQualificationAbility, queueTool].includes(name)));
+    const hidden = [readiness, bind, readback, originalQualificationAbility, queueTool,
+      existingManagementAccessReadbackTool, existingManagementMeasurementsTool, ...Object.values(existingManagementCaptureTools)];
+    assert(!names.some(name => hidden.includes(name)));
     const read = validateManagementRead(f.read, { site, target });
     const rows = read.snapshot.acf_values.field_rows;
     assert.equal(rows.length, 2);
@@ -282,13 +444,14 @@ async function qualify(exchange, release, plugin, queue) {
     assert.equal(Object.hasOwn(view, 'originalRequestId'), false);
     assert.equal(Object.hasOwn(view, 'plan'), false);
     const { projection } = await ledger.readProviderBinding(originalRequestId, actor);
-    let queued;
+    let queued, expectedCapture;
     if (queue) {
       stage = 'queue';
       queued = await checkQueue({ actor, ledger, originalRequestId, operation, mcp, input, view, store, review });
       stage = 'capture_preflight';
       const current = await ledger.currentQueuedJob(operation.plan.originalQueue.jobId);
       const expected = { evidence: { review, migration: artifact, read: operation.plan.read }, request: preview, profile: trusted.profile };
+      expectedCapture = expected;
       const validated = validateExistingManagementCaptureContext(current, expected);
       assert.deepEqual(validated.context, queued.context);
       const corrupted = structuredClone(expected);
@@ -354,6 +517,18 @@ async function qualify(exchange, release, plugin, queue) {
       assert.equal(entry.subject, owner.oauth_subject);
       assert.deepEqual(JSON.parse(entry.identity), { googleSubject: owner.sub, email: owner.email, provider: 'google-oauth2' });
     }
+    let captured;
+    if (control) {
+      captured = await checkCapture({ ledger, store, originalRequestId, queued, expected: expectedCapture,
+        identity: { keyId, privateKey: keys.privateKey }, registrar, tools: f.tools, exchange, control, calls, counts });
+      assert.deepEqual(store.get(view.id), operation);
+      assert.throws(() => service.contentWorkflow.proof(operation), { code: 'ORIGINAL_QA_REQUIRED' });
+      assert.equal(service.jobs.size, 0);
+      const closed = await control.exchange({ finish: true });
+      assert.equal(closed.done, true);
+      assert.equal(closed.readbacks, captured.accessCallbacks);
+      control.end();
+    }
     stage = 'sql';
     const proof = await exchange({ finish: true });
     assert.equal(proof.done, true);
@@ -373,12 +548,26 @@ async function qualify(exchange, release, plugin, queue) {
       assert.equal(proof.requester_budget_verified, true);
       assert.equal(proof.worker_dispatched, false);
     }
+    if (control) {
+      assert.equal(proof.captures, 1);
+      assert.equal(proof.capture_reads, 1);
+      assert.equal(proof.measurement_reads, 1);
+      assert.equal(proof.worker_claims, 3);
+      assert.equal(proof.capture_artifact_sha256, captured.captureArtifactSha256);
+      assert.equal(proof.dataset_sha256, captured.datasetSha256);
+      assert.equal(proof.measurement_sha256, captured.measurementSha256);
+      assert.equal(proof.access_callbacks, captured.accessCallbacks);
+    }
     assert.equal(proof.child_unchanged, true);
     assert.equal(proof.audit_verified, true);
     assert.equal(proof.execution_granted, false);
     return { status: 'PASS', provider: release.source_commit, signedPreview: true, privateControls: 3, sqlMatched: true,
       tool: 'prepare_content_edit', state: view.status, gate: view.error.code,
       ...(queue && { queued: proof.queues, captureContextVerified: true, idempotentReplay: true, conflictRejected: true, workerDispatched: proof.worker_dispatched }),
+      ...(control && { captures: proof.captures, captureReads: proof.capture_reads, independentAccessChecks: captured.accessCallbacks,
+        nativeCalls: captured.nativeCalls, duplicateCaptureRejected: true, alteredCaptureRejected: true,
+        signerSeparation: true, measurementReads: proof.measurement_reads, measurementMatched: true,
+        captureArtifactSha256: captured.captureArtifactSha256 }),
       bindingAudits: audit.length + workflowAudit.length + handoff.length + queueAudit.length, staffChecks: counts[delegationTools.access],
       challenges: counts[delegationTools.challenge], readinessChecks: counts[readiness],
       disabledRowPreserved: true, childUnchanged: true, executionGranted: false };
@@ -390,9 +579,40 @@ async function qualify(exchange, release, plugin, queue) {
   }
 }
 
+// A separate pair of inherited descriptors connects to the independent
+// control PHP process. No TLS endpoint, real service account or HTTP server.
+function channel(output, input, control) {
+  output.on('error', () => output.destroy());
+  const lines = createInterface({ input, crlfDelay: Infinity })[Symbol.asyncIterator]();
+  const receive = async () => {
+    const line = await lines.next();
+    assert(!line.done && line.value.length < 1024 * 1024);
+    return JSON.parse(line.value);
+  };
+  const send = value => output.write(JSON.stringify(value) + '\n');
+  return {
+    receive,
+    async exchange(value) {
+      send(value);
+      let reply = await receive();
+      while (Object.hasOwn(reply, 'access_callback')) {
+        assert(control?.veto && [existingManagementMeasurementsTool, ...Object.values(existingManagementCaptureTools)].includes(value.name));
+        assert.deepEqual(Object.keys(reply), ['access_callback']);
+        const signed = await control.veto.respond(reply.access_callback);
+        send({ access_response: signed });
+        reply = await receive();
+      }
+      return reply;
+    },
+    end() { output.end(); },
+    async verifyClosed() { assert((await lines.next()).done); },
+  };
+}
+
 async function main() {
   const [script, packages, third, fourth, expected] = process.argv.slice(2);
-  const queue = third === '--queue-bridge', plugin = queue ? fourth : third;
+  const capture = third === '--capture-bridge', queue = capture || third === '--queue-bridge';
+  const plugin = queue ? fourth : third;
   assert.equal(process.argv.length, queue ? 7 : 5);
   assert([script, packages, plugin].every(path => realpathSync(path) === path));
   assert.equal(basename(script), 'disposable-original-authorization-sql.py');
@@ -402,10 +622,10 @@ async function main() {
   const release = JSON.parse(readFileSync(stamp));
   assert.match(release.source_commit, /^[a-f0-9]{40}$/);
   if (queue) assert.equal(release.source_commit, expected);
-  const bridge = queue ? ['--queue-bridge', plugin, expected] : ['--bridge', plugin];
+  const bridge = queue ? [third, plugin, expected] : ['--bridge', plugin];
   const child = spawn('python3', [script, packages, ...bridge], {
     cwd: dirname(dirname(script)), env: { PATH: process.env.PATH, LANG: 'C.UTF-8' },
-    stdio: ['pipe', 'pipe', 'pipe'], timeout: 120000,
+    stdio: Array(capture ? 5 : 3).fill('pipe'), timeout: 120000,
   });
   // Never forward child errors, payloads or identifiers. Report fixture source lines only.
   child.stderr.on('data', chunk => {
@@ -413,22 +633,19 @@ async function main() {
     if (trace.length) console.error(JSON.stringify({ fixtureLines: trace.slice(0, 5).map(m => [m[1], Number(m[2])]) }));
   });
   const closed = once(child, 'close');
-  child.stdin.on('error', () => child.stdin.destroy());
-  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })[Symbol.asyncIterator]();
+  const control = capture ? channel(child.stdio[3], child.stdio[4]) : null;
+  const mainPipe = channel(child.stdin, child.stdout, control);
   try {
-    const result = await qualify(async value => {
-      child.stdin.write(JSON.stringify(value) + '\n');
-      const line = await lines.next();
-      assert(!line.done && line.value.length < 1024 * 1024);
-      return JSON.parse(line.value);
-    }, release, plugin, queue);
-    child.stdin.end();
+    const result = await qualify(mainPipe.exchange, release, plugin, queue, control);
+    mainPipe.end();
     stage = 'teardown';
-    assert((await lines.next()).done);
+    await mainPipe.verifyClosed();
+    await control?.verifyClosed();
     assert.equal((await closed)[0], 0);
     console.log(JSON.stringify(result));
   } finally {
-    child.stdin.end();
+    control?.end();
+    mainPipe.end();
     await closed;
   }
 }
