@@ -2,6 +2,8 @@
 // and external MCP confirmation. Real Gateway ledger, provider callbacks,
 // Ed25519 delegation, original controls, and private MariaDB transactions.
 // node test/runtime/check-original-acf-binding-sql.mjs /.../tests/disposable-original-authorization-sql.py /.../downloads /.../mrn-mainwp-operations-api
+// Queue variant: insert --queue-bridge before the independently rebuilt
+// package argument and append the expected full provider source commit.
 import assert from 'node:assert/strict';
 import console from 'node:console';
 import { spawn } from 'node:child_process';
@@ -23,8 +25,9 @@ import { digest, Registry } from '../../src/contracts.mjs';
 import { existingManagementHashes, existingManagementProtocol } from '../../src/management-existing-contracts.mjs';
 import { createMcp } from '../../src/mcp.mjs';
 import { Operations } from '../../src/service.mjs';
-import { createOriginalAuthorizationTransport } from '../../src/original-authorization-transport.mjs';
-import { OriginalManagementAuthorizationLedger } from '../../src/original-management-authorization.mjs';
+import { createOriginalAuthorizationTransport, originalReadinessObservation } from '../../src/original-authorization-transport.mjs';
+import { validateExistingManagementCaptureContext } from '../../src/existing-management-capture.mjs';
+import { OriginalManagementAuthorizationLedger, originalQualificationAbility } from '../../src/original-management-authorization.mjs';
 import { Store } from '../../src/store.mjs';
 import { accessRegistry } from '../fixtures/access-registry.mjs';
 
@@ -58,7 +61,7 @@ async function authenticate(verifyStaff) {
 // The external MCP client is not present in this socket-only test. Its
 // confirmation consumes a single token for the exact same signed envelope.
 // Every provider operation, including team checks, goes to the PHP process.
-function fixtureClient(tools, exchange, calls, counts) {
+function fixtureClient(tools, exchange, calls, counts, queue) {
   let pending, closed = false;
   const allowed = new Set([delegationTools.challenge, delegationTools.access, delegationTools.read,
     delegationTools.run, readiness, bind, readback]);
@@ -71,7 +74,9 @@ function fixtureClient(tools, exchange, calls, counts) {
     async callTool({ name, arguments: args }) {
       assert(!closed && allowed.has(name));
       if (name === delegationTools.run) {
-        assert.equal(args.ability, previewAbility);
+        const run = counts[name] ?? 0;
+        assert(run === 0 || (queue && run === 1));
+        assert.equal(args.ability, run === 0 ? previewAbility : originalQualificationAbility);
         assert.equal(args.confirm, true);
         if (!Object.hasOwn(args, 'user_confirmed')) {
           assert(!pending && !Object.hasOwn(args, 'confirmation_token'));
@@ -86,12 +91,18 @@ function fixtureClient(tools, exchange, calls, counts) {
       }
       if (name === delegationTools.read) assert([getSite, baseline, migration].includes(args.ability));
       if (name === delegationTools.challenge) {
-        assert([getSite, baseline, migration, previewAbility, 'mrn-mainwp/get-team-access-v1'].includes(args.ability));
+        assert([getSite, baseline, migration, previewAbility, 'mrn-mainwp/get-team-access-v1'].includes(args.ability)
+          || (queue && args.ability === originalQualificationAbility));
       } else if (name !== delegationTools.access) calls.push(args.ability ?? name);
       counts[name] = (counts[name] ?? 0) + 1;
       stage = name;
       const reply = await exchange({ name, arguments: args });
-      if (reply.error) throw Object.assign(new Error('Provider call rejected'), { code: reply.error });
+      if (reply.error) {
+        if (queue && /^mrn_[a-z_]{1,55}$/.test(reply.error)) console.error(JSON.stringify({
+          code: reply.error, tool: name, stage: /^[a-z-]{1,48}$/.test(reply.stage) ? reply.stage : undefined,
+        }));
+        throw Object.assign(new Error('Provider call rejected'), { code: reply.error });
+      }
       assert(Object.hasOwn(reply, 'result'));
       return response(reply.result);
     },
@@ -120,7 +131,58 @@ function profileFor(f, plugin) {
   return profile;
 }
 
-async function qualify(exchange, release, plugin) {
+// Disposable package and catalog expectations are independent of the
+// callback that creates the job. No worker, signing key or QA result here.
+function admission(f, plugin, release, policy, transport) {
+  const pins = {
+    installed_manifest_sha256: digest(readFileSync(join(plugin, 'release-source.json'))),
+    source_binding_sha256: delegationDigest(release), job_intent_ttl_seconds: 180,
+  };
+  assert.deepEqual(f.queuePins, pins);
+  assert.equal(f.epoch_sha256, f.profile_context.requester_coherence_epoch_sha256);
+  return async (actor, request) => {
+    assert.equal(actor.subject, owner.oauth_subject);
+    assert.equal(request.site_id, site.id);
+    assert.equal(request.site_url, site.url);
+    const current = originalReadinessObservation(await transport.status());
+    assert.equal(current.coherenceEpochSha256, f.epoch_sha256);
+    assert.deepEqual(current.policy, policy);
+    assert.equal(digest(readFileSync(join(plugin, 'release-source.json'))), pins.installed_manifest_sha256);
+    return { coherenceEpochSha256: current.coherenceEpochSha256, pins: { ...policy, ...pins } };
+  };
+}
+
+async function checkQueue({ actor, ledger, originalRequestId, operation, mcp, input, view, store, review }) {
+  // The persisted MCP pointer and original ledger must refer to the same
+  // single job. No public request can choose a queue, job ID or signer.
+  const saved = await ledger.readQueue(originalRequestId, actor);
+  const { context, queue } = saved;
+  assert.equal(saved.state, 'observed');
+  assert.equal(context.state, 'queued');
+  assert.equal(context.capture_artifact_sha256, null);
+  assert.equal(context.binding_sha256, delegationDigest(context.binding));
+  assert.deepEqual(queue.request, { site_id: site.id, site_url: site.url, operation_id: review.operation_id, reviewed_digest: review.digest });
+  assert.equal(queue.original, originalRequestId);
+  assert.notEqual(queue.delegationRequestId, originalRequestId);
+  assert.deepEqual(operation.plan.originalQueue, { jobId: context.binding.qualification_job_id, bindingSha256: context.binding_sha256 });
+  assert(!JSON.stringify(view).includes(context.binding.qualification_job_id));
+  assert(!JSON.stringify(view).includes(context.binding_sha256));
+  assert.deepEqual(store.db.prepare('SELECT state FROM original_management_queue_history WHERE original=? ORDER BY ordinal')
+    .all(originalRequestId).map(r => r.state), ['prepared', 'dispatched', 'observed']);
+  const replay = await mcp.callTool({ name: 'prepare_content_edit', arguments: input });
+  assert(!replay.isError);
+  assert.deepEqual(JSON.parse(replay.content[0].text), view);
+  const changed = await mcp.callTool({ name: 'prepare_content_edit', arguments: {
+    ...input, acfPatch: { ...input.acfPatch, value: 'Reusing the key for a different change' },
+  } });
+  assert.equal(changed.isError, true);
+  assert.equal(JSON.parse(changed.content[0].text).error.code, 'REQUEST_CONFLICT');
+  assert.deepEqual(store.get(view.id), operation);
+  assert.equal(store.db.prepare('SELECT count(*) n FROM original_management_queues').get().n, 1);
+  return saved;
+}
+
+async function qualify(exchange, release, plugin, queue) {
   const keys = generateKeyPairSync('ed25519');
   const signer = new IdentitySigner({ keyId, privateKey: keys.privateKey, connectionId });
   stage = 'fixture';
@@ -133,7 +195,7 @@ async function qualify(exchange, release, plugin) {
   assert.deepEqual(f.target, target);
   const { delegation_policy_sha256, ...policy } = f.policy;
   assert.equal(policy.provider_source_sha, release.source_commit);
-  const calls = [], counts = {}, client = () => fixtureClient(f.tools, exchange, calls, counts);
+  const calls = [], counts = {}, client = () => fixtureClient(f.tools, exchange, calls, counts, queue);
   const verifyStaff = async person => {
     const proof = await new DelegatedMainwpClient(client(), person, signer).verifyStaff();
     assert.equal(proof.policy_sha256, delegation_policy_sha256);
@@ -147,8 +209,9 @@ async function qualify(exchange, release, plugin) {
   const store = new Store(':memory:');
   let transport, server, mcp;
   try {
-    const ledger = new OriginalManagementAuthorizationLedger(store, { signer, registry, policy: () => f.policy, verifyStaff });
     transport = await createOriginalAuthorizationTransport({ enabled: true, connect: client, policy: () => policy });
+    const queueReadiness = queue ? admission(f, plugin, release, policy, transport) : undefined;
+    const ledger = new OriginalManagementAuthorizationLedger(store, { signer, registry, policy: () => f.policy, verifyStaff, queueReadiness });
     const service = new Operations({ registry, store, verifyStaff, editorialSurface: true, readOnlySurface: false,
       writesEnabled: false, readOnlyCodeInspection: false, connect: async person => new DelegatedMainwpClient(client(), person, signer) });
     const trusted = { siteUrl: site.url, target, profile: profileFor(f, plugin), acfPath, context: f.profile_context };
@@ -166,7 +229,7 @@ async function qualify(exchange, release, plugin) {
     }
     const disabled = structuredClone(trusted); disabled.acfPath[1] = 1;
     assert.throws(() => originalAcfProfile(disabled, site, target, f.read), { code: 'CONTENT_ACF_PATH' });
-    service.contentWorkflow = new ContentWorkflow(service, { qa: null, originalAcf: { ledger, transport, trusted } });
+    service.contentWorkflow = new ContentWorkflow(service, { qa: null, originalAcf: { ledger, transport, trusted, ...(queue && { queue: true }) } });
     server = createMcp(service, actor);
     mcp = new Client({ name: 'private-acf-sql-fixture', version: '1.0.0' });
     const [serverWire, clientWire] = InMemoryTransport.createLinkedPair();
@@ -174,7 +237,8 @@ async function qualify(exchange, release, plugin) {
     await mcp.connect(clientWire);
     const names = (await mcp.listTools()).tools.map(t => t.name);
     assert(names.includes('prepare_content_edit'));
-    assert(!names.some(name => [readiness, bind, readback].includes(name)));
+    const queueTool = originalQualificationAbility.replace('/', '__').replaceAll('-', '_');
+    assert(!names.some(name => [readiness, bind, readback, originalQualificationAbility, queueTool].includes(name)));
     const read = validateManagementRead(f.read, { site, target });
     const rows = read.snapshot.acf_values.field_rows;
     assert.equal(rows.length, 2);
@@ -190,6 +254,9 @@ async function qualify(exchange, release, plugin) {
     stage = 'prepare_content_edit';
     const result = await mcp.callTool({ name: 'prepare_content_edit', arguments: input });
     const view = JSON.parse(result.content[0].text);
+    if (queue && (result.isError || view.error?.code !== 'ORIGINAL_QA_REQUIRED'))
+      console.error(JSON.stringify({ lastTool: stage, counts, queueStates: store.db.prepare(
+        'SELECT state FROM original_management_queue_history ORDER BY ordinal').all().map(row => row.state) }));
     stage = 'mcp_response';
     if (result.isError || view.error?.code !== 'ORIGINAL_QA_REQUIRED')
       throw Object.assign(new Error('Unexpected MCP response'), { code: view.error?.code });
@@ -215,11 +282,36 @@ async function qualify(exchange, release, plugin) {
     assert.equal(Object.hasOwn(view, 'originalRequestId'), false);
     assert.equal(Object.hasOwn(view, 'plan'), false);
     const { projection } = await ledger.readProviderBinding(originalRequestId, actor);
-    assert.deepEqual(calls, [getSite, baseline, readiness, previewAbility, migration, readiness, bind, readiness, readback]);
-    assert.deepEqual(counts, {
+    let queued;
+    if (queue) {
+      stage = 'queue';
+      queued = await checkQueue({ actor, ledger, originalRequestId, operation, mcp, input, view, store, review });
+      stage = 'capture_preflight';
+      const current = await ledger.currentQueuedJob(operation.plan.originalQueue.jobId);
+      const expected = { evidence: { review, migration: artifact, read: operation.plan.read }, request: preview, profile: trusted.profile };
+      const validated = validateExistingManagementCaptureContext(current, expected);
+      assert.deepEqual(validated.context, queued.context);
+      const corrupted = structuredClone(expected);
+      corrupted.evidence.migration.request.acf_patches[0].value = 'Wrong candidate';
+      assert.throws(() => validateExistingManagementCaptureContext(current, corrupted));
+      assert.equal(store.db.prepare('SELECT count(*) AS n FROM original_management_capture_history').get().n, 0);
+    } else {
+      assert(!Object.hasOwn(operation.plan, 'originalQueue'));
+      assert.equal(store.db.prepare('SELECT count(*) n FROM original_management_queues').get().n, 0);
+    }
+    // Four independent readiness gates around dispatch, plus an independent
+    // readQueue in both the service and this verifier. Always recheck staff.
+    stage = ['dispatch-counts', counts[delegationTools.access], counts[delegationTools.challenge], counts[readiness]].join('-');
+    assert.deepEqual(calls, [getSite, baseline, readiness, previewAbility, migration, readiness, bind, readiness, readback,
+      ...(queue ? [readiness, readiness, readiness, originalQualificationAbility, readiness, readiness, readiness, readiness] : [])]);
+    assert.deepEqual(counts, queue ? {
+      [delegationTools.access]: 36, [delegationTools.challenge]: 41, [delegationTools.read]: 3,
+      [delegationTools.run]: 2, [readiness]: 10, [bind]: 1, [readback]: 1,
+    } : {
       [delegationTools.access]: 16, [delegationTools.challenge]: 20, [delegationTools.read]: 3,
       [delegationTools.run]: 1, [readiness]: 3, [bind]: 1, [readback]: 1,
     });
+    stage = 'retention';
     const candidate = structuredClone(f.read.snapshot);
     candidate.acf_values.field_rows[0].field_copy = updated;
     assert.deepEqual(review.before_snapshot, f.read.snapshot);
@@ -239,6 +331,7 @@ async function qualify(exchange, release, plugin) {
       ['original-authorization-retained', 'prepared'], ['original-preview-dispatch', 'claimed'], ['original-preview-retained', 'reviewed'],
       ['original-authorization-bind', 'prepared'], ['original-authorization-bind', 'dispatched'], ['original-provider-binding', 'observed'],
       ['original-authorization-read', 'prepared'], ['original-authorization-read', 'dispatched'], ['original-provider-binding', 'observed'],
+      ...(queue ? ['prepared', 'dispatched', 'observed'].map(state => ['original-qualification-queue', state]) : []),
     ]);
     const workflowAudit = store.db.prepare("SELECT * FROM audit WHERE operation=? AND event='content:original-acf-review' ORDER BY seq").all(view.id);
     assert.deepEqual(workflowAudit.map(row => row.outcome), ['attempted', 'returned']);
@@ -249,6 +342,14 @@ async function qualify(exchange, release, plugin) {
     assert.deepEqual(JSON.parse(handoff[0].identity), {
       googleSubject: owner.sub, email: owner.email, provider: 'google-oauth2', providerReadIds: [originalRequestId],
     });
+    const queueAudit = store.db.prepare("SELECT * FROM audit WHERE operation=? AND event='content:original-acf-queue'").all(view.id);
+    assert.deepEqual(queueAudit.map(row => row.outcome), queue ? ['queued'] : []);
+    if (queue) {
+      assert.equal(queueAudit[0].subject, owner.oauth_subject);
+      assert.deepEqual(JSON.parse(queueAudit[0].identity), {
+        googleSubject: owner.sub, email: owner.email, provider: 'google-oauth2', providerReadIds: [queued.queue.delegationRequestId],
+      });
+    }
     for (const entry of [...audit, ...workflowAudit]) {
       assert.equal(entry.subject, owner.oauth_subject);
       assert.deepEqual(JSON.parse(entry.identity), { googleSubject: owner.sub, email: owner.email, provider: 'google-oauth2' });
@@ -263,12 +364,22 @@ async function qualify(exchange, release, plugin) {
     assert.equal(proof.original_delegation_request_id, originalRequestId);
     assert.equal(proof.operation_id, review.operation_id);
     assert.equal(proof.authorization_binding_sha256, projection.authorization_binding_sha256);
+    if (queue) {
+      assert.equal(proof.queues, 1);
+      assert.equal(proof.queue_request_id, queued.queue.delegationRequestId);
+      assert.equal(proof.qualification_job_id, queued.context.binding.qualification_job_id);
+      assert.equal(proof.binding_sha256, queued.context.binding_sha256);
+      assert.equal(proof.counter_verified, true);
+      assert.equal(proof.requester_budget_verified, true);
+      assert.equal(proof.worker_dispatched, false);
+    }
     assert.equal(proof.child_unchanged, true);
     assert.equal(proof.audit_verified, true);
     assert.equal(proof.execution_granted, false);
     return { status: 'PASS', provider: release.source_commit, signedPreview: true, privateControls: 3, sqlMatched: true,
       tool: 'prepare_content_edit', state: view.status, gate: view.error.code,
-      bindingAudits: audit.length + workflowAudit.length + handoff.length, staffChecks: counts[delegationTools.access],
+      ...(queue && { queued: proof.queues, captureContextVerified: true, idempotentReplay: true, conflictRejected: true, workerDispatched: proof.worker_dispatched }),
+      bindingAudits: audit.length + workflowAudit.length + handoff.length + queueAudit.length, staffChecks: counts[delegationTools.access],
       challenges: counts[delegationTools.challenge], readinessChecks: counts[readiness],
       disabledRowPreserved: true, childUnchanged: true, executionGranted: false };
   } finally {
@@ -280,18 +391,27 @@ async function qualify(exchange, release, plugin) {
 }
 
 async function main() {
-  const inputs = process.argv.slice(2);
-  assert(inputs.length === 3 && inputs.every(path => realpathSync(path) === path));
-  const [script, packages, plugin] = inputs;
+  const [script, packages, third, fourth, expected] = process.argv.slice(2);
+  const queue = third === '--queue-bridge', plugin = queue ? fourth : third;
+  assert.equal(process.argv.length, queue ? 7 : 5);
+  assert([script, packages, plugin].every(path => realpathSync(path) === path));
   assert.equal(basename(script), 'disposable-original-authorization-sql.py');
   assert.equal(basename(plugin), 'mrn-mainwp-operations-api');
-  const release = JSON.parse(readFileSync(join(plugin, 'release-source.json')));
+  const stamp = join(plugin, 'release-source.json');
+  assert.equal(realpathSync(stamp), stamp);
+  const release = JSON.parse(readFileSync(stamp));
   assert.match(release.source_commit, /^[a-f0-9]{40}$/);
-  const child = spawn('python3', [script, packages, '--bridge', plugin], {
+  if (queue) assert.equal(release.source_commit, expected);
+  const bridge = queue ? ['--queue-bridge', plugin, expected] : ['--bridge', plugin];
+  const child = spawn('python3', [script, packages, ...bridge], {
     cwd: dirname(dirname(script)), env: { PATH: process.env.PATH, LANG: 'C.UTF-8' },
     stdio: ['pipe', 'pipe', 'pipe'], timeout: 120000,
   });
-  child.stderr.resume(); // No raw subprocess diagnostics, secrets or claims.
+  // Never forward child errors, payloads or identifiers. Report fixture source lines only.
+  child.stderr.on('data', chunk => {
+    const trace = [...String(chunk).matchAll(/(disposable-original-authorization-[a-z]+\.php)(?:\(|:| on line )(\d+)/g)];
+    if (trace.length) console.error(JSON.stringify({ fixtureLines: trace.slice(0, 5).map(m => [m[1], Number(m[2])]) }));
+  });
   const closed = once(child, 'close');
   child.stdin.on('error', () => child.stdin.destroy());
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })[Symbol.asyncIterator]();
@@ -301,7 +421,7 @@ async function main() {
       const line = await lines.next();
       assert(!line.done && line.value.length < 1024 * 1024);
       return JSON.parse(line.value);
-    }, release, plugin);
+    }, release, plugin, queue);
     child.stdin.end();
     stage = 'teardown';
     assert((await lines.next()).done);

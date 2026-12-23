@@ -8,6 +8,7 @@ import { acfScalar } from './content.mjs';
 import { managementSchemas, managementTypes, validateManagementRead } from './content-management-contract.mjs';
 import { validateDraftPreview } from './content-editorial.mjs';
 import { OriginalManagementAuthorizationLedger, originalQualificationAbility } from './original-management-authorization.mjs';
+import { existingManagementTypes } from './management-existing-contracts.mjs';
 import { originalTransportReady, originalReadinessObservation } from './original-authorization-transport.mjs';
 import { retainProviderRead } from './read-audit.mjs';
 
@@ -283,7 +284,11 @@ export class DelegatedMainwpClient {
     requireWriteScope(this.actor);
     requireThat(ledger instanceof OriginalManagementAuthorizationLedger && ledger.signer === this.signer,
       'ORIGINAL_AUTHORIZATION', 'The service-owned original ledger and identity signer are required.');
-    const args = managementQualificationRequestSchema.parse(input);
+    requireThat(this.readOnly === false, 'CAPABILITY_DENIED', 'Read-only sessions cannot queue protected QA.');
+    // Only the original v2 contract supports this exact synthetic SQL fixture.
+    // Preserve the legacy fixture restriction everywhere else, including v1.
+    const args = existingManagementTypes.qualification.request_input.parse(input);
+    if (args.site_id !== 1 || args.site_url !== 'https://owner.example.test') managementQualificationRequestSchema.parse(args);
     await this.ready();
     const handle = await ledger.prepareQueue(originalRequestId, this.actor, args, await this.#challenge(originalQualificationAbility, args));
     const envelope = await ledger.claimQueueDispatch(handle, this.actor);

@@ -1205,6 +1205,21 @@ function originalQueueClient(f) {
   return { state, client, delegated, queue };
 }
 
+test('the private queue refuses read-only sessions, unrelated hosts and alternate fixture IDs before any challenge', async t => {
+  const f = await queueFixture(t), p = originalQueueClient(f);
+  const options = { ledger: f.ledger, originalRequestId: f.original };
+  const reader = new DelegatedMainwpClient(p.client, f.actor, f.signer, { readOnly: true });
+  await assert.rejects(() => reader.queueOriginalManagementQualification(f.queueRequest, options), { code: 'CAPABILITY_DENIED' });
+  for (const [id, url] of [[1, 'https://unrelated.example.test'], [2, 'https://owner.example.test'],
+    [1, 'https://owner.example.test/other'], [1, 'https://www.example.org']]) {
+    await assert.rejects(() => p.delegated.queueOriginalManagementQualification({
+      ...f.queueRequest, site_id: id, site_url: url,
+    }, options));
+  }
+  assert.equal(p.state.calls.length, 0);
+  assert.equal(f.store.db.prepare('SELECT count(*) n FROM original_management_queues').get().n, 0);
+});
+
 test('signed existing queue crosses both confirmation phases once and durably retains the exact provider context', async t => {
   const f = await queueFixture(t), p = originalQueueClient(f), output = await p.queue();
   assert.deepEqual((await f.ledger.readQueue(f.original, f.actor)).context, output);

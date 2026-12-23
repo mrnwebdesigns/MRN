@@ -42,7 +42,7 @@ function requireEditorialBackup(service, target) {
 }
 
 // Service composition only. No MCP argument can select a machine connection,
-// policy or original authorization. This lane has no QA or execution dispatch.
+// policy or original authorization. A queued request grants no execution rights.
 async function bindPrivateAcfPreview({ session, actor, attemptId, preview, read, qualified, binding }) {
   requireThat(session instanceof MainwpSession && session.client instanceof DelegatedMainwpClient
     && session.action === 'content' && session.actor === actor && session.client.actor === actor
@@ -66,7 +66,7 @@ export class ContentWorkflow {
   constructor(service, { qa, delay = pause, originalAcf = null }) {
     Object.assign(this, { service, qa, delay });
     this.originalAcf = originalAcf === null ? null : Object.freeze({ ledger: originalAcf.ledger,
-      transport: originalAcf.transport, trusted: structuredClone(originalAcf.trusted) });
+      transport: originalAcf.transport, trusted: structuredClone(originalAcf.trusted), queue: originalAcf.queue === true });
   }
   authorize(actor, target) {
     return async () => {
@@ -294,11 +294,14 @@ export class ContentWorkflow {
     'CONTENT_INPUT', 'Provide one existing ACF scalar patch and a bounded reason.');
     requireEditorialBackup(s, target);
     const privateReview = this.originalAcf !== null;
+    if (this.originalAcf?.queue) requireThat(target.url === 'https://owner.example.test' && recordTarget.post_id === 101
+      && recordTarget.post_type === 'page', 'ORIGINAL_AUTHORIZATION', 'Only the isolated qualification fixture can queue this edit.');
     if (privateReview) requireThat(!previous && s.editorialSurface === true && s.readOnlySurface === false
       && s.writesEnabled === false && ['development', 'local'].includes(target.environment),
     'ORIGINAL_AUTHORIZATION', 'Private binding is limited to disabled-execution development previews.');
     const { record: op, created } = s.store.request(actor, input.requestKey, { content: input, rollbackOf: previous?.id || null,
-      ...(privateReview ? { originalReview: digest(this.originalAcf.trusted ?? null) } : {}) },
+      ...(privateReview ? { originalReview: digest(this.originalAcf.trusted ?? null) } : {}),
+      ...(this.originalAcf?.queue ? { originalQueue: true } : {}) },
       () => s.store.create('operation', actor, target, { workflow: 'content', status: 'preparing' }));
     if (!created) return s.view(op);
     let session;
@@ -330,6 +333,28 @@ export class ContentWorkflow {
           s.store.audit(actor, target, op.id, 'content:original-acf-binding', 'preview-only', [originalRequestId]);
           s.store.save(op);
         });
+        // Save the immutable preview before entering the one-attempt queue.
+        // A lost response leaves a blocked review and the original audit trail.
+        if (this.originalAcf.queue) {
+          const { ledger } = this.originalAcf;
+          const saved = await session.guarded('content:original-acf-request', async () => {
+            const result = await session.client.queueOriginalManagementQualification({
+              site_id: review.site_id, site_url: review.site_url, operation_id: review.operation_id, reviewed_digest: review.digest,
+            }, { ledger, originalRequestId });
+            const observed = await ledger.readQueue(originalRequestId, actor);
+            requireThat(observed.state === 'observed' && observed.context?.state === 'queued'
+              && observed.context.capture_artifact_sha256 === null && contentSame(result, observed.context),
+            'ORIGINAL_AUTHORIZATION', 'The exact queue receipt could not be verified.');
+            return observed;
+          });
+          await authorize();
+          op.plan.originalQueue = { jobId: saved.context.binding.qualification_job_id, bindingSha256: saved.context.binding_sha256 };
+          op.error = safeError(new OpsError('ORIGINAL_QA_REQUIRED', 'Protected QA is queued. Execution remains blocked.'));
+          s.store.transaction(() => {
+            s.store.audit(actor, target, op.id, 'content:original-acf-queue', 'queued', [saved.queue.delegationRequestId]);
+            s.store.save(op);
+          });
+        }
         return s.view(op);
       }
       let plan;
@@ -351,7 +376,16 @@ export class ContentWorkflow {
       op.status = 'qualifying'; s.store.save(op);
       const job = this.qualify(actor, op).finally(() => s.jobs.delete(op.id)); s.jobs.set(op.id, job);
     } catch (error) {
-      if (this.originalAcf !== null) delete op.plan;
+      if (this.originalAcf !== null) {
+        const retained = s.store.get(op.id);
+        if (retained?.status === 'blocked' && retained.plan?.originalRequestId) {
+          s.store.audit(actor, target, op.id, 'content:original-acf-queue', 'unverified', [retained.plan.originalRequestId]);
+          retained.error = safeError(error);
+          s.store.save(retained);
+          return s.view(retained);
+        }
+        delete op.plan;
+      }
       op.status = 'blocked'; op.error = safeError(error); s.store.save(op);
     } finally { await session?.close(); }
     return s.view(s.store.get(op.id));
