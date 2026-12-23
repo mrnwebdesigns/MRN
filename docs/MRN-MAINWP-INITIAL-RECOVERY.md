@@ -35,6 +35,23 @@ version 2. An existing site uses its ordinary pre-write recovery gate.
   Keep the same claim and restricted access while a failure or ambiguous
   operation awaits reconciliation.
 
+## First backup progression
+
+The protected host records the original attempt and starts the Dashboard
+operation once after bootstrap, verified private Git publication, and Child
+installation. Pairing credentials travel only on the pinned writer's standard
+input for `pair-and-create-baseline`. The writer acknowledges the exact site,
+weekly task and start time. The worker records that identity and uses the
+read-only `poll-mainwp-baseline` operation until its own original worker
+deadline. MainWP's web progress endpoint only reads the private host receipt.
+
+A successful poll carries the exact weekly task's verified baseline receipt.
+The existing `read-mainwp-baseline` observer verifies it independently before
+the site is ready. If the writer's acknowledgement is ambiguous or the worker
+runs out of time, preserve the most recent private receipt for operator
+reconciliation. A later status read does not repeat pairing, backup, bootstrap
+or Git publication.
+
 ## Host capabilities
 
 The provisioning workflow must provide `restrict-development` and
