@@ -8,7 +8,7 @@ import { acfScalar } from './content.mjs';
 import { managementSchemas, managementTypes, validateManagementRead } from './content-management-contract.mjs';
 import { validateDraftPreview } from './content-editorial.mjs';
 import { OriginalManagementAuthorizationLedger, originalQualificationAbility } from './original-management-authorization.mjs';
-import { OriginalAuthorizationTransport, originalReadinessObservation } from './original-authorization-transport.mjs';
+import { originalTransportReady, originalReadinessObservation } from './original-authorization-transport.mjs';
 import { retainProviderRead } from './read-audit.mjs';
 
 export const qualificationQueueTool = 'mrn_mainwp__queue_delegated_qualification_v1';
@@ -217,7 +217,7 @@ export class DelegatedMainwpClient {
   // select the private transport, authorize execution or qualify a new path.
   async bindOriginalAcfReview(input, { ledger, attemptId, transport, read, qualified } = {}) {
     requireWriteScope(this.actor);
-    requireThat(!this.readOnly && transport instanceof OriginalAuthorizationTransport
+    requireThat(!this.readOnly && originalTransportReady(transport)
       && ledger instanceof OriginalManagementAuthorizationLedger && ledger.signer === this.signer,
     'ORIGINAL_AUTHORIZATION', 'A private authorization transport and its requester ledger are required.');
     const args = managementSchemas['preview-content-edit-v1'].input.parse(input);

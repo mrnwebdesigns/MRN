@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { digest, OpsError, requireThat, safeError } from './contracts.mjs';
 import { delegationDigest } from './delegation.mjs';
 import { contentTargetSchema, contentCall, contentSnapshot, contentSame, contentPaths, validateContentPlan, validateContentMigration } from './content-contract.mjs';
-import { contentQaInput, managementQaInput } from './content-qa.mjs';
+import { contentQaInput, managementQaInput, originalAcfProfile } from './content-qa.mjs';
 import { acfPatchSchema, acfScalar, managedTargetSchema } from './content.mjs';
 import { editorialIntent, editorialVisibility, validateEditorialScope } from './content-editorial.mjs';
 import { managementCall, validateManagementRead, validateManagementEvidence, validateManagementOutcome, managementCandidateHash } from './content-management-contract.mjs';
-import { toolNames } from './mainwp.mjs';
+import { MainwpSession, toolNames } from './mainwp.mjs';
+import { DelegatedMainwpClient } from './delegated-mainwp.mjs';
 import { htmlContentText } from './probe.mjs';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -40,8 +41,33 @@ function requireEditorialBackup(service, target) {
   'BACKUP_UNQUALIFIED', 'This content change needs an enrolled database recovery route.');
 }
 
+// Service composition only. No MCP argument can select a machine connection,
+// policy or original authorization. This lane has no QA or execution dispatch.
+async function bindPrivateAcfPreview({ session, actor, attemptId, preview, read, qualified, binding }) {
+  requireThat(session instanceof MainwpSession && session.client instanceof DelegatedMainwpClient
+    && session.action === 'content' && session.actor === actor && session.client.actor === actor
+    && session.client.readOnly === false && session.operation === attemptId && preview.idempotency_key === attemptId
+    && session.allowSync === false
+    && session.store === binding?.ledger?.store && session.registry === binding?.ledger?.registry
+    && ['development', 'local'].includes(session.target.environment)
+    && session.target.management === 'mainwp' && ['mainwp-native', 'updraft'].includes(session.target.backup)
+    && session.target.url === preview.site_url && session.siteId === preview.site_id,
+  'ORIGINAL_AUTHORIZATION', 'This private review requires the exact disposable session, target and requester.');
+  return session.guarded('content:original-acf-review', async () => {
+    const result = await session.client.bindOriginalAcfReview(preview, {
+      ledger: binding.ledger, transport: binding.transport, attemptId, read, qualified,
+    });
+    session.authorize();
+    return result;
+  });
+}
+
 export class ContentWorkflow {
-  constructor(service, { qa, delay = pause }) { Object.assign(this, { service, qa, delay }); }
+  constructor(service, { qa, delay = pause, originalAcf = null }) {
+    Object.assign(this, { service, qa, delay });
+    this.originalAcf = originalAcf === null ? null : Object.freeze({ ledger: originalAcf.ledger,
+      transport: originalAcf.transport, trusted: structuredClone(originalAcf.trusted) });
+  }
   authorize(actor, target) {
     return async () => {
       this.service.registry.current(actor, target, 'content');
@@ -163,6 +189,7 @@ export class ContentWorkflow {
     return evidence;
   }
   proof(op) {
+    requireThat(!op.plan?.originalRequestId, 'ORIGINAL_QA_REQUIRED', 'A private original binding cannot substitute for protected QA or authorize execution.');
     requireThat(!op.editorial && !op.plan?.editorial, 'EDITORIAL_QA_UNQUALIFIED', 'Protected editorial QA is not qualified; this preview cannot be approved or executed.');
     requireThat(op.qaRequest && op.qaProof && op.qaTicket, 'CONTENT_QA_REQUIRED', 'This content plan has no verified protected QA evidence.');
     this.qa.qualifyRequest(op.qaRequest);
@@ -266,18 +293,45 @@ export class ContentWorkflow {
       && patch.value.isWellFormed() && !patch.value.includes('\0') && Buffer.byteLength(patch.value) <= 8192,
     'CONTENT_INPUT', 'Provide one existing ACF scalar patch and a bounded reason.');
     requireEditorialBackup(s, target);
-    const { record: op, created } = s.store.request(actor, input.requestKey, { content: input, rollbackOf: previous?.id || null },
+    const privateReview = this.originalAcf !== null;
+    if (privateReview) requireThat(!previous && s.editorialSurface === true && s.readOnlySurface === false
+      && s.writesEnabled === false && ['development', 'local'].includes(target.environment),
+    'ORIGINAL_AUTHORIZATION', 'Private binding is limited to disabled-execution development previews.');
+    const { record: op, created } = s.store.request(actor, input.requestKey, { content: input, rollbackOf: previous?.id || null,
+      ...(privateReview ? { originalReview: digest(this.originalAcf.trusted ?? null) } : {}) },
       () => s.store.create('operation', actor, target, { workflow: 'content', status: 'preparing' }));
     if (!created) return s.view(op);
     let session;
     try {
       session = await s.session(actor, target, 'content', op.id);
-      const evidence = await this.inspectPreview(session, recordTarget), qualified = this.qa.managementProfile(evidence.site.url, recordTarget, evidence.read);
+      if (privateReview) session.allowSync = false;
+      const evidence = await this.inspectPreview(session, recordTarget);
+      const qualified = privateReview ? originalAcfProfile(this.originalAcf.trusted, evidence.site, recordTarget, evidence.read)
+        : this.qa.managementProfile(evidence.site.url, recordTarget, evidence.read);
       requireThat(contentSame(patch.path, qualified.acfPath), 'CONTENT_ACF_PATH', 'This scalar path has no qualified rendering assertion.');
       requireThat(evidence.read.snapshot_sha256 === input.expectedSnapshotSha256, 'CONTENT_PRECONDITION', 'The complete ACF record changed. Read it again before preparing.');
       requireThat(acfScalar(evidence.read.snapshot, patch.path) !== patch.value, 'NO_CHANGE', 'The requested ACF scalar is already present.');
       const preview = { site_id: evidence.site.id, site_url: evidence.site.url, post_type: recordTarget.post_type, post_id: recordTarget.post_id,
         expected_snapshot_sha256: input.expectedSnapshotSha256, idempotency_key: op.id, reason: input.reason, acf_patches: [patch] };
+      if (privateReview) {
+        const bound = await bindPrivateAcfPreview({ session, actor, attemptId: op.id, preview,
+          read: evidence.read, qualified, binding: this.originalAcf });
+        await authorize();
+        const { review, migration, originalRequestId } = bound;
+        requireThat(bound.projection.state === 'bound-blocked' && bound.projection.production_qualified === false
+          && bound.projection.consumer_binding_issued === false && bound.projection.operation_id === review.operation_id
+          && bound.projection.original_delegation_request_id === originalRequestId,
+        'ORIGINAL_AUTHORIZATION', 'The retained original is not a verified preview-only binding.');
+        op.plan = { kind: 'content', adapter: 'content-management-v1', description: input.reason, provider: review,
+          originalRequestId, migration, read: evidence.read, preview, acfPath: patch.path, requestedValueNormalized: false };
+        op.status = 'blocked';
+        op.error = safeError(new OpsError('ORIGINAL_QA_REQUIRED', 'Original preview verified. Protected QA and execution are not admitted.'));
+        s.store.transaction(() => {
+          s.store.audit(actor, target, op.id, 'content:original-acf-binding', 'preview-only', [originalRequestId]);
+          s.store.save(op);
+        });
+        return s.view(op);
+      }
       let plan;
       if (previous) {
         this.bind(session, previous.plan.provider);
@@ -296,8 +350,10 @@ export class ContentWorkflow {
       op.qaRequest = this.qa.qualifyRequest(managementQaInput({ review: plan, migration, read: evidence.read }, preview, randomUUID().replaceAll('-', '')));
       op.status = 'qualifying'; s.store.save(op);
       const job = this.qualify(actor, op).finally(() => s.jobs.delete(op.id)); s.jobs.set(op.id, job);
-    } catch (error) { op.status = 'blocked'; op.error = safeError(error); s.store.save(op); }
-    finally { await session?.close(); }
+    } catch (error) {
+      if (this.originalAcf !== null) delete op.plan;
+      op.status = 'blocked'; op.error = safeError(error); s.store.save(op);
+    } finally { await session?.close(); }
     return s.view(s.store.get(op.id));
   }
 

@@ -3,6 +3,7 @@ import { inflateRawSync } from 'node:zlib';
 import { z } from 'zod';
 import { absoluteUrl, digest, requireThat, sha } from './contracts.mjs';
 import { delegationCanonical, delegationDigest } from './delegation.mjs';
+import { existingManagementHashes, existingManagementProtocol } from './management-existing-contracts.mjs';
 import { ProtectedCodeQa } from './code-qa.mjs';
 import { branchHead, workflowSource } from './github.mjs';
 import { receiptFromZip } from './receipt-zip.mjs';
@@ -20,6 +21,41 @@ const providerSource = z.union([legacyProviderSource, legacyProviderSource.exten
 const managementProfile = z.object({ siteUrl: absoluteUrl, profile: managementTypes.profile,
   targets: z.array(z.object({ target: managedTargetSchema, selector: z.string().min(1).max(256),
     acfPath: acfPatchSchema.shape.path, providerSource, visibility: z.literal('draft').optional() }).strict()).min(1) }).strict();
+// Private, service-pinned original review. Its source and authority context is
+// distinct from an executable v1 QA profile. Never derive a pin from a preview.
+const originalSource = legacyProviderSource.extend(Object.fromEntries([
+  'child/content-write-records.php', 'child/content-url.php', 'child/content-existing-home.php',
+  'includes/class-mrn-mainwp-management-existing-original.php',
+  'includes/class-mrn-mainwp-management-original-authorization.php',
+  'contracts/content-management-original-authorization-v2.json',
+].map(path => [path, sha]))).strict();
+
+export function originalAcfProfile(trusted, site, target, read) {
+  const { context, profile, acfPath } = trusted ?? {};
+  requireThat(trusted?.siteUrl === site.url && contentSame(trusted.target, target)
+    && target.post_type === 'page' && target.post_id > 0 && read.snapshot.core.post_status === 'publish'
+    && context?.adapter === 'content-management-v1' && context.qualification_protocol === existingManagementProtocol
+    && context.qualification_lifetime_domain === 'original-resource-authorization-v2'
+    && contentSame(context.protocol_contracts_sha256, existingManagementHashes)
+    && originalSource.safeParse(context.source).success
+    && [context.qualification_catalog_sha256, context.qualification_authority_sha256,
+      context.requester_coherence_epoch_sha256].every(pin => sha.safeParse(pin).success)
+    && contentSame(context.runtime, read.snapshot.runtime) && contentSame(context.acf_definitions, read.snapshot.acf_definitions)
+    && managementTypes.profile.safeParse(profile).success && profile.sha256 === delegationDigest(context)
+    && profile.runtime_context_sha256 === profile.sha256 && profile.runtime_url === 'https://mrn-qa.internal:9443'
+    && acfPatchSchema.shape.path.safeParse(acfPath).success && acfPath.length === 3 && Number.isSafeInteger(acfPath[1]),
+  'CONTENT_PROFILE_UNQUALIFIED', 'The exact private page, source, authority and ACF path must be independently pinned.');
+  contentPaths(read.affected_paths, site.url);
+  const [root, index, leaf] = acfPath, row = read.snapshot.acf_values[root]?.[index];
+  const definition = read.snapshot.acf_definitions.find(field => field.key === root);
+  const layout = definition?.layouts?.find(candidate => candidate.name === row?.acf_fc_layout);
+  requireThat(read.affected_paths.length > 0 && definition?.type === 'flexible_content' && row && !row.acf_fc_layout_disabled
+    && layout?.sub_fields?.find(field => field.key === leaf)?.type === 'text',
+  'CONTENT_ACF_PATH', 'Private review requires one active Flexible Content text field.');
+  acfScalar(read.snapshot, acfPath);
+  return { profile, acfPath, target };
+}
+
 export const contentApprovalPolicySchema = z.object({
   repository: z.literal('mrnwebdesigns/MRN'), repositoryId: z.literal(1202407760),
   workflowPath: z.literal('.github/workflows/content-qa-approval.yml'), workflowSha256: sha,

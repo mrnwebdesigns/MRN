@@ -24,6 +24,10 @@ const tools = Object.fromEntries(Object.entries(wire.machine_abilities).map(([ke
 const freeze = value => { if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); } return value; };
 const projectionFields = ['operation_id', 'reviewed_digest', 'qualification_protocol', 'protocol_contracts_sha256',
   'original_delegation_request_id', 'original_resource_authorization_sha256', 'original_resource_authorization_expires_at'];
+// Only the initialized adapter or its own frozen service facade can make
+// original controls. A structural copy or a closed adapter cannot substitute.
+const initialized = new WeakSet();
+export const originalTransportReady = transport => initialized.has(transport);
 const bindingObservations = new WeakMap();
 const readinessObservations = new WeakMap();
 export const parseOriginalBindingProjection = value => parse(types.authorization_projection, value);
@@ -57,9 +61,12 @@ export class OriginalAuthorizationTransport {
   }
   #within(start, seconds) { const elapsed = this.monotonic() - start; check(elapsed >= 0 && elapsed < seconds * 1000); }
   async initialize() {
+    check(#readiness in this);
+    initialized.delete(this);
     this.ready = false;
     for (const directory of this.directories) await directory.initialize();
     this.ready = true;
+    initialized.add(this);
   }
   async status() {
     check(this.ready);
@@ -120,14 +127,17 @@ export async function createOriginalAuthorizationTransport({ enabled = false, co
   if (!enabled) return null;
   check(typeof connect === 'function' && typeof policy === 'function');
   const client = await connect(), transport = new OriginalAuthorizationTransport(client, { policy, now, monotonic });
-  let closing;
+  let closing, facade;
   const close = () => {
+    initialized.delete(facade); initialized.delete(transport);
     if (!closing) { transport.ready = false; closing = Promise.resolve().then(() => client.close()); }
     return closing;
   };
   try {
     await transport.initialize();
-    return { status: () => transport.status(), bind: (input, ready) => transport.bind(input, ready),
-      read: (input, ready) => transport.read(input, ready), close };
+    facade = Object.freeze({ status: () => transport.status(), bind: (input, ready) => transport.bind(input, ready),
+      read: (input, ready) => transport.read(input, ready), close });
+    initialized.add(facade);
+    return facade;
   } catch (error) { await close().catch(() => {}); throw error; }
 }

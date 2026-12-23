@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto';
-import { OriginalAuthorizationTransport, createOriginalAuthorizationTransport } from '../src/original-authorization-transport.mjs';
+import { OriginalAuthorizationTransport, createOriginalAuthorizationTransport, originalTransportReady } from '../src/original-authorization-transport.mjs';
 import { existingManagementHashes } from '../src/management-existing-contracts.mjs';
 import { delegationCanonical } from '../src/delegation.mjs';
 import { digest } from '../src/contracts.mjs';
@@ -168,4 +168,19 @@ test('uncertain responses and concurrent calls consume readiness once; optional 
   const h = fixture(); h.state.tools = [];
   await assert.rejects(() => createOriginalAuthorizationTransport({ enabled: true, connect: async () => h.client, ...h.options }));
   assert.equal(h.state.closes, 1);
+});
+
+test('only an initialized original adapter or its live, immutable facade is recognized', async () => {
+  const f = fixture();
+  assert.equal(originalTransportReady(f.transport), false);
+  await f.transport.initialize();
+  assert.equal(originalTransportReady(f.transport), true);
+  assert.equal(originalTransportReady(Object.create(f.transport)), false);
+  const g = fixture();
+  const runtime = await createOriginalAuthorizationTransport({ enabled: true, connect: async () => g.client, ...g.options });
+  assert.ok(Object.isFrozen(runtime));
+  assert.equal(originalTransportReady(runtime), true);
+  assert.equal(originalTransportReady({ ...runtime }), false);
+  await runtime.close();
+  assert.equal(originalTransportReady(runtime), false);
 });

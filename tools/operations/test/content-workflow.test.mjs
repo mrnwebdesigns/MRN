@@ -637,3 +637,42 @@ test('editorial UpdraftPlus enrollment rejects a native job or a changed status 
     assert.equal(f.mainwpState.backups, 1);
   });
 });
+
+
+test('private original review cannot downgrade to a legacy preview, sync or QA job', async t => {
+  for (const [mode, code] of [
+    ['production', 'ORIGINAL_AUTHORIZATION'], ['unknown', 'KNOWLEDGE_REQUIRED'],
+    ['execution-enabled', 'ORIGINAL_AUTHORIZATION'], ['absent pins', 'CONTENT_PROFILE_UNQUALIFIED'],
+    ['read-only', 'ORIGINAL_AUTHORIZATION'],
+  ]) await t.test(mode, async t => {
+    const f = managed(t), { service, registryData, policy, state, mainwpState } = f;
+    service.editorialSurface = true;
+    service.readOnlySurface = mode === 'read-only';
+    service.writesEnabled = mode === 'execution-enabled';
+    if (mode === 'production' || mode === 'unknown') {
+      registryData.websites[0].environments[0].name = mode;
+      policy.members.find(member => member.subject === person.subject).grants[0].environments = [mode];
+    }
+    service.contentWorkflow = new ContentWorkflow(service, { qa: null, originalAcf: {} });
+    if (mode === 'absent pins') {
+      const result = await f.prepare();
+      assert.equal(result.status, 'blocked');
+      assert.equal(result.error.code, code);
+      assert.equal(result.preview, undefined);
+    } else {
+      await assert.rejects(f.prepare(), { code });
+      assert.equal(f.store.db.prepare('SELECT count(*) AS n FROM records').get().n, 0);
+    }
+    assert.equal(state.plans.size, 0);
+    assert.equal(state.qa + state.approvals + state.applied, 0);
+    assert.equal(service.jobs.size, 0);
+    assert.equal(mainwpState.backups, 0);
+    assert.equal(state.reads, mode === 'absent pins' ? 1 : 0);
+  });
+});
+
+test('a private authorization cannot be promoted with a legacy QA record', () => {
+  const workflow = new ContentWorkflow({}, { qa: null });
+  assert.throws(() => workflow.proof({ plan: { originalRequestId: randomUUID() },
+    qaRequest: {}, qaTicket: {}, qaProof: {} }), { code: 'ORIGINAL_QA_REQUIRED' });
+});
