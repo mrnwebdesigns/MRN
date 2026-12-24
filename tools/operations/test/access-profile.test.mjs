@@ -55,7 +55,13 @@ test('bounded profile parser, redaction and cleanup failure tests', () => {
 });
 
 test('ordinary integration workflow matches its reviewed checksum and profile stop precedes capture', () => {
-  const candidate = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
+  const reviewedWorkflow = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
+  assert.equal(createHash('sha256').update(reviewedWorkflow).digest('hex'), '5b8d82ccd638070d1ec515040618460a03326642a1627f2e47ec976e5934fab5');
+  // Reverse only the reviewed ACF signing runner pin before checking the previous workflow.
+  const candidate = Buffer.from(reviewedWorkflow.toString('utf8').replace(
+    "const currentRuntime = 'f38ee8360a9719c537b294d5c6feefd1ce614558';",
+    "const currentRuntime = 'dbe30806debd98468dade6884242d7cb63db737f';"
+  ));
   assert.equal(createHash('sha256').update(candidate).digest('hex'), '385641782988857294daf7e34aa5932afe837c20686174a98fec53a622244ac8');
   // Reverse only the exact protected-editorial/ACF fixture delta in a disposable directory.
   // Both original provenance checks below remain byte-for-byte enforced.
