@@ -39,6 +39,11 @@ function esc_html( $text ) {
 	return $text;
 }
 
+// Hook registration happens at load time and is not under test here.
+function add_action() {}
+
+function add_filter() {}
+
 require dirname( __DIR__ ) . '/mrn-environment-runtime.php';
 
 $contract = mrn_environment_runtime_contract();
