@@ -1,4 +1,7 @@
-import { load } from 'cheerio';
+import { parse } from 'parse5';
+import { adapter as treeAdapter } from 'parse5-htmlparser2-tree-adapter';
+import { selectAll } from 'css-select';
+import { textContent } from 'domutils';
 import { z } from 'zod';
 import { requireThat } from './contracts.mjs';
 
@@ -12,9 +15,9 @@ const palette = z.strictObject({ site_id: z.number().int().positive().safe(), si
 // Only the declaration emitted by Site Styles is observed, never the cascade.
 export function emittedPaletteDeclaration(html, property) {
   requireThat(token.test(property), 'PALETTE_SCHEMA', 'Use one supported CSS token.');
-  const styles = load(html)('style#mrn-site-colors-vars');
+  const styles = selectAll('style#mrn-site-colors-vars', parse(html, { treeAdapter }));
   if (styles.length !== 1) return null;
-  const body = /^\s*:root\s*\{([^{}]*)\}\s*$/u.exec(styles.text())?.[1];
+  const body = /^\s*:root\s*\{([^{}]*)\}\s*$/u.exec(textContent(styles[0]))?.[1];
   if (body === undefined) return null;
   const matches = body.split(';').map(declaration => declaration.split(':').map(field => field.trim()))
     .filter(fields => fields.length === 2 && fields[0] === property);

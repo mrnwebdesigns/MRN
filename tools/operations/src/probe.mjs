@@ -1,14 +1,17 @@
 import https from 'node:https';
 import { lookup } from 'node:dns/promises';
 import ipaddr from 'ipaddr.js';
-import { load } from 'cheerio';
+import { parse, parseFragment } from 'parse5';
+import { adapter as treeAdapter } from 'parse5-htmlparser2-tree-adapter';
+import { selectAll } from 'css-select';
+import { textContent } from 'domutils';
 import { requireThat, digest } from './contracts.mjs';
 import { emittedPaletteDeclaration } from './configuration.mjs';
 
 export function publicAddress(address) {
   try { const parsed = ipaddr.process(address); return parsed.range() === 'unicast'; } catch { return false; }
 }
-export const htmlContentText = html => load(html, null, false).root().text().replace(/\s+/gu, ' ').trim();
+export const htmlContentText = html => textContent(parseFragment(html, { treeAdapter })).replace(/\s+/gu, ' ').trim();
 export function responseEvidence(url, status, body, timing, { references = [], checkRest = false, contentAssertions = [], paletteProperty } = {}) {
   const html = body.toString('utf8');
   const linked = [...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)\s*=\s*["']([^"']+)["']/gi)].map(m => { try { return new URL(m[1], url).href; } catch { return ''; } });
@@ -29,10 +32,10 @@ export function responseEvidence(url, status, body, timing, { references = [], c
   if (contentAssertions.length) {
     requireThat(contentAssertions.length <= 3 && contentAssertions.every(a => typeof a.selector === 'string' && a.selector.length <= 256
       && typeof a.expectedText === 'string' && Buffer.byteLength(a.expectedText) <= 8192), 'CONTENT_RENDER_ASSERTION', 'Use bounded qualified rendering assertions.');
-    const document = load(html);
+    const document = parse(html, { treeAdapter });
     result.contentAssertions = contentAssertions.map(a => {
-      const nodes = document(a.selector);
-      return { selector: a.selector, matches: nodes.length, passed: nodes.length === 1 && nodes.text().replace(/\s+/gu, ' ').trim() === a.expectedText };
+      const nodes = selectAll(a.selector, document);
+      return { selector: a.selector, matches: nodes.length, passed: nodes.length === 1 && textContent(nodes[0]).replace(/\s+/gu, ' ').trim() === a.expectedText };
     });
   }
   if (paletteProperty) result.paletteDeclaration = status === 200 ? emittedPaletteDeclaration(html, paletteProperty) : null;

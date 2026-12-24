@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setup, actor } from './helpers.mjs';
-import { responseEvidence } from '../src/probe.mjs';
+import { htmlContentText, responseEvidence } from '../src/probe.mjs';
 import { OpsError } from '../src/contracts.mjs';
 import { toolNames } from '../src/mainwp.mjs';
 import { response } from './fixtures/mainwp.mjs';
@@ -9,6 +9,19 @@ import { response } from './fixtures/mainwp.mjs';
 const html = '<html lang="en"><head><title>Website</title><link href="/site.css"></head><body><form></form></body></html>';
 const rest = '{"namespaces":["wp/v2"],"routes":{"/wp/v2":{}}}';
 const measure = (url, body, status = 200, options) => responseEvidence(url, status, Buffer.from(body), { ttfbMs: 100, totalMs: 150 }, options);
+test('editorial verification reads nested text and requires one exact rendered match', () => {
+  const nested = '<span>'.repeat(4300) + 'Reviewed &amp; é雪' + '</span>'.repeat(4300);
+  const target = '<main><div class="mrn-native-acf-copy">' + nested + '</div></main>';
+  const check = html => measure('https://child.fixture.example.invalid/', html, 200, {
+    contentAssertions: [{ selector: 'main .mrn-native-acf-copy', expectedText: 'Reviewed & é雪' }]
+  }).contentAssertions[0];
+  assert.equal(htmlContentText(nested), 'Reviewed & é雪');
+  assert.equal(check(target).passed, true);
+  assert.equal(check(target + target).passed, false);
+  assert.equal(check('<main>Reviewed &amp; é雪</main>').passed, false);
+  assert.equal(check(target.replace('Reviewed', 'Other')).passed, false);
+});
+
 const inspect = f => f.service.inspect(actor, { website: 'example' });
 const unavailable = 'Ability execution failed: mrn_mainwp_stack_report_unavailable - The child site did not return an MRN stack runtime report.';
 function runtimeFailure(f, message = unavailable, qualification = {}) {
