@@ -11,7 +11,7 @@ import { Worker } from 'node:worker_threads';
 import https from 'node:https';
 import { digest } from '../../src/contracts.mjs';
 import { delegationCanonical } from '../../src/delegation.mjs';
-import { ProtectedContentQa, contentQaPolicySchema } from '../../src/content-qa.mjs';
+import { ProtectedContentQa, contentQaPolicySchema, managementBrowserEvidence } from '../../src/content-qa.mjs';
 import { ContentWorkflow } from '../../src/content-workflow.mjs';
 import { responseEvidence } from '../../src/probe.mjs';
 import { payload, toolNames } from '../../src/mainwp.mjs';
@@ -381,7 +381,7 @@ export async function nativeEditorialFixture({ privateDirectory, certificate, ru
     assert.equal(createPublicKey(key).export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64'), publicKeyBase64);
     const bytes = Buffer.from(delegationCanonical(claims));
     const envelope = { key_id: keyId, payload_base64: bytes.toString('base64'), signature_base64: sign(null, Buffer.concat([Buffer.from(acf ? 'mrn-content-management-qa-v1:' : 'mrn-content-qa-v1:'), bytes]), key).toString('base64') };
-    return { status: 'qualified', ...qa.verifyReceipt(envelope, request, ticket.runId, digest(run.report)), ...(acf ? { reportSha256: digest(run.report) } : {}) };
+    return { status: 'qualified', ...qa.verifyReceipt(envelope, request, ticket.runId, digest(run.report)), ...(acf ? managementBrowserEvidence(run.report, request, run.evidence) : {}) };
   };
   }
   const seopressRecoveryBaseline = seopress && process.env.MRN_EDITORIAL_PREVIEW_ONLY !== '1'

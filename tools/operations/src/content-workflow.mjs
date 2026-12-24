@@ -62,6 +62,13 @@ async function bindPrivateAcfPreview({ session, actor, attemptId, preview, read,
   });
 }
 
+// The operation UUID supplies fresh entropy. Neither OAuth subject nor email
+// leaves the gateway in the QA request ID.
+function acfRequestId(op) {
+  requireThat(typeof op.requestedBy === 'string' && op.requestedBy && op.id, 'QA_CONTEXT', 'Missing ACF requester.');
+  return delegationDigest({ purpose: 'mrn-acf-browser-request-v1', operation_id: op.id, requester: op.requestedBy }).slice(0, 32);
+}
+
 export class ContentWorkflow {
   constructor(service, { qa, delay = pause, originalAcf = null }) {
     Object.assign(this, { service, qa, delay });
@@ -194,7 +201,22 @@ export class ContentWorkflow {
     requireThat(op.qaRequest && op.qaProof && op.qaTicket, 'CONTENT_QA_REQUIRED', 'This content plan has no verified protected QA evidence.');
     this.qa.qualifyRequest(op.qaRequest);
     requireThat(op.plan.provider.expires_at * 1000 > Date.now(), 'PLAN_EXPIRED', 'The prepared content proposal expired.');
-    return this.qa.verifyReceipt(op.qaProof.envelope, op.qaRequest, op.qaTicket.runId, op.qaProof.reportSha256);
+    const proof = this.qa.verifyReceipt(op.qaProof.envelope, op.qaRequest, op.qaTicket.runId, op.qaProof.reportSha256);
+    if (op.plan.adapter === 'content-management-v1' || op.qaRequest.kind === 'content-management') {
+      const { provider: review, migration, read, preview } = op.plan;
+      requireThat(op.plan.adapter === 'content-management-v1' && op.qaRequest.kind === 'content-management'
+        && preview.idempotency_key === op.id && review.site_url === op.target.url
+        && contentSame(op.qaRequest, managementQaInput({ review, migration, read }, preview, acfRequestId(op))),
+      'QA_CONTEXT', 'The ACF receipt must belong to this requester and exact MCP operation.');
+      if (read.snapshot.core.post_status === 'publish') {
+        const binding = op.qaProof.acfBrowser;
+        requireThat(binding?.requestSha256 === delegationDigest(op.qaRequest)
+          && binding.reportSha256 === proof.claims.qa_report_sha256 && /^[a-f0-9]{64}$/.test(binding.browserSha256)
+          && contentSame(binding, op.plan.acfBrowser),
+        'QA_BROWSER_BINDING', 'The published edit needs browser evidence for this request.');
+      }
+    }
+    return proof;
   }
   async qualify(actor, op) {
     const s = this.service, authorize = this.authorize(actor, op.target); let session;
@@ -208,7 +230,9 @@ export class ContentWorkflow {
         await this.delay(10000);
       }
       requireThat(proof?.status === 'qualified', 'QA_PENDING', 'No fresh protected content receipt was produced before the plan expired.');
-      op.qaProof = proof; this.proof(op); await authorize();
+      op.qaProof = proof;
+      if (op.qaRequest.kind === 'content-management' && proof.acfBrowser) op.plan.acfBrowser = { ...proof.acfBrowser };
+      this.proof(op); await authorize();
       session = await s.session(actor, op.target, 'content', op.id);
       if (s.editorialSurface) session.allowSync = false;
       await this.fresh(session, op);
@@ -372,7 +396,7 @@ export class ContentWorkflow {
         'CONTENT_ROLLBACK', 'The inverse did not preserve the exact original core and ACF values, definitions and runtime.');
       op.plan = { kind: 'content', adapter: 'content-management-v1', description: input.reason, provider: plan, migration,
         read: evidence.read, preview, acfPath: patch.path, requestedValueNormalized: false };
-      op.qaRequest = this.qa.qualifyRequest(managementQaInput({ review: plan, migration, read: evidence.read }, preview, randomUUID().replaceAll('-', '')));
+      op.qaRequest = this.qa.qualifyRequest(managementQaInput({ review: plan, migration, read: evidence.read }, preview, acfRequestId(op)));
       op.status = 'qualifying'; s.store.save(op);
       const job = this.qualify(actor, op).finally(() => s.jobs.delete(op.id)); s.jobs.set(op.id, job);
     } catch (error) {
@@ -422,6 +446,7 @@ export class ContentWorkflow {
     return { providerOperationId: p.operation_id, snapshotSha256: after.read.snapshot_sha256, candidateSha256: p.candidate_sha256,
       backupVerified: true, contentSnapshotVerified: true, unrelatedMetadataVerified: true, publicHtmlContentVerified: !draft,
       ...(draft ? { draftReadbackVerified: true } : { publicVerificationMethod: 'exact-selector-html-text' }),
+      ...(op.plan.acfBrowser ? { isolatedBrowserSha256: op.plan.acfBrowser.browserSha256 } : {}),
       liveBrowserVerified: false, qaReportSha256: op.qaProof.claims.qa_report_sha256,
       migration: p.migration_artifact, rollbackAvailable: state.rollback_available };
   }

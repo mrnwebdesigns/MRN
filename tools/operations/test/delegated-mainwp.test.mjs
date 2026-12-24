@@ -1,17 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, randomUUID, verify } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, lstatSync, realpathSync } from 'node:fs';
 import { loadConfig } from '../src/config.mjs';
 import { contentQaFixture } from './fixtures/content.mjs';
 import { toolNames } from '../src/mainwp.mjs';
 import { ContentWorkflow } from '../src/content-workflow.mjs';
 import { managementCandidate, managementCandidateHash } from '../src/content-management-contract.mjs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { managementBrowserEvidence } from '../src/content-qa.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:net';
 import { exportJWK, generateKeyPair, createLocalJWKSet, SignJWT } from 'jose';
-import { IdentitySigner, delegationDigest, delegationPrefix } from '../src/delegation.mjs';
+import { IdentitySigner, delegationCanonical, delegationDigest, delegationPrefix } from '../src/delegation.mjs';
 import { DelegatedMainwpClient, delegationTools, qualificationQueueTool } from '../src/delegated-mainwp.mjs';
 import { Store } from '../src/store.mjs';
 import { accessRegistry } from './fixtures/access-registry.mjs';
@@ -637,25 +640,31 @@ test('active Workspace admission composes OAuth, signed delegated checks and loc
 
 // Exercise the stateless HTTP handler, signed requester and receipt path. The
 // disposable provider is a test double. Stop deliberately at protected QA.
-test('two active Workspace staff read and prepare ACF over HTTP MCP, then revocation is immediate', async t => {
+async function workspaceAcfHttp(t, child) {
   const reservation = createServer();
   await new Promise(done => reservation.listen(0, '127.0.0.1', done));
   const port = reservation.address().port; await new Promise(done => reservation.close(done));
   const url = 'http://127.0.0.1:' + port + '/mcp';
   const { f, local, token, editorConfig, keys } = await workspaceFixture(t, url.replace('http:', 'https:'));
   const { read, review: { target }, migration: { request: { acf_patches: [patch] } } } =
-    JSON.parse(readFileSync(new URL('./fixtures/content-management-v1.json', import.meta.url))).cases[0];
-  const snapshot = read.snapshot, site = { id: 1, url: local.state.url, status: 'connected' };
+    child?.sample ?? JSON.parse(readFileSync(new URL('./fixtures/content-management-v1.json', import.meta.url))).cases[0];
+  if (child) local.registryData.websites[0].environments[0].url = child.profile.site_url;
+  const snapshot = read.snapshot, site = { id: 1, url: child?.profile.site_url ?? local.state.url, status: 'connected' };
   Object.assign(snapshot, { site_id: site.id, site_url: site.url });
   read.snapshot_sha256 = delegationDigest(snapshot);
-  const providerSource = Object.fromEntries(['child/content-acf.php', 'child/content-fields.php', 'child/content-records.php',
+  const providerSource = child?.profile.provider_source ?? Object.fromEntries(['child/content-acf.php', 'child/content-fields.php', 'child/content-records.php',
     'includes/class-mrn-mainwp-content-management.php', 'includes/class-mrn-mainwp-content-source.php', 'release-source.json']
     .map(k => [k, 'a'.repeat(64)]));
   const context = delegationDigest({ adapter: 'content-management-v1', runtime: snapshot.runtime,
     acf_definitions: snapshot.acf_definitions, source: providerSource });
   const profile = { sha256: context, runtime_url: 'https://mrn-qa.internal:9443', runtime_context_sha256: context };
   const { policy, qa } = contentQaFixture();
-  policy.profiles = [{ siteUrl: site.url, profile, targets: [{ target, selector: '.fixture', acfPath: patch.path, providerSource }] }];
+  if (child) {
+    assert.deepEqual(profile, child.profile.descriptor);
+    assert.deepEqual(patch.path, child.profile.acf_path);
+    assert.deepEqual(target, child.profile.target);
+  }
+  policy.profiles = [{ siteUrl: site.url, profile, targets: [{ target, selector: child?.profile.selector ?? '.fixture', acfPath: patch.path, providerSource }] }];
   local.registryData.websites[0].environments[0].backup = 'mainwp-native';
   const { registry, config } = editorConfig(policy);
   assert.deepEqual(registry.loadPolicy(), { version: 1, members: [], emailDomains: [] });
@@ -692,7 +701,7 @@ test('two active Workspace staff read and prepare ACF over HTTP MCP, then revoca
   const pending = new Map();
   qa.dispatch = async request => {
     const wait = Promise.withResolvers();
-    pending.set(request.preview.idempotency_key, wait);
+    pending.set(request.preview.idempotency_key, { ...wait, request: structuredClone(request) });
     return wait.promise;
   };
   const server = createHttpServer({ service, authenticate: createAuthenticator(config.auth, keys, verifyStaff),
@@ -711,7 +720,12 @@ test('two active Workspace staff read and prepare ACF over HTTP MCP, then revoca
   t.after(() => audit.close());
   const page = { website: 'example', kind: 'pages', recordId: target.post_id };
   const edit = { website: 'example', target, acfPatch: patch, expectedSnapshotSha256: read.snapshot_sha256,
-    reason: 'Fixture-only ACF preview', requestKey: 'same-logical-key' };
+    reason: child?.sample.preview.reason ?? 'Fixture-only ACF preview', requestKey: 'same-logical-key' };
+  return { f, local, token, registry, service, call, page, edit, audit, snapshot, migrations, pending, patch };
+}
+
+test('two active Workspace staff read and prepare ACF over HTTP MCP, then revocation is immediate', async t => {
+  const { f, local, token, registry, service, call, page, edit, audit, snapshot, migrations, pending, patch } = await workspaceAcfHttp(t);
   const tokens = [];
   for (const id of ['123', '456']) {
     const person = f.actor(id), reader = await token(id);
@@ -751,4 +765,108 @@ test('two active Workspace staff read and prepare ACF over HTTP MCP, then revoca
   assert.ok(f.state.dispatched.every(x => ['mainwp/get-site-v1', 'mrn-mainwp/read-content-record-v1',
     'mrn-mainwp/preview-content-edit-v1', 'mrn-mainwp/get-content-edit-migration-v1'].includes(x.ability)));
   assert.deepEqual(registry.loadPolicy().members, []);
+});
+
+// Only the private runner supplies this fixture. The two input files pin the
+// synthetic Child data. The old plan, requester and request ID are never reused.
+const samplePath = process.env.MRN_DISPOSABLE_ACF_BROWSER_INPUT;
+const enrollmentPath = process.env.MRN_DISPOSABLE_ACF_BROWSER_ENROLLMENT;
+test('pinned Child MCP browser handoff', { skip: !samplePath && !enrollmentPath }, async t => {
+  let stage = 'custody';
+  try {
+    const dir = dirname(samplePath);
+    assert.equal(dirname(enrollmentPath), dir);
+    const owned = (path, mode) => {
+      assert.equal(realpathSync(path), path);
+      const stat = lstatSync(path);
+      assert.equal(stat.uid, process.getuid());
+      assert.equal(stat.mode & 0o7777, mode);
+      return stat;
+    };
+    assert.ok(owned(dir, 0o700).isDirectory());
+    const load = (path, pin) => {
+      const stat = owned(path, 0o600);
+      assert.ok(stat.isFile() && stat.nlink === 1 && stat.size <= 262144);
+      const bytes = readFileSync(path);
+      assert.equal(digest(bytes), pin);
+      return JSON.parse(bytes);
+    };
+    const sample = load(samplePath, '1ae6929ebfd6b34ad4fd61d051e8d0912c9b7cc4d5717bedb9fa6a067c5c55b2');
+    const [profile] = load(enrollmentPath, '25003c313c6e23e42c2494f93db48c9fdbebe1aeb14564c8f7bc49d9d8cf6fb5').profiles;
+    stage = 'workspace';
+    const { f, local, token, service, call, page, edit, audit, migrations, pending } = await workspaceAcfHttp(t, { sample, profile });
+    const actor = f.actor('123'), reader = await token('123');
+    const writer = await token('123', { scope: 'mrn:operations mrn:operations:write' });
+    stage = 'permissions';
+    const record = await call(reader, 'read_website_content', page);
+    assert.deepEqual(record.acf.values, sample.read.snapshot.acf_values);
+    assert.equal((await call(reader, 'prepare_content_edit', edit)).error.code, 'INSUFFICIENT_SCOPE');
+    assert.equal(pending.size, 0);
+    stage = 'preview';
+    const preview = await call(writer, 'prepare_content_edit', edit);
+    assert.equal(preview.status, 'qualifying');
+    assert.equal(preview.requestedBy, actor.subject);
+    assert.equal(pending.size, 1);
+    const task = pending.get(preview.id);
+    const op = local.store.get(preview.id);
+    assert.equal(op.status, 'qualifying');
+    assert.ok(!op.qaProof && !op.qaTicket && !service.writesEnabled);
+    stage = 'binding';
+    const { request } = task;
+    assert.deepEqual(request, op.qaRequest);
+    assert.equal(request.preview.idempotency_key, op.id);
+    assert.equal(op.requestedBy, actor.subject);
+    assert.equal(request.request_id, delegationDigest({ purpose: 'mrn-acf-browser-request-v1',
+      operation_id: op.id, requester: op.requestedBy }).slice(0, 32));
+    assert.notEqual(request.review.operation_id, sample.review.operation_id);
+    assert.notEqual(request.request_id, sample.request_id);
+    assert.deepEqual(request.read, sample.read);
+    assert.deepEqual(request.review.candidate_snapshot, sample.review.candidate_snapshot);
+    assert.deepEqual(request.review.profile, profile.descriptor);
+    assert.deepEqual(migrations.get(request.review.operation_id), { subject: actor.subject, migration: request.migration, idempotency_key: op.id });
+    stage = 'attribution';
+    const rows = audit.prepare('SELECT * FROM audit WHERE operation=?').all(op.id);
+    assert.ok(rows.some(r => r.event === 'mainwp:' + toolNames.editPreview && r.outcome === 'returned'));
+    assert.ok(rows.every(r => r.subject === actor.subject && JSON.parse(r.identity).googleSubject === actor.googleSubject));
+    assert.ok(f.state.dispatched.every(x => x.person.oauth_subject === actor.subject && [
+      'mainwp/get-site-v1', 'mrn-mainwp/read-content-record-v1', 'mrn-mainwp/preview-content-edit-v1',
+      'mrn-mainwp/get-content-edit-migration-v1'].includes(x.ability)));
+    stage = 'output';
+    const bytes = Buffer.from(delegationCanonical(request));
+    assert.ok(bytes.length <= 48000 && owned(dir, 0o700).isDirectory());
+    const write = (name, data) => writeFileSync(join(dir, name), data, { mode: 0o600, flag: 'wx' });
+    write('request.json', bytes);
+    write('request.ready', digest(bytes));
+    if (process.env.MRN_DISPOSABLE_ACF_BROWSER_WAIT === '1') {
+      stage = 'browser-response';
+      const deadline = Math.min(Date.now() + 850000, request.review.expires_at * 1000);
+      while (!existsSync(join(dir, 'browser.ready')) && Date.now() < deadline) await delay(500);
+      assert.ok(Date.now() < deadline);
+      const read = (name, limit) => {
+        const path = join(dir, name), stat = owned(path, 0o600);
+        assert.ok(stat.isFile() && stat.nlink === 1 && stat.size <= limit);
+        return readFileSync(path);
+      };
+      const report = read('result/qa.md', 1048576), evidence = JSON.parse(read('result/qualification.json', 16384));
+      assert.ok(read('result/request.json', 48000).equals(bytes));
+      const bound = managementBrowserEvidence(report, local.store.get(op.id).qaRequest, evidence);
+      assert.equal(bound.acfBrowser.browserSha256, read('browser.ready', 64).toString());
+      assert.equal(bound.acfBrowser.requestSha256, digest(bytes));
+      assert.throws(() => managementBrowserEvidence(report, { ...request, request_id: 'f'.repeat(32) }, evidence),
+        { code: 'QA_BROWSER_BINDING' });
+      write('browser.match', delegationCanonical(bound.acfBrowser));
+    }
+    // A preview plus browser measurements is never sufficient authority to write.
+    stage = 'unsigned-denial';
+    task.reject(new Error('No protected QA receipt in the disposable handoff'));
+    await service.jobs.get(preview.id);
+    const denied = local.store.get(preview.id);
+    assert.equal(denied.status, 'blocked');
+    assert.ok(!denied.qaProof && !denied.qaTicket && !service.writesEnabled);
+    const active = await token('123', { scope: 'mrn:operations mrn:operations:write' });
+    assert.equal((await call(active, 'execute_operation', { operationId: preview.id })).error.code, 'WRITES_DISABLED');
+    write('unsigned.denied', digest(bytes));
+  } catch {
+    throw new Error('Disposable MCP handoff refused at ' + stage);
+  }
 });

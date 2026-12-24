@@ -105,7 +105,9 @@ function managed(t, { draft = false, admitDraft = draft, completeMetaFingerprint
       qa_report_sha256: reportSha256, engine_commit: q.policy.engineCommit, runtime_url: p.profile.runtime_url,
       runtime_context_sha256: hash, profile_sha256: hash, affected_paths: p.affected_paths, migration_artifact_sha256: p.migration_artifact.sha256 };
     const envelope = q.envelope(claims, { prefix: 'mrn-content-management-qa-v1:' });
-    return { status: 'qualified', ...q.qa.verifyReceipt(envelope, request, ticket.runId, reportSha256), reportSha256 };
+    return { status: 'qualified', ...q.qa.verifyReceipt(envelope, request, ticket.runId, reportSha256), reportSha256,
+      ...(!draft && !state.missingBrowser && { acfBrowser: { requestSha256: delegationDigest(request),
+        browserSha256: digest('unit fixture observations'), reportSha256 } }) };
   };
   const publicProbe = f.service.publicProbe;
   f.service.publicProbe = async (url, authorize, options) => {
@@ -122,6 +124,24 @@ function managed(t, { draft = false, admitDraft = draft, completeMetaFingerprint
   };
   return { ...f, mainwpState: f.state, state, initial, leaf, recordTarget, prepare };
 }
+
+test('ACF proof refuses a different requester, plan, operation or missing browser evidence', async t => {
+  const f = managed(t);
+  const prepared = await f.prepare();
+  assert.equal(prepared.status, 'prepared', JSON.stringify(prepared.error));
+  const op = f.store.get(prepared.id), prove = value => f.service.contentWorkflow.proof(value);
+  assert.equal(prove(op).claims.qa_report_sha256, op.plan.acfBrowser.reportSha256);
+  for (const alter of [v => v.requestedBy += '-other', v => v.id = randomUUID(), v => v.plan.preview.reason += '-other',
+    v => v.plan.provider.digest = '0'.repeat(64), v => v.plan.acfBrowser.browserSha256 = '0'.repeat(64),
+    v => delete v.qaProof.acfBrowser, v => v.qaProof.acfBrowser.requestSha256 = '0'.repeat(64)]) {
+    const changed = structuredClone(op); alter(changed);
+    assert.throws(() => prove(changed));
+  }
+  f.state.missingBrowser = true;
+  const denied = await f.prepare('browser-omitted');
+  assert.equal(denied.status, 'blocked'); assert.equal(denied.error.code, 'QA_BROWSER_BINDING');
+  assert.equal(f.mainwpState.backups, 0);
+});
 
 test('typed ACF unit lifecycle shares approval, backup, complete readback, rendering and separately guarded inverse', async t => {
   const f = managed(t), inspected = await f.service.inspectContent(person, { website: 'example', target: f.recordTarget });

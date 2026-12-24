@@ -314,9 +314,9 @@ export class ProtectedContentQa extends ProtectedCodeQa {
     requireThat(matches.length === 1 && !matches[0].expired && Number.isSafeInteger(matches[0].id) && matches[0].size_in_bytes <= 65536
       && matches[0].workflow_run?.id === ticket.runId && matches[0].workflow_run?.head_sha === ticket.workflowCommit,
     'QA_ARTIFACT', 'The protected qualification artifact is missing, expired or mismatched.');
-    const reportSha256 = managementReportFromZip(await api.artifact(matches[0].id), request);
+    const verified = managementArtifactFromZip(await api.artifact(matches[0].id), request);
     const envelope = receiptFromZip(await api.artifact(status.artifactId));
-    return { status: 'qualified', ...this.verifyReceipt(envelope, request, ticket.runId, reportSha256), reportSha256, url: ticket.url };
+    return { status: 'qualified', ...this.verifyReceipt(envelope, request, ticket.runId, verified.reportSha256), ...verified, url: ticket.url };
   }
 }
 
@@ -325,6 +325,33 @@ export class ProtectedContentQa extends ProtectedCodeQa {
 // inflation is admitted. The report hash comes from this independently scoped
 // run artifact, never from unverified receipt claims.
 export function managementReportFromZip(zip, request) {
+  return managementArtifactFromZip(zip, request).reportSha256;
+}
+
+// Both the protected download and disposable native pipeline use the same
+// binding. This parses evidence only. verifyReceipt authenticates the report.
+export function managementBrowserEvidence(report, request, evidence) {
+  const check = ok => requireThat(ok, 'QA_BROWSER_BINDING', 'The isolated browser result does not match this ACF edit.');
+  check(Buffer.isBuffer(report) && report.length > 0 && report.length <= 1048576 && request.kind === 'content-management');
+  const reportSha256 = digest(report), requestSha256 = delegationDigest(request);
+  check(evidence?.schema === 2 && evidence.request_sha256 === requestSha256 && evidence.qa_report_sha256 === reportSha256
+    && evidence.candidate_sha256 === request.review.candidate_sha256 && evidence.isolation_verified === true
+    && evidence.snapshot_verified === true && evidence.sanitization_verified === true && evidence.parity_http_verified === true);
+  const text = report.toString('utf8');
+  const markers = text.match(/^MRN-ACF-browser-v1 /gm) ?? [], lines = text.match(/^ACF browser checks passed /gm) ?? [];
+  if (request.read.snapshot.core.post_status === 'draft') {
+    check(!markers.length && !lines.length && evidence.draft_readback_verified === true && evidence.render_verified === false);
+    return { reportSha256 };
+  }
+  const browserSha256 = text.match(/\nMRN-ACF-browser-v1 [0-9a-f]{64} ([0-9a-f]{64})\n$/)?.[1];
+  check(request.read.snapshot.core.post_status === 'publish' && evidence.render_verified === true
+    && markers.length === 1 && lines.length === 1 && browserSha256
+    && text.endsWith('\nACF browser checks passed for the baseline, edited page and restored page (SHA-256 ' + browserSha256
+      + ').\nMRN-ACF-browser-v1 ' + requestSha256 + ' ' + browserSha256 + '\n'));
+  return { reportSha256, acfBrowser: { requestSha256, browserSha256, reportSha256 } };
+}
+
+function managementArtifactFromZip(zip, request) {
   const limits = { 'qa.md': 1024 * 1024, 'qualification.json': 16384, 'request.json': 48000 };
   const check = condition => requireThat(condition, 'QA_ARCHIVE', 'Invalid bounded management qualification archive.');
   check(Buffer.isBuffer(zip) && zip.length >= 100 && zip.length <= 65536);
@@ -357,5 +384,8 @@ export function managementReportFromZip(zip, request) {
   check(cursor === end); ranges.sort((a, b) => a.offset - b.offset); check(ranges[0].offset === 0);
   for (let index = 0; index < ranges.length; index++) check(ranges[index].end <= (ranges[index + 1]?.offset ?? directory));
   check(files['request.json'].equals(Buffer.from(delegationCanonical(request))));
-  return digest(files['qa.md']);
+  let evidence;
+  try { evidence = JSON.parse(files['qualification.json']); } catch { check(false); }
+  check(files['qualification.json'].equals(Buffer.from(delegationCanonical(evidence) + '\n')));
+  return managementBrowserEvidence(files['qa.md'], request, evidence);
 }

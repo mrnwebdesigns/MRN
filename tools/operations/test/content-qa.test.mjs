@@ -37,7 +37,7 @@ function managementUnit() {
   const request = managementQaInput({ review, read, migration }, preview, '1'.repeat(32));
   const policy = contentQaPolicySchema.parse({ ...legacy.policy, profiles: [{ siteUrl: preview.site_url, profile: descriptor,
     targets: [{ target: review.target, selector: '.unit-acf-copy', acfPath: path, providerSource: source }] }] });
-  const reportSha256 = digest('Unit fixture report; no native QA claim');
+  const reportSha256 = digest(unitBrowser(request).body);
   const claims = { ...vector.qa_claims, issued_at: Math.floor(Date.now() / 1000), expires_at: review.expires_at,
     receipt_id: digest('7:1:' + request.request_id).slice(0, 32), site_id: review.site_id, site_url: review.site_url, target: review.target,
     before_sha256: review.before_sha256, candidate_sha256: review.candidate_sha256, plan_digest: review.digest,
@@ -59,6 +59,17 @@ test('typed ACF unit qualification binds complete snapshots, one owner-qualified
   }
 });
 
+function unitBrowser(input) {
+  const hash = delegationDigest(input), browser = digest('unit only');
+  const body = 'Unit fixture report\nACF browser checks passed for the baseline, edited page and restored page (SHA-256 '
+    + browser + ').\nMRN-ACF-browser-v1 ' + hash + ' ' + browser + '\n';
+  const bytes = (text, request = input) => ({ 'qa.md': text, 'request.json': delegationCanonical(request),
+    'qualification.json': delegationCanonical({ schema: 2, request_sha256: delegationDigest(request), qa_report_sha256: digest(text),
+      candidate_sha256: request.review.candidate_sha256, isolation_verified: true, snapshot_verified: true,
+      sanitization_verified: true, parity_http_verified: true, render_verified: true }) + '\n' });
+  return { body, bytes, hash, browser };
+}
+
 function archive(members) {
   const locals = [], central = []; let offset = 0;
   for (const [name, input] of Object.entries(members)) {
@@ -73,7 +84,12 @@ function archive(members) {
   return Buffer.concat([...locals, directory, end]);
 }
 test('management report identity comes from exact bounded qualification archive bytes', () => {
-  const f = managementUnit(), members = { 'qa.md': 'Unit fixture report', 'qualification.json': '{}', 'request.json': delegationCanonical(f.request) };
+  const f = managementUnit(), { body, bytes, hash, browser } = unitBrowser(f.request);
+  const members = bytes(body);
+  for (const text of ['old unsigned summary',body + body,body.replace(browser, '0'.repeat(64)),body.replace(hash,'a'.repeat(64))])
+    assert.throws(() => managementReportFromZip(archive(bytes(text)), f.request), { code: 'QA_BROWSER_BINDING' });
+  const foreign = { ...f.request, request_id: 'b'.repeat(32) };
+  assert.throws(() => managementReportFromZip(archive(bytes(body, foreign)), foreign), { code: 'QA_BROWSER_BINDING' });
   assert.equal(managementReportFromZip(archive(members), f.request), digest(members['qa.md']));
   for (const changed of [{ ...members, 'request.json': '{}' }, { ...members, 'qa.md': 'x'.repeat(1024 * 1024 + 1) },
     { ...members, '../qa.md': members['qa.md'] }, { ...members, 'qualification.json': '' }])
@@ -94,10 +110,14 @@ test('protected management receipt verifies exact run and independently download
     return { total_count: 2, artifacts: ['receipt', 'qualification'].map((name, i) => ({ id: i + 11, name: `${name}-7-1`, expired: false,
       size_in_bytes: 30000, workflow_run: { id: 7, head_sha: state.badArtifact && name === 'qualification' ? '0'.repeat(40) : ticket.workflowCommit } })) };
   };
-  api.artifact = async id => id === 11 ? archive({ 'receipt.json': JSON.stringify(f.envelope) }) : archive({
-    'qa.md': state.badReport ? 'Substituted report' : 'Unit fixture report; no native QA claim', 'qualification.json': '{}', 'request.json': delegationCanonical(f.request) });
+  const { body, bytes } = unitBrowser(f.request);
+  api.artifact = async id => id === 11 ? archive({ 'receipt.json': JSON.stringify(f.envelope) })
+    : archive(bytes(state.badReport ? 'Substituted report' + body : body));
   f.qa.github = { repositories: { [repository]: 99 }, scoped: async () => api };
-  assert.equal((await f.qa.receipt(ticket, f.request, async () => {})).reportSha256, f.reportSha256);
+  const proof = await f.qa.receipt(ticket, f.request, async () => {});
+  assert.equal(proof.reportSha256, f.reportSha256);
+  assert.equal(proof.acfBrowser.requestSha256, delegationDigest(f.request));
+  assert.equal(proof.acfBrowser.reportSha256, proof.claims.qa_report_sha256);
   for (const [flag, code] of [['badRun', 'QA_PROVENANCE'], ['badArtifact', 'QA_ARTIFACT'], ['badReport', 'QA_PROVENANCE']]) {
     state[flag] = true; await assert.rejects(() => f.qa.receipt(ticket, f.request, async () => {}), { code }); state[flag] = false;
   }
