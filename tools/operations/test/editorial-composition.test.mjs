@@ -74,7 +74,7 @@ test('optional SEO runtime keeps every original source value and exact separatel
   const source=files[protectedQa?'protected-editorial-sources.json':'editorial-sources.json'];
   assert.deepEqual(Object.fromEntries(entries),{provider:source.provider.commit,runner:source.runner.commit,
    transport:source.transport.commit,runtimeTransport:files['protected-editorial-sources.json'].transport.commit,
-   runtimeProvider:'db210b66b13bdd708e75258431f2f0dcf22d6441',runtimeRunner:protectedQa?'dbe30806debd98468dade6884242d7cb63db737f':runtime.runner.commit,providerFixture:fixture.commit});
+   runtimeProvider:'db210b66b13bdd708e75258431f2f0dcf22d6441',runtimeRunner:protectedQa?'f38ee8360a9719c537b294d5c6feefd1ce614558':runtime.runner.commit,providerFixture:fixture.commit});
  }
  for(const mutateRuntime of [r=>{r.runner.commit='f'.repeat(40);},r=>{r.provider.commit='f'.repeat(40);},
   r=>{r.provider.repository='other/private';},r=>{r.runner.extra=true;},r=>{r.providerFixture.commit='f'.repeat(40);}])

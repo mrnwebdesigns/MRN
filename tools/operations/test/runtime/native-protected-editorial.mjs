@@ -24,7 +24,7 @@ export const nativeFixtureOwnerApproval = Object.freeze({
   workflowSha256:'c80fb3dc53bcadc93e9e574f120e7547350e838bd50a2fcb0455bb9638a51b32',
   environment:'mrn-native-fixture-approval',reviewerId:273106862,
 });
-export const nativeSeopressProtectedRunnerCommit = 'dbe30806debd98468dade6884242d7cb63db737f';
+export const nativeSeopressProtectedRunnerCommit = 'f38ee8360a9719c537b294d5c6feefd1ce614558';
 export function nativeProtectedSeopressRuntimeRunner() {
   assert.match(nativeSeopressProtectedRunnerCommit ?? '', /^[a-f0-9]{40}$/, 'NATIVE_SEOPRESS_RUNNER_UNPINNED');
   return {repository:'mrnwebdesigns/mrn-code-qa-runner',commit:nativeSeopressProtectedRunnerCommit};

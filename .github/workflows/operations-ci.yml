@@ -859,7 +859,7 @@ jobs:
             appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${entry.commit}\n`);
           }
           // This is the qualified main runtime, separate from frozen fixture provenance.
-          const currentRuntime = 'dbe30806debd98468dade6884242d7cb63db737f';
+          const currentRuntime = 'f38ee8360a9719c537b294d5c6feefd1ce614558';
           const acf = process.env.EDITORIAL_ACF ?? 'false';
           const seo = process.env.EDITORIAL_SEOPRESS ?? 'false';
           assert.ok(['true','false'].includes(acf));
