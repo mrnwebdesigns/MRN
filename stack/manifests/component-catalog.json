@@ -1349,7 +1349,7 @@
       "version": "0.3.10"
     },
     {
-      "classification": "development-tool",
+      "classification": "shared-feature",
       "current_distribution": "catalog-only",
       "data": {
         "cron": [],
@@ -1370,18 +1370,18 @@
           "ACF"
         ]
       },
-      "lifecycle": "supported-development",
+      "lifecycle": "supported",
       "name": "MRN Contextual Content Editor",
-      "purpose": "Links editable content to Classic Editor and ACF fields on Platform Dev. Not approved for production or bootstrap.",
+      "purpose": "Optional standalone WordPress plugin for Classic Editor and ACF navigation. No MRN theme or runtime required.",
       "runtime_type": "standard-plugin",
       "slug": "mrn-contextual-content-editor",
       "source": {
         "path": "/Users/khofmeyer/Development/MRN-plugins/mrn-contextual-content-editor",
         "repository": "mrn-contextual-content-editor",
-        "state": "confirmed-independent-development"
+        "state": "confirmed"
       },
-      "target_tier": "development-only",
-      "version": "0.4.13"
+      "target_tier": "optional-shared",
+      "version": "0.4.14"
     },
     {
       "classification": "integration-adapter",

@@ -79,7 +79,7 @@ The machine catalog also records each tracked top-level MU wrapper as its own re
 | --- | ---: | --- | --- | --- |
 | `mrn-template-inspector` | 0.2.7 | Standard bootstrap | Development only | Template and request-context inspection; local-only opener scope retained. |
 | `mrn-dummy-content` | 0.3.2 | Catalog-only; retained for deliberate use | Development only | Development content fixtures; excluded from production bootstrap. |
-| `mrn-contextual-content-editor` | 0.4.13 | Catalog only | Development only | Classic Editor and ACF field navigation on Platform Dev. Upgrade only, no default installation. |
+| `mrn-contextual-content-editor` | 0.4.14 | Catalog only | Optional shared | Standalone Classic Editor and ACF navigation. No default installation; the original 0.4.13 pilot remains Platform-only. |
 | `mrn-comment-management` | 1.3.0 | Standard bootstrap | Maintenance only | Audits and manages comments with administrator-selected role access, additional native email recipients, and confirmed maintenance cleanup. |
 | `mrn-database-retention` | 1.1.2 | Catalog-only; retained for deliberate use | Maintenance only | Allowlisted third-party operational-data retention; existing installations may use the guarded optional-plugin upgrade plan. Defender support remains code-level legacy compatibility and is not a Stack dependency. FluentSMTP policy is transport-provider agnostic during the SendGrid transition. |
 | `mrn-layout-import-export` | 0.1.3 | Standard bootstrap | Maintenance only | ACF builder layout migration. |

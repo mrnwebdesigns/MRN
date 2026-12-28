@@ -297,7 +297,7 @@ class OptionalPluginPlanTests(unittest.TestCase):
             self.build()
 
     def test_editor_pilot_requires_the_dashboard_pilot_release(self):
-        slug = planner.EDITOR_PILOT
+        slug = planner.EDITOR_SLUG
         main = f"{slug}/{slug}.php"
         for path, version in ((self.artifact, "0.4.13"), (self.rollback, "0.1.0")):
             with zipfile.ZipFile(path, "w") as package:
@@ -337,6 +337,34 @@ class OptionalPluginPlanTests(unittest.TestCase):
                 with self.assertRaisesRegex(planner.PlanError, "editor pilot"):
                     planner.validate_site(self.inventory, slug, target, self.generated_at, 900, f"{slug}/{slug}.php")
 
+    def test_standalone_editor_is_an_optional_upgrade_on_an_independent_site(self):
+        slug = planner.EDITOR_SLUG
+        main = f"{slug}/{slug}.php"
+        for path, version in ((self.artifact, "0.4.15"), (self.rollback, "0.4.14")):
+            with zipfile.ZipFile(path, "w") as package:
+                package.writestr(main, f"<?php\n/**\n * Version: {version}\n */\n")
+        release = self.releases["releases"][0]
+        for row in (self.catalog["components"][0], release):
+            row.update(slug=slug, target_tier="optional-shared", version="0.4.15")
+        release["source"]["repository"] = f"mrnwebdesigns/{slug}"
+        release["package"].update(main_file=main, size_bytes=self.artifact.stat().st_size,
+                                  sha256=checksum(self.artifact))
+        site = self.inventory["site"]
+        site["plugin"].update(slug=slug, version="0.4.14", active=False)
+        site["rollback_readiness"].update(version="0.4.14", package_sha256=checksum(self.rollback))
+        self.write_inputs()
+        plan = planner.build_plan(
+            catalog_path=self.catalog_path, releases_path=self.releases_path,
+            inventory_path=self.inventory_path, artifact_path=None, plugin_slug=slug,
+            plan_id="editor-standalone", generated_at=self.generated_at, max_inventory_age_seconds=900,
+        )
+        self.assertEqual("0.17.15", plan["execution_contract"]["minimum_controller_version"])
+        self.assertFalse(plan["site"]["active"])
+        self.assertFalse(plan["execution_contract"]["allow_new_install"])
+        site["plugin"]["installed"] = False
+        with self.assertRaisesRegex(planner.PlanError, "absent"):
+            planner.validate_site(self.inventory, slug, "0.4.15", self.generated_at, 900, main)
+
     def test_refuses_downgrade_or_noop(self):
         self.inventory["site"]["plugin"]["version"] = "1.1.1"
         self.inventory["site"]["rollback_readiness"]["version"] = "1.1.1"
@@ -346,13 +374,14 @@ class OptionalPluginPlanTests(unittest.TestCase):
 
 
 class OptionalReleaseCatalogTests(unittest.TestCase):
-    def test_editor_pilot_stays_development_only_and_out_of_bootstrap(self):
+    def test_editor_is_catalog_only_and_out_of_bootstrap(self):
         manifests = Path(__file__).parents[1] / "manifests"
-        slug = "mrn-contextual-content-editor"
+        slug = planner.EDITOR_SLUG
         catalog = json.loads((manifests / "component-catalog.json").read_text())
         entry = planner.find_entry(catalog, "components", slug, "Component catalog")
-        self.assertEqual("supported-development", entry["lifecycle"])
-        self.assertEqual("development-only", entry["target_tier"])
+        portable = planner.version_tuple(entry["version"], "Editor") >= planner.EDITOR_STANDALONE
+        self.assertEqual("supported" if portable else "supported-development", entry["lifecycle"])
+        self.assertEqual("optional-shared" if portable else "development-only", entry["target_tier"])
         self.assertEqual("catalog-only", entry["current_distribution"])
         self.assertNotIn(slug, (manifests / "plugins.txt").read_text())
         packages = json.loads((manifests / "bootstrap-packages.lock.json").read_text())

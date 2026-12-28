@@ -20,7 +20,10 @@ STACK_DIR = SCRIPT_DIR.parent
 REPOSITORY_ROOT = STACK_DIR.parent
 DEFAULT_CATALOG = STACK_DIR / "manifests" / "component-catalog.json"
 DEFAULT_RELEASES = STACK_DIR / "manifests" / "optional-plugin-releases.json"
-EDITOR_PILOT = "mrn-contextual-content-editor"
+EDITOR_SLUG = "mrn-contextual-content-editor"
+EDITOR_STANDALONE = (0, 4, 14)
+EDITOR_PLATFORM = {"https://platform.mrndev.io", "https://platform.mrndev.io/"}
+EDITOR_PILOT_SHA256 = "59f032fb18cf5e3d783182b28720f8f0bbabafeddf261ddfb4bc331ef8605724"
 PLAN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$")
 SLUG_PATTERN = re.compile(r"^(?:mrn-[a-z0-9-]+|background-video-popout-disabler)$")
 VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
@@ -302,11 +305,11 @@ def validate_site(
     if current_tuple >= target_tuple:
         raise PlanError("An upgrade-only plan requires current_version < target_version")
 
-    if slug == EDITOR_PILOT and (
-        site_url not in {"https://platform.mrndev.io", "https://platform.mrndev.io/"}
-        or (current_version, target_version) != ("0.1.0", "0.4.13")
-    ):
-        raise PlanError("The contextual editor pilot requires Platform Dev 0.1.0 to 0.4.13")
+    if slug == EDITOR_SLUG and current_tuple < EDITOR_STANDALONE:
+        pilot = (current_version, target_version) == ("0.1.0", "0.4.13")
+        transition = current_version == "0.4.13" and target_tuple >= EDITOR_STANDALONE
+        if site_url not in EDITOR_PLATFORM or not (pilot or transition):
+            raise PlanError("Legacy contextual editor pilot packages require Platform Dev")
 
     backup, rollback = validate_readiness(
         site,
@@ -314,6 +317,9 @@ def validate_site(
         current_version,
         rollback_main_file,
     )
+    if (slug == EDITOR_SLUG and current_version == "0.4.13"
+            and rollback["package_sha256"] != EDITOR_PILOT_SHA256):
+        raise PlanError("Unrecognized Platform editor rollback package")
     normalized_site = {
         "site_id": site_id,
         "site_url": site_url,
@@ -377,6 +383,14 @@ def build_plan(
     if (release.get("update_policy") or {}).get("mode") != "upgrade-only":
         raise PlanError("Release registry must require upgrade-only execution")
 
+    minimum_controller = "0.9.9"
+    if plugin_slug == EDITOR_SLUG:
+        standalone = version_tuple(target_version, "Editor release") >= EDITOR_STANDALONE
+        tier = "optional-shared" if standalone else "development-only"
+        if current_distribution != "catalog-only" or catalog_entry.get("target_tier") != tier:
+            raise PlanError("Editor release is not approved for this tier")
+        minimum_controller = "0.17.15" if standalone else "0.17.14"
+
     source = validate_source(release.get("source") or {})
     registered_path = resolve_artifact_path(
         (release.get("package") or {}).get("path")
@@ -421,7 +435,7 @@ def build_plan(
             "preflight_ability": "mrn-mainwp/preflight-optional-plugin-update-v1",
             "controller_ability": "mrn-mainwp/update-optional-plugin-v1",
             "rollback_ability": "mrn-mainwp/rollback-optional-plugin-v1",
-            "minimum_controller_version": "0.17.14" if plugin_slug == EDITOR_PILOT else "0.9.9",
+            "minimum_controller_version": minimum_controller,
             "precondition_hash_source": "controller-preflight",
             "rollback_artifact_model": "operator-supplied-checksum-locked-package",
             "allow_new_install": False,
