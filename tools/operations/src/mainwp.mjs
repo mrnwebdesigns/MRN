@@ -222,6 +222,10 @@ export class MainwpSession {
     if (name === toolNames.site) {
       const site = payload(result); const id = Number(site.id ?? site.site_id);
       requireThat(Number.isInteger(id) && id > 0 && normalizeSiteUrl(site.url ?? site.site_url ?? '') === this.target.url && site.status === 'connected', 'TARGET_MISMATCH', 'MainWP did not return the exact connected website.');
+      if (this.target.mainwpSiteId !== undefined && this.target.mainwpSiteId !== id) {
+        this.siteId = null;
+        throw new OpsError('TARGET_CHANGED', 'The connected MainWP site ID differs from the reviewed enrollment.');
+      }
       requireThat(this.siteId === null || this.siteId === id, 'TARGET_CHANGED', 'MainWP website identity changed during this operation.');
       this.siteId = id;
     }

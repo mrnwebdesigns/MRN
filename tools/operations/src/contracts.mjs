@@ -46,6 +46,7 @@ export const registrySchema = z.object({
     environments: z.array(z.object({
       name: z.enum(environmentNames), url: httpsUrl,
       management: z.enum(['mainwp', 'dedicated']),
+      mainwpSiteId: z.number().int().positive().safe().optional(),
       // An enrollment record is an operator assertion, never something the chat can write.
       coordination: z.object({ exclusiveWriter: z.literal('mrn-operations'), evidenceRef: z.string().min(1), validUntil: z.string().datetime() }).strict().optional(),
       backup: z.enum(['updraft', 'mainwp-native', 'kinsta', 'local', 'unknown']),
@@ -119,11 +120,15 @@ export class Registry {
         }
       }
     }
-    const ids = new Set(); const urls = new Set();
+    const ids = new Set(); const urls = new Set(); const mainwpIds = new Set();
     for (const w of r.websites) {
       requireThat(!ids.has(w.id), 'REGISTRY_INVALID', 'Duplicate website identity.'); ids.add(w.id);
       for (const e of w.environments) {
         requireThat(!urls.has(e.url), 'REGISTRY_INVALID', 'Duplicate environment URL.');
+        if (e.mainwpSiteId !== undefined) {
+          requireThat(e.management === 'mainwp' && !mainwpIds.has(e.mainwpSiteId), 'REGISTRY_INVALID', 'Pin each MainWP site ID to exactly one managed URL.');
+          mainwpIds.add(e.mainwpSiteId);
+        }
         urls.add(e.url);
       }
     }
