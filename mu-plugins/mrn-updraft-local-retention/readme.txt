@@ -1,6 +1,6 @@
 === MRN Updraft Backup Policy ===
 Contributors: mrnwebdesigns
-Stable tag: 0.8.17
+Stable tag: 0.8.18
 Tested up to: 7.1
 Requires PHP: 7.4
 

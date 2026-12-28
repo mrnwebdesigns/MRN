@@ -528,6 +528,7 @@ foreach (token_get_all(file_get_contents($argv[1])) as $token) {
             config=Path(temp)/'credentials.json'
             config.write_text(json.dumps({'account':enrollment.ACCOUNT,'service_account_id':'mrn-service',
                 'references':{k:'op://Production Hub/fixture/'+k for k in ('github_token','qa_engine_token','deployment_notification_token','deploy_private_key')}}))
+            config.chmod(0o600)
             request={'account':enrollment.ACCOUNT,'domain':'example.mrndev.io','site_user':'example'}
             with patch.dict(os.environ,{'OP_SERVICE_ACCOUNT_TOKEN':'fixture','OP_CONNECT_TOKEN':'wrong-route'}),patch.object(enrollment_credentials.subprocess,'run') as run:
                 run.return_value=SimpleNamespace(returncode=0,stdout=json.dumps({'url':'https://thehofmeyers.1password.com','user_uuid':'mrn-service'}))

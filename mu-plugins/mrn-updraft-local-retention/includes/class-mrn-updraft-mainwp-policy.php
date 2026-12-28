@@ -8,7 +8,12 @@
 defined( 'ABSPATH' ) || exit;
 
 require_once __DIR__ . '/class-mrn-updraft-manual-only.php';
-require_once __DIR__ . '/class-mrn-mainwp-backup-label.php';
+$mrn_backup_label = dirname( __DIR__, 2 ) . '/mrn-mainwp-child-maintenance/includes/class-mrn-mainwp-backup-label.php';
+if ( ! class_exists( 'MRN_MainWP_Backup_Label', false ) && is_readable( $mrn_backup_label ) ) {
+	// nosemgrep: semgrep.php-dynamic-include -- Fixed sibling component entry point.
+	require_once $mrn_backup_label;
+}
+unset( $mrn_backup_label );
 
 /** No public REST route, arbitrary option names, code, paths, or credentials. */
 final class MRN_Updraft_MainWP_Policy {
@@ -29,7 +34,9 @@ final class MRN_Updraft_MainWP_Policy {
 
 	/** Keep the legacy method callable for existing integrations. */
 	public static function mainwp_backup_options( $options, $request ) {
-		return MRN_MainWP_Backup_Label::options( $options, $request );
+		return class_exists( 'MRN_MainWP_Backup_Label', false )
+			? MRN_MainWP_Backup_Label::options( $options, $request )
+			: $options;
 	}
 
 	/**
