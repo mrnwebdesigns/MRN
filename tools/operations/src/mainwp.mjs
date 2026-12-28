@@ -152,10 +152,16 @@ export class MainwpSession {
     this.siteId = null; this.names = null;
   }
   authorize() { this.registry.current(this.actor, this.target, this.action); this.checkAdmission(); }
-  async guarded(event, fn) {
+  async guarded(event, fn, tool) {
     this.authorize();
     this.store.audit(this.actor, this.target, this.operation, event, 'attempted');
-    try { const result = await fn(); this.store.audit(this.actor, this.target, this.operation, event, 'returned'); return result; }
+    try {
+      const result = await fn();
+      const id = tool && this.action === 'content' ? this.client.takeProviderRequestId?.(this.actor, tool, result) : undefined;
+      const seq = this.store.audit(this.actor, this.target, this.operation, event, 'returned', [], id);
+      if (id) requireThat(Number.isSafeInteger(seq) && seq > 0, 'AUDIT_UNAVAILABLE', 'Could not record the provider request.');
+      return result;
+    }
     catch (error) { this.store.audit(this.actor, this.target, this.operation, event, 'failed'); throw integrationError(error); }
   }
   async readResource({ uri }) {
@@ -209,7 +215,7 @@ export class MainwpSession {
     }
     if ([toolNames.backup, toolNames.update, toolNames.rollback].includes(name) && (name === toolNames.backup || args.user_confirmed === true)) this.onMutation();
     if ([toolNames.codeExecute, toolNames.contentExecute, toolNames.editExecute].includes(name)) this.onMutation();
-    const result = await this.guarded(`mainwp:${name}`, () => this.client.callTool(request, schema, { timeout: 120000, ...options }));
+    const result = await this.guarded(`mainwp:${name}`, () => this.client.callTool(request, schema, { timeout: 120000, ...options }), name);
     // Native MainWP can return HTTP 200 with per-site sync errors. A transport
     // response alone must never count as a successful synchronization.
     if (name === toolNames.sync) validateSync(payload(result), this.siteId, this.target.url);

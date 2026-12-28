@@ -62,6 +62,16 @@ export function abilityName(tool) {
 // Construct one instance per verified actor. Nothing is written into the shared
 // MCP client's session, environment or Google lease; every dispatch is signed.
 export class DelegatedMainwpClient {
+  // The verified envelope belongs to this client and the exact returned
+  // object. Never recover a provider ID from a tool argument or content.
+  #auditIds = new WeakMap();
+  takeProviderRequestId(actor, tool, response) {
+    const verified = this.#auditIds.get(response);
+    this.#auditIds.delete(response);
+    requireThat(actor === this.actor && verified && verified.ability === abilityName(tool),
+      'DELEGATION_MISMATCH', 'The provider response does not belong to this content request.');
+    return verified.id;
+  }
   constructor(client, actor, signer, { readOnly = false } = {}) { Object.assign(this, { client, actor, signer, readOnly }); }
   async ready() {
     validateStatus(await this.client.readResource({ uri: 'mainwp://status' }));
@@ -146,7 +156,9 @@ export class DelegatedMainwpClient {
       && result.policy_sha256 === claims.policy_sha256 && identityMatches(result.actor, this.actor),
     'DELEGATION_MISMATCH', 'MainWP returned a result for a different request or verified person.');
     if (wrapper === delegationTools.read) retainProviderRead(this.actor, result.request_id);
-    return { content: [{ type: 'text', text: JSON.stringify(result.result) }] };
+    const reply = { content: [{ type: 'text', text: JSON.stringify(result.result) }] };
+    this.#auditIds.set(reply, { ability, id: result.request_id });
+    return reply;
   }
   // Private source integration only: no workspace exposure or worker dispatch.
   // The service-owned readiness adapter must verify protected worker, exact

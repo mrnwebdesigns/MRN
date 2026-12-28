@@ -461,6 +461,24 @@ test('shared backend connection keeps parallel people isolated with no caller-su
   assert.equal(f.state.dispatched.length, 3);
 });
 
+test('verified audit correlation is private, single-use and bound to this actor, call and reply', async () => {
+  const f = fixture(), alice = f.delegated('123'), bob = f.delegated('456');
+  const request = { name: toolNames.site, arguments: { site_id_or_domain: 'https://example.test' } };
+  const [first, second] = await Promise.all([alice.callTool(request), alice.callTool(request)]);
+  const read = result => alice.takeProviderRequestId(alice.actor, request.name, result);
+  assert.throws(() => read(structuredClone(first)), { code: 'DELEGATION_MISMATCH' });
+  assert.throws(() => bob.takeProviderRequestId(bob.actor, request.name, first), { code: 'DELEGATION_MISMATCH' });
+  const secondId = read(second), firstId = read(first);
+  assert.deepEqual(new Set([firstId, secondId]), new Set(f.state.receipts.keys()));
+  assert.ok(!JSON.stringify(first).includes(firstId));
+  assert.throws(() => read(first), { code: 'DELEGATION_MISMATCH' });
+  for (const [actor, tool] of [[bob.actor, request.name], [alice.actor, toolNames.editPreview]]) {
+    const result = await alice.callTool(request);
+    assert.throws(() => alice.takeProviderRequestId(actor, tool, result), { code: 'DELEGATION_MISMATCH' });
+    assert.throws(() => read(result), { code: 'DELEGATION_MISMATCH' });
+  }
+});
+
 test('mismatched delegation responses fail and never retry or fall back', async () => {
   for (const corrupt of [r => { r.actor.google_sub = 'another'; }, r => { r.ability = 'mainwp/other-v1'; }, r => { r.policy_sha256 = 'c'.repeat(64); }, r => { r.request_id = '00000000-0000-4000-8000-000000000000'; }]) {
     const f = fixture(); f.state.corrupt = corrupt;
@@ -724,6 +742,20 @@ async function workspaceAcfHttp(t, child) {
   return { f, local, token, registry, service, call, page, edit, audit, snapshot, migrations, pending, patch };
 }
 
+test('a missing provider audit receipt blocks the editorial preview before QA dispatch', async t => {
+  const { local, token, call, edit, audit, pending, migrations } = await workspaceAcfHttp(t);
+  const writer = await token('123', { scope: 'mrn:operations mrn:operations:write' });
+  const save = local.store.audit.bind(local.store);
+  const event = 'mainwp:' + toolNames.editPreview;
+  local.store.audit = (...args) => args[3] === event && args[4] === 'returned' ? 0 : save(...args);
+  const result = await call(writer, 'prepare_content_edit', edit);
+  assert.equal(result.error?.code, 'AUDIT_UNAVAILABLE');
+  assert.equal(migrations.size, 1);
+  assert.equal(pending.size, 0);
+  const rows = audit.prepare('SELECT outcome FROM audit WHERE event=? ORDER BY seq').all(event);
+  assert.deepEqual(rows.map(row => row.outcome), ['attempted', 'failed']);
+});
+
 test('two active Workspace staff read and prepare ACF over HTTP MCP, then revocation is immediate', async t => {
   const { f, local, token, registry, service, call, page, edit, audit, snapshot, migrations, pending, patch } = await workspaceAcfHttp(t);
   const tokens = [];
@@ -748,6 +780,21 @@ test('two active Workspace staff read and prepare ACF over HTTP MCP, then revoca
     assert.deepEqual(preview.preview.acfPath, patch.path); assert.equal(preview.preview.after, patch.value);
     assert.ok([...migrations.values()].some(m => m.idempotency_key === preview.id && m.subject === person.subject));
     const rows = audit.prepare('SELECT * FROM audit WHERE operation=?').all(preview.id);
+    const ids = new Set();
+    for (const [name, ability] of [[toolNames.editPreview, 'preview-content-edit-v1'], [toolNames.editMigration, 'get-content-edit-migration-v1']]) {
+      const matching = rows.filter(r => r.event === 'mainwp:' + name && r.outcome === 'returned');
+      assert.equal(matching.length, 1);
+      const data = JSON.parse(matching[0].identity);
+      assert.equal(typeof data.providerRequestId, 'string', 'the exact signed provider call must be recoverable from the operation audit');
+      assert.equal(data.providerReadIds, undefined);
+      assert.equal(f.state.receipts.get(data.providerRequestId)?.ability, 'mrn-mainwp/' + ability);
+      assert.equal(f.state.receipts.get(data.providerRequestId)?.person.oauth_subject, person.subject);
+      ids.add(data.providerRequestId);
+    }
+    assert.equal(ids.size, 2);
+    assert.ok(rows.filter(r => r.outcome !== 'returned').every(r => !Object.hasOwn(JSON.parse(r.identity), 'providerRequestId')));
+    assert.ok([...ids].every(ref => !JSON.stringify(preview).includes(ref)));
+    assert.ok(!JSON.stringify(rows).includes(patch.value));
     assert.ok(rows.some(r => r.event === 'mainwp:' + toolNames.editPreview && r.outcome === 'returned'));
     assert.ok(rows.every(r => r.subject === person.subject && JSON.parse(r.identity).googleSubject === id));
     assert.equal((await call(writer, 'execute_operation', { operationId: preview.id })).error.code, 'WRITES_DISABLED');
