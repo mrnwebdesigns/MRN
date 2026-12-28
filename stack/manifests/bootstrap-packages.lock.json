@@ -22,14 +22,14 @@
       "name": "Advanced Custom Fields PRO",
       "package": "advanced-custom-fields-pro.zip",
       "profile": "all",
-      "sha256": "5eeb3d73df64c12e2929782906e5c33aaf584899619ee93227319be070d9e315",
-      "size_bytes": 9699419,
+      "sha256": "980a17bcd236c8d1c4fd157e16fb785bc8a8d9ccc29e701b87b958805197a86b",
+      "size_bytes": 10879165,
       "slug": "advanced-custom-fields-pro",
       "source": {
         "input": "existing-qualified-vendor-package",
         "type": "licensed-vendor"
       },
-      "version": "6.8.7"
+      "version": "6.8.13.1"
     },
     {
       "main_file": "ame-branding-add-on/ame-branding-add-on.php",
