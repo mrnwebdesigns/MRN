@@ -45,6 +45,15 @@ does not select roles or change the site comments policy.
 
 ## Release Inputs
 
+The Contextual Content Editor pilot is limited to `https://platform.mrndev.io/`.
+It requires the Dashboard 0.17.14 pilot change (0.16.21 on main) and a
+published 0.4.13 artifact from `203319230ea1`. It is not a bootstrap component.
+Before selecting the 0.1.0 rollback ZIP, compare installed files with both
+historical exports (`34e8e4e` and `3c2e156`). They differ in
+`includes/class-mrn-contextual-content-editor.php`. Stop on missing evidence
+or any mismatch. Retain that exact pair for rollback and recheck the plugin
+on a logged-in singular page with repeated ACF rows after the update.
+
 - `manifests/component-catalog.json` provides classification and canonical
   source ownership.
 - `manifests/optional-plugin-releases.json` binds the approved version to its

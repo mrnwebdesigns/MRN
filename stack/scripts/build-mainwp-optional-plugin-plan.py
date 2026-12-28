@@ -20,6 +20,7 @@ STACK_DIR = SCRIPT_DIR.parent
 REPOSITORY_ROOT = STACK_DIR.parent
 DEFAULT_CATALOG = STACK_DIR / "manifests" / "component-catalog.json"
 DEFAULT_RELEASES = STACK_DIR / "manifests" / "optional-plugin-releases.json"
+EDITOR_PILOT = "mrn-contextual-content-editor"
 PLAN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$")
 SLUG_PATTERN = re.compile(r"^(?:mrn-[a-z0-9-]+|background-video-popout-disabler)$")
 VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
@@ -301,6 +302,12 @@ def validate_site(
     if current_tuple >= target_tuple:
         raise PlanError("An upgrade-only plan requires current_version < target_version")
 
+    if slug == EDITOR_PILOT and (
+        site_url not in {"https://platform.mrndev.io", "https://platform.mrndev.io/"}
+        or (current_version, target_version) != ("0.1.0", "0.4.13")
+    ):
+        raise PlanError("The contextual editor pilot requires Platform Dev 0.1.0 to 0.4.13")
+
     backup, rollback = validate_readiness(
         site,
         slug,
@@ -414,7 +421,7 @@ def build_plan(
             "preflight_ability": "mrn-mainwp/preflight-optional-plugin-update-v1",
             "controller_ability": "mrn-mainwp/update-optional-plugin-v1",
             "rollback_ability": "mrn-mainwp/rollback-optional-plugin-v1",
-            "minimum_controller_version": "0.9.9",
+            "minimum_controller_version": "0.17.14" if plugin_slug == EDITOR_PILOT else "0.9.9",
             "precondition_hash_source": "controller-preflight",
             "rollback_artifact_model": "operator-supplied-checksum-locked-package",
             "allow_new_install": False,

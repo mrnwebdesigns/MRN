@@ -5,6 +5,26 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "plan_type", "plan_id", "generated_at", "plugin", "site", "operation", "preflight", "execution_contract"],
+  "if": {
+    "properties": {"plugin": {"properties": {"slug": {"const": "mrn-contextual-content-editor"}}}}
+  },
+  "then": {
+    "properties": {
+      "execution_contract": {"properties": {"minimum_controller_version": {"const": "0.17.14"}}},
+      "plugin": {"properties": {
+        "target_tier": {"const": "development-only"},
+        "current_distribution": {"const": "catalog-only"},
+        "target_version": {"const": "0.4.13"}
+      }},
+      "site": {"properties": {
+        "site_url": {"enum": ["https://platform.mrndev.io", "https://platform.mrndev.io/"]},
+        "current_version": {"const": "0.1.0"}
+      }}
+    }
+  },
+  "else": {
+    "properties": {"execution_contract": {"properties": {"minimum_controller_version": {"const": "0.9.9"}}}}
+  },
   "properties": {
     "schema_version": {"const": 1},
     "plan_type": {"const": "optional-plugin-update"},
@@ -120,7 +140,7 @@
         "preflight_ability": {"const": "mrn-mainwp/preflight-optional-plugin-update-v1"},
         "controller_ability": {"const": "mrn-mainwp/update-optional-plugin-v1"},
         "rollback_ability": {"const": "mrn-mainwp/rollback-optional-plugin-v1"},
-        "minimum_controller_version": {"const": "0.9.9"},
+        "minimum_controller_version": {"type": "string"},
         "precondition_hash_source": {"const": "controller-preflight"},
         "rollback_artifact_model": {"const": "operator-supplied-checksum-locked-package"},
         "allow_new_install": {"const": false},
