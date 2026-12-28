@@ -9,7 +9,7 @@ The Stack profile selects **38 standard plugins**. The plain profile selects **3
 | Plugin | Version | Profile |
 | --- | --- | --- |
 | Admin Menu Editor Pro (`admin-menu-editor-pro`) | 2.34 | all |
-| Advanced Custom Fields PRO (`advanced-custom-fields-pro`) | 6.8.7 | all |
+| Advanced Custom Fields PRO (`advanced-custom-fields-pro`) | 6.8.13.1 | all |
 | AME Branding Add-on (`ame-branding-add-on`) | 1.3.13 | all |
 | Classic Editor (`classic-editor`) | 1.7.0 | all |
 | Enable Media Replace (`enable-media-replace`) | 4.2.2 | all |

@@ -300,31 +300,31 @@
     {
       "current_distribution": "catalog-only",
       "package": {
-        "filename": "mrn-contextual-content-editor-0.4.13-203319230ea1.zip",
+        "filename": "mrn-contextual-content-editor-0.4.14-b70711f6acef.zip",
         "main_file": "mrn-contextual-content-editor/mrn-contextual-content-editor.php",
-        "path": "releases/stack-plugins/mrn-contextual-content-editor-0.4.13-203319230ea1.zip",
-        "sha256": "59f032fb18cf5e3d783182b28720f8f0bbabafeddf261ddfb4bc331ef8605724",
-        "size_bytes": 29307
+        "path": "releases/stack-plugins/mrn-contextual-content-editor-0.4.14-b70711f6acef.zip",
+        "sha256": "9d060fcbdccf05d2d3fc58486b463ba6425b76b935650bfba3749f37a334b2aa",
+        "size_bytes": 27442
       },
       "runtime_type": "standard-plugin",
       "slug": "mrn-contextual-content-editor",
       "source": {
-        "git_commit": "203319230ea1d9839a805059d39b0c16367c1410",
+        "git_commit": "b70711f6acef3e7698d60e493294a4e5504b9b68",
         "path": "/Users/khofmeyer/Development/MRN-plugins/mrn-contextual-content-editor",
         "repository": "mrnwebdesigns/mrn-contextual-content-editor"
       },
-      "target_tier": "development-only",
+      "target_tier": "optional-shared",
       "tree": {
-        "file_count": 13,
+        "file_count": 8,
         "hash_algorithm": "sha256-tree-v1",
-        "sha256": "a3442934c894efc0aede43861d72eebd8e480dfd4db2ed5724e67b5d91feeb9a"
+        "sha256": "55c27f7e737ec7f55f5c7ae3c4086a956e1fbcbccf08027f149a9ecc54bfad26"
       },
       "update_policy": {
         "mode": "upgrade-only",
         "new_install": "requires-separate-owner-authorization-and-plan",
         "preserve_active_state": true
       },
-      "version": "0.4.13"
+      "version": "0.4.14"
     },
     {
       "current_distribution": "standard-bootstrap",
