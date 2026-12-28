@@ -45,9 +45,26 @@ does not select roles or change the site comments policy.
 
 ## Release Inputs
 
-The Contextual Content Editor pilot is limited to `https://platform.mrndev.io/`.
-It requires the Dashboard 0.17.14 pilot change (0.16.21 on main) and a
-published 0.4.13 artifact from `203319230ea1`. It is not a bootstrap component.
+Contextual Content Editor 0.4.14 and later are standalone WordPress releases.
+The plugin needs neither Fleet nor Stack; the shared theme's row attributes
+are optional. Keep this plugin out of bootstrap. Only plan a managed update
+when the published optional registry identifies the exact qualified release
+as optional-shared and catalog-only. Minimum Dashboard: 0.17.15 (0.16.22
+on main). For a site moving from the pilot, only Platform can use the reviewed
+0.4.13 ZIP as rollback. Other sites must already have a standalone release.
+
+First installations are separate. Require one owner-authorized URL, fresh
+inventory proving absence, a reviewed immutable published artifact, successful
+site readiness, and a verified labeled remote database-only backup. Review
+the MainWP install preview with overwrite disabled and explicit activation
+state. Recheck absence immediately before confirmation. Verify installed
+version, activation, public and REST health, permission boundaries and signed-in
+field navigation. For rollback, stop on ambiguity; obtain a fresh backup and
+approval to deactivate and remove only this new installation. Do not use an
+installation as an update or to bypass failed qualification.
+
+The historical 0.1.0 to 0.4.13 pilot is limited to https://platform.mrndev.io/.
+It requires Dashboard 0.17.14 and the published 0.4.13 from 203319230ea1.
 Before selecting the 0.1.0 rollback ZIP, compare installed files with both
 historical exports (`34e8e4e` and `3c2e156`). They differ in
 `includes/class-mrn-contextual-content-editor.php`. Stop on missing evidence

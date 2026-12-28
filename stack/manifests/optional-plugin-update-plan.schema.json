@@ -8,19 +8,28 @@
   "if": {
     "properties": {"plugin": {"properties": {"slug": {"const": "mrn-contextual-content-editor"}}}}
   },
+  "$defs": {
+    "standaloneEditorVersion": {"pattern":"^(?:[1-9][0-9]*\\.[0-9]+\\.[0-9]+|0\\.(?:[5-9]|[1-9][0-9]+)\\.[0-9]+|0\\.4\\.(?:1[4-9]|[2-9][0-9]|[1-9][0-9]{2,}))$"}
+  },
   "then": {
-    "properties": {
-      "execution_contract": {"properties": {"minimum_controller_version": {"const": "0.17.14"}}},
-      "plugin": {"properties": {
-        "target_tier": {"const": "development-only"},
-        "current_distribution": {"const": "catalog-only"},
-        "target_version": {"const": "0.4.13"}
-      }},
-      "site": {"properties": {
-        "site_url": {"enum": ["https://platform.mrndev.io", "https://platform.mrndev.io/"]},
-        "current_version": {"const": "0.1.0"}
-      }}
-    }
+    "oneOf": [
+      {
+        "properties": {
+          "execution_contract": {"properties":{"minimum_controller_version":{"const":"0.17.14"}}},
+          "plugin": {"properties":{"target_tier":{"const":"development-only"},"current_distribution":{"const":"catalog-only"},"target_version":{"const":"0.4.13"}}},
+          "site": {"properties":{"site_url":{"enum":["https://platform.mrndev.io","https://platform.mrndev.io/"]},"current_version":{"const":"0.1.0"}}}
+        }
+      },
+      {
+        "properties": {
+          "execution_contract": {"properties":{"minimum_controller_version":{"const":"0.17.15"}}},
+          "plugin": {"properties":{"target_tier":{"const":"optional-shared"},"current_distribution":{"const":"catalog-only"},"target_version":{"$ref":"#/$defs/standaloneEditorVersion"}}}
+        },
+        "if": {"properties":{"site":{"properties":{"current_version":{"const":"0.4.13"}}}}},
+        "then": {"properties":{"site":{"properties":{"site_url":{"enum":["https://platform.mrndev.io","https://platform.mrndev.io/"]}}},"preflight":{"properties":{"rollback_readiness":{"properties":{"package_sha256":{"const":"59f032fb18cf5e3d783182b28720f8f0bbabafeddf261ddfb4bc331ef8605724"}}}}}}},
+        "else": {"properties":{"site":{"properties":{"current_version":{"$ref":"#/$defs/standaloneEditorVersion"}}}}}
+      }
+    ]
   },
   "else": {
     "properties": {"execution_contract": {"properties": {"minimum_controller_version": {"const": "0.9.9"}}}}
