@@ -18,7 +18,7 @@ const manifest = z.object({ schema: z.literal(1), targets: z.array(z.object({
   site_id: id, site_url: origin, target, profile_sha256: sha, registry_sha256: sha, transport_sha256: sha,
 }).strict()).max(1000) }).strict();
 const bindings = z.array(z.object({ site_id: id, environment: z.literal('production'), url: z.string(),
-  task_id: id, mechanism_sha256: sha }).strict()).min(1).max(100);
+  task_id: id, mechanism_sha256: sha, empty_memory_ddl_sha256: sha.optional() }).strict()).min(1).max(100);
 
 function check(value) {
   requireThat(value, 'EDITORIAL_ENROLLMENT', 'Production registry, native task and reviewed QA target must agree exactly.');
@@ -51,7 +51,8 @@ export function prepareEditorialPortfolio(runner, production) {
   const { targets } = manifest.parse(metadata(root, 'profiles/owner-content-targets.json', null, 1048576));
   const websites = [], gatewayProfiles = [], providerProfiles = [], providerPins = {}, recoverySites = {};
   const sites = new Set(), tasks = new Set(), urls = new Set(), paths = new Set();
-  for (const { site_id: siteId, url: stored, task_id: taskId, mechanism_sha256: mechanism } of bindings.parse(production)) {
+  for (const binding of bindings.parse(production)) {
+    const { site_id: siteId, url: stored, task_id: taskId, mechanism_sha256: mechanism } = binding;
     const url = origin.parse(stored.replace(/\/$/, ''));
     check(!sites.has(siteId) && !tasks.has(taskId) && !urls.has(url));
     sites.add(siteId); tasks.add(taskId); urls.add(url);
@@ -85,6 +86,10 @@ export function prepareEditorialPortfolio(runner, production) {
       pins.push(entry.profile_sha256); providerProfiles.push(profile);
     }
     recoverySites[siteId] = { url: stored, task_id: taskId, mechanism_sha256: mechanism };
+    // Only host policy can pin a schema. The provider must still prove the table is empty.
+    if (binding.empty_memory_ddl_sha256 !== undefined) {
+      recoverySites[siteId].empty_memory_ddl_sha256 = binding.empty_memory_ddl_sha256;
+    }
     providerPins[siteId] = { url, profiles: pins };
     websites.push({ id: 'site-' + digest(url).slice(0, 24), name: new URL(url).hostname,
       environments: [{ name: 'production', url, mainwpSiteId: siteId, management: 'mainwp', backup: 'mainwp-native', sources: ['mainwp'] }] });

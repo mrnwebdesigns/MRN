@@ -106,7 +106,23 @@ test('a new MainWP pairing at the same URL cannot reach preview, sync, backup or
   assert.deepEqual([...new Set(audits)], [person.subject]);
 });
 
+test('an operator-pinned empty MEMORY schema follows only its native recovery task', t => {
+  const f = setup(t);
+  const pin = digest('fixture empty MEMORY table schema');
+  f.bindings[0].empty_memory_ddl_sha256 = pin;
+  const { recoverySites, ...rest } = f.prepare();
+  assert.deepEqual(recoverySites[901], { url: f.bindings[0].url, task_id: 1101,
+    mechanism_sha256: f.bindings[0].mechanism_sha256, empty_memory_ddl_sha256: pin });
+  assert.deepEqual(recoverySites[902], { url: f.bindings[1].url, task_id: 1102,
+    mechanism_sha256: f.bindings[1].mechanism_sha256 });
+  assert.equal(JSON.stringify(rest).includes(pin), false);
+});
+
 for (const [label, alter] of [
+  ['missing schema digest value', f => { f.bindings[0].empty_memory_ddl_sha256 = null; }],
+  ['short schema digest', f => { f.bindings[0].empty_memory_ddl_sha256 = 'a'.repeat(63); }],
+  ['malformed schema digest', f => { f.bindings[0].empty_memory_ddl_sha256 = 'G'.repeat(64); }],
+  ['schema digest from request target', f => { f.targets[0].empty_memory_ddl_sha256 = 'a'.repeat(64); }],
   ['missing native task', f => { delete f.bindings[0].task_id; }],
   ['shared task', f => { f.bindings[1].task_id = f.bindings[0].task_id; }],
   ['nonproduction', f => { f.bindings[0].environment = 'staging'; }],
