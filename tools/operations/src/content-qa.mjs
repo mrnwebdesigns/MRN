@@ -17,10 +17,14 @@ const uuid = z.string().regex(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0
 const planOutput = contentSchemas['prepare-content-change-v1'].output.shape;
 const legacyProviderSource = z.object(Object.fromEntries(['child/content-acf.php', 'child/content-fields.php', 'child/content-records.php',
   'includes/class-mrn-mainwp-content-management.php', 'includes/class-mrn-mainwp-content-source.php', 'release-source.json'].map(k => [k, sha]))).strict();
-const providerSource = z.union([legacyProviderSource, legacyProviderSource.extend({ 'child/content-write-records.php': sha }).strict()]);
+const splitProviderSource = legacyProviderSource.extend({ 'child/content-write-records.php': sha }).strict();
+const heroSource = 'child/content-stack-hero.php';
+const heroPath = ['field_mrn_page_hero_rows', 0, 'field_mrn_hero_field_mrn_page_basic_block_fields_field_mrn_basic_block_title'];
+const providerSource = z.union([legacyProviderSource, splitProviderSource, splitProviderSource.extend({ [heroSource]: sha }).strict()]);
 const managementProfile = z.object({ siteUrl: absoluteUrl, profile: managementTypes.profile,
   targets: z.array(z.object({ target: managedTargetSchema, selector: z.string().min(1).max(256),
-    acfPath: acfPatchSchema.shape.path, providerSource, visibility: z.literal('draft').optional() }).strict()).min(1) }).strict();
+    acfPath: acfPatchSchema.shape.path, providerSource, visibility: z.literal('draft').optional() }).strict()
+    .refine(t => !Object.hasOwn(t.providerSource, heroSource) || (t.target.post_type === 'page' && !t.visibility && contentSame(t.acfPath, heroPath)))).min(1) }).strict();
 // Private, service-pinned original review. Its source and authority context is
 // distinct from an executable v1 QA profile. Never derive a pin from a preview.
 const originalSource = legacyProviderSource.extend(Object.fromEntries([

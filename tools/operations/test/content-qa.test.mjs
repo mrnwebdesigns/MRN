@@ -590,3 +590,22 @@ test('db210 owner authorization covers only the reviewed ACF edit and inverse',(
   }
  }
 });
+
+test('Stack heading approval binds the projection to one exact published page path and writer', () => {
+  const { policy } = managementUnit();
+  const target = policy.profiles[0].targets[0];
+  target.acfPath = ['field_mrn_page_hero_rows', 0, 'field_mrn_hero_field_mrn_page_basic_block_fields_field_mrn_basic_block_title'];
+  target.providerSource['child/content-write-records.php'] = 'b'.repeat(64);
+  target.providerSource['child/content-stack-hero.php'] = 'c'.repeat(64);
+  assert.deepEqual(contentQaPolicySchema.parse(policy), policy);
+  for (const mutate of [
+    t => { t.target.post_type = 'post'; }, t => { t.visibility = 'draft'; },
+    t => { t.acfPath[1] = 1; }, t => { t.acfPath[2] = 'field_other'; },
+    t => { delete t.providerSource['child/content-write-records.php']; },
+    t => { t.providerSource['child/unreviewed.php'] = 'd'.repeat(64); },
+  ]) {
+    const copy = structuredClone(policy);
+    mutate(copy.profiles[0].targets[0]);
+    assert.equal(contentQaPolicySchema.safeParse(copy).success, false);
+  }
+});
