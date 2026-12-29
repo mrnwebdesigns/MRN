@@ -10,9 +10,9 @@
   },
   "transport": {
     "repository": "mrnwebdesigns/mainwp-mcp",
-    "commit": "05e39165e07680c4802c186f2fcf0697a4b0de61",
+    "commit": "d922e425d28a85f6f1fbf64a9c5c62178340d8ab",
     "baselineCommit": "bc3ede0e0765141653f4303c5237e5041d01141e",
-    "packageLockSha256": "4e8cce6af519dc09972f4da6746b9384872bc33954dd79b734ed9207bd0dfb18"
+    "packageLockSha256": "a7bbe223cbb2403d20c9a117ec459eaf37a02f803e4ddca73b1ea44694b52f7e"
   },
   "providerFixture": {
     "repository": "mrnwebdesigns/mrn-mainwp-operations-api",

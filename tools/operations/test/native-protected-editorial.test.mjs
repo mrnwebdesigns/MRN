@@ -115,8 +115,8 @@ test('protected runtime enrollment never replaces the accepted keyless source ba
  assert.equal(original.transport.packageLockSha256,'733a59c763cc9f87c05f354d3e89db9be5d0cbacb760ec1131a70fdf6e63b99a');
  assert.equal(protectedSource.transport.repository,original.transport.repository);
  assert.equal(protectedSource.transport.baselineCommit,original.transport.baselineCommit);
- assert.equal(protectedSource.transport.commit,'05e39165e07680c4802c186f2fcf0697a4b0de61');
- assert.equal(protectedSource.transport.packageLockSha256,'4e8cce6af519dc09972f4da6746b9384872bc33954dd79b734ed9207bd0dfb18');
+ assert.equal(protectedSource.transport.commit,'d922e425d28a85f6f1fbf64a9c5c62178340d8ab');
+ assert.equal(protectedSource.transport.packageLockSha256,'a7bbe223cbb2403d20c9a117ec459eaf37a02f803e4ddca73b1ea44694b52f7e');
  const driver=readFileSync(new URL('./runtime/check-provider.mjs',import.meta.url),'utf8');
  assert.match(driver,/protectedKey \? '.\/protected-editorial-sources.json' : '.\/editorial-sources.json'/);
  const source=readFileSync(new URL('./runtime/native-editorial.mjs',import.meta.url),'utf8');

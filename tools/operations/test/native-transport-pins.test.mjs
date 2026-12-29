@@ -39,7 +39,7 @@ function checkout(t, candidate = accepted, { editorial = false, protectedMode = 
 test('native default reuses accepted lock-only transport while preserving original source pins', t => {
   const result = checkout(t);
   assert.equal(original.transport.commit, 'bc3ede0e0765141653f4303c5237e5041d01141e');
-  assert.equal(accepted.commit, '05e39165e07680c4802c186f2fcf0697a4b0de61');
+  assert.equal(accepted.commit, 'd922e425d28a85f6f1fbf64a9c5c62178340d8ab');
   assert.equal(result.transport, original.transport.commit);
   assert.equal(result.runtimeTransport, accepted.commit);
   assert.deepEqual(Object.keys(result).sort(), ['managementWorker','provider','runner','runtimeTransport','transport']);
