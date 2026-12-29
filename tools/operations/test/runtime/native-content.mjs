@@ -31,6 +31,33 @@ function nativeRecoveryProjection(value, purpose = 'legacy-css-v1') {
     && ['evidence_sha256', 'object_reference', 'restore_reference'].every(key => /^[a-f0-9]{64}$/.test(value[key])),
   'NATIVE_AUTHENTICATED_RECOVERY_CLAIM_REQUIRED');
 }
+// Isolated protocol fixture only. ContentWorkflow binds the approved operation
+// to its session. A local backup double cannot supply a delegated provider ID.
+export function observeSyntheticBackup(session, site, issue) {
+  const original = session.callTool.bind(session);
+  session.callTool = async (request, schema, options) => {
+    const { name } = request;
+    if (![toolNames.backup, toolNames.backupStatus].includes(name)) return original(request, schema, options);
+    assert.equal(process.env.GITHUB_ACTIONS, 'true');
+    assert.ok(session.allowSync && session.action === 'content' && session.target.management === 'mainwp'
+      && session.target.environment === 'development' && session.target.backup === 'updraft'
+      && session.target.url === origin && site.site_url === origin && session.siteId === site.site_id
+      && Number.isSafeInteger(site.site_id) && site.site_id > 0 && request.arguments.site_id === session.siteId);
+    session.authorize();
+    assert.equal(session.client.actor, session.actor);
+    requireWriteScope(session.actor);
+    const operation = session.contentOperation;
+    assert.match(operation?.id ?? '', /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+    assert.match(operation?.digest ?? '', /^[a-f0-9]{64}$/);
+    assert.ok(await session.supports(name));
+    await session.readResource({ uri: 'mainwp://status' });
+    if (name === toolNames.backup) session.onMutation();
+    const event = name === toolNames.backup ? 'fixture:synthetic-backup' : 'fixture:synthetic-backup-status';
+    return session.guarded(event, () => issue(request, session.client, operation));
+  };
+  return session;
+}
+
 export function nativeFixture({ privateDirectory, certificate, runtimeCli }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   const site = JSON.parse(readFileSync(join(privateDirectory, 'native-site.json'), 'utf8'));
@@ -76,58 +103,56 @@ export function nativeFixture({ privateDirectory, certificate, runtimeCli }) {
     return { status: 'qualified', ...qa.verifyReceipt(envelope, request, ticket.runId) };
   };
   const backups = new Map();
+  const issue = async (request, client, operation) => {
+    await client.verifyStaff();
+    let result;
+    if (request.name === toolNames.backup) {
+      assert.deepEqual(Object.keys(request.arguments), ['site_id']);
+      // Protocol-only synthetic evidence. This branch neither creates a real
+      // backup nor qualifies recovery; nativeWriteFixture below must do both.
+      const php = `if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!defined('WP_CLI')||!WP_CLI)throw new RuntimeException('Fixture only');`
+        + `$s=json_decode(file_get_contents('/fixture-private/native-site.json'),true);`
+        + `if($s['site_url']!=='${origin}'||$s['site_id']!==${site.site_id})throw new RuntimeException('Fixture target');`
+        + `$method=new ReflectionMethod('MRN_MainWP_Content','record');$method->setAccessible(true);$plan=$method->invoke(null,'${operation.id}');`
+        + `if(is_wp_error($plan)||$plan['review']['digest']!=='${operation.digest}'||$plan['review']['site_id']!==$s['site_id']||$plan['review']['site_url']!==$s['site_url'])throw new RuntimeException('Synthetic core operation mismatch');`
+        + `if(!defined('MRN_WRITE_RECOVERY_FIXTURE_LIBRARY'))define('MRN_WRITE_RECOVERY_FIXTURE_LIBRARY',true);`
+        + `require_once '/fixture-recovery-library.php';`
+        + `$n=bin2hex(random_bytes(6));$r=bin2hex(random_bytes(24));$now=time();$v=$plan['review'];`
+        + `$op=array_intersect_key($v,array_flip(array('site_id','site_url','operation_id','digest')))+array('purpose'=>'core-content-v1');`
+        + `$proof=mrn_synthetic_write_recovery($op,array('snapshot_sha256'=>$v['before_sha256'],'artifact_sha256'=>$v['migration_artifact']['sha256']),$n,$now);`
+        + `set_transient(MRN_MainWP_Operations_API::receipt_key($s['site_id'],$n),array('receipt_hash'=>hash('sha256',$r),'completed_at'=>$now,'write_recovery'=>$proof),300);`
+        + `echo wp_json_encode(array('site_id'=>$s['site_id'],'nonce'=>$n,'receipt'=>$r));`;
+      let receipt;
+      try { receipt = JSON.parse(execFileSync(runtimeCli, ['eval', php], { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] })); }
+      catch { throw new Error('Disposable backup receipt could not be created; private output withheld'); }
+      assert.ok(receipt.site_id === site.site_id && /^[a-f0-9]{12}$/.test(receipt.nonce) && /^[a-f0-9]{48}$/.test(receipt.receipt), 'Invalid disposable backup receipt; value withheld');
+      backups.set(receipt.nonce, { ...receipt, subject: client.actor.subject, operation: operation.id, digest: operation.digest }); stats.backups++;
+      result = { site_id: site.site_id, nonce: receipt.nonce, status: 'started' };
+    } else {
+      assert.deepEqual(Object.keys(request.arguments).sort(), ['nonce', 'site_id']);
+      const receipt = backups.get(request.arguments.nonce); assert.equal(receipt?.subject, client.actor.subject);
+      assert.equal(receipt.operation, operation.id); assert.equal(receipt.digest, operation.digest); assert.equal(receipt.site_id, site.site_id);
+      result = { site_id: site.site_id, nonce: receipt.nonce, receipt: receipt.receipt, status: 'complete' };
+    }
+    return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+  };
   const wrapClient = client => {
     const original = client.callTool.bind(client);
     client.callTool = async (request, schema, options) => {
-      if (![toolNames.backup, toolNames.backupStatus].includes(request.name)) {
-        const response = await original(request, schema, options);
-        if (request.name === toolNames.contentExecute && stats.executions.length < 2) {
-          const result = payload(response);
-          // Bounded fixture diagnostics only: never log records, hashes,
-          // receipts, identities or arbitrary upstream messages.
-          stats.executions.push({
-            state: ['completed', 'failed', 'uncertain'].includes(result.state) ? result.state : 'other',
-            errorCode: [null, '', 'mrn_content_uncertain', 'mrn_content_profile', 'mrn_content_precondition'].includes(result.error_code) ? result.error_code : 'other',
-            changed: result.changed === true, rollbackAvailable: result.rollback_available === true,
-            candidateHashMatches: typeof result.current_sha256 === 'string' && result.current_sha256 === result.candidate_sha256,
-          });
-        }
-        return response;
+      assert.ok(![toolNames.backup, toolNames.backupStatus].includes(request.name), 'No real backup in the synthetic fixture');
+      const response = await original(request, schema, options);
+      if (request.name === toolNames.contentExecute && stats.executions.length < 2) {
+        const result = payload(response);
+        // Bounded fixture diagnostics only: never log records, hashes,
+        // receipts, identities or arbitrary upstream messages.
+        stats.executions.push({
+          state: ['completed', 'failed', 'uncertain'].includes(result.state) ? result.state : 'other',
+          errorCode: [null, '', 'mrn_content_uncertain', 'mrn_content_profile', 'mrn_content_precondition'].includes(result.error_code) ? result.error_code : 'other',
+          changed: result.changed === true, rollbackAvailable: result.rollback_available === true,
+          candidateHashMatches: typeof result.current_sha256 === 'string' && result.current_sha256 === result.candidate_sha256,
+        });
       }
-      assert.equal(process.env.GITHUB_ACTIONS, 'true');
-      assert.equal(request.arguments.site_id, site.site_id); requireWriteScope(client.actor); await client.verifyStaff();
-      let result;
-      if (request.name === toolNames.backup) {
-        assert.deepEqual(Object.keys(request.arguments), ['site_id']);
-        // Protocol-only synthetic evidence. This branch neither creates a real
-        // backup nor qualifies recovery; nativeWriteFixture below must do both.
-        const operation = client.contentOperation;
-        assert.match(operation?.id ?? '', /^[a-f0-9-]{36}$/);
-        assert.match(operation?.digest ?? '', /^[a-f0-9]{64}$/);
-        const php = `if(getenv('MRN_DISPOSABLE_API_FIXTURE')!=='1'||!defined('WP_CLI')||!WP_CLI)throw new RuntimeException('Fixture only');`
-          + `$s=json_decode(file_get_contents('/fixture-private/native-site.json'),true);`
-          + `if($s['site_url']!=='${origin}'||$s['site_id']!==${site.site_id})throw new RuntimeException('Fixture target');`
-          + `$method=new ReflectionMethod('MRN_MainWP_Content','record');$method->setAccessible(true);$plan=$method->invoke(null,'${operation.id}');`
-          + `if(is_wp_error($plan)||$plan['review']['digest']!=='${operation.digest}'||$plan['review']['site_id']!==$s['site_id']||$plan['review']['site_url']!==$s['site_url'])throw new RuntimeException('Synthetic core operation mismatch');`
-          + `if(!defined('MRN_WRITE_RECOVERY_FIXTURE_LIBRARY'))define('MRN_WRITE_RECOVERY_FIXTURE_LIBRARY',true);`
-          + `require_once dirname(dirname((new ReflectionClass('MRN_MainWP_Content'))->getFileName())).'/tests/write-recovery-regression.php';`
-          + `$n=bin2hex(random_bytes(6));$r=bin2hex(random_bytes(24));$now=time();$v=$plan['review'];`
-          + `$op=array_intersect_key($v,array_flip(array('site_id','site_url','operation_id','digest')))+array('purpose'=>'core-content-v1');`
-          + `$proof=mrn_synthetic_write_recovery($op,array('snapshot_sha256'=>$v['before_sha256'],'artifact_sha256'=>$v['migration_artifact']['sha256']),$n,$now);`
-          + `set_transient(MRN_MainWP_Operations_API::receipt_key($s['site_id'],$n),array('receipt_hash'=>hash('sha256',$r),'completed_at'=>$now,'write_recovery'=>$proof),300);`
-          + `echo wp_json_encode(array('site_id'=>$s['site_id'],'nonce'=>$n,'receipt'=>$r));`;
-        let receipt;
-        try { receipt = JSON.parse(execFileSync(runtimeCli, ['eval', php], { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] })); }
-        catch { throw new Error('Disposable backup receipt could not be created; private output withheld'); }
-        assert.ok(receipt.site_id === site.site_id && /^[a-f0-9]{12}$/.test(receipt.nonce) && /^[a-f0-9]{48}$/.test(receipt.receipt), 'Invalid disposable backup receipt; value withheld');
-        backups.set(receipt.nonce, { ...receipt, subject: client.actor.subject }); stats.backups++;
-        result = { site_id: site.site_id, nonce: receipt.nonce, status: 'started' };
-      } else {
-        assert.deepEqual(Object.keys(request.arguments).sort(), ['nonce', 'site_id']);
-        const receipt = backups.get(request.arguments.nonce); assert.equal(receipt?.subject, client.actor.subject);
-        result = { site_id: site.site_id, nonce: receipt.nonce, receipt: receipt.receipt, status: 'complete' };
-      }
-      return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+      return response;
     };
     return client;
   };
@@ -155,7 +180,11 @@ export function nativeFixture({ privateDirectory, certificate, runtimeCli }) {
       name: 'development', url: origin, management: 'mainwp', backup: 'updraft', sources: ['mainwp'],
       coordination: { exclusiveWriter: 'mrn-operations', evidenceRef: 'disposable-isolated-network', validUntil: new Date(Date.now() + 3600000).toISOString() },
     }] }] },
-    configure: service => { service.contentWorkflow = new ContentWorkflow(service, { qa, delay: async () => {} }); } };
+    configure(service) {
+      const original = service.session.bind(service);
+      service.session = async (...args) => observeSyntheticBackup(await original(...args), site, issue);
+      service.contentWorkflow = new ContentWorkflow(service, { qa, delay: async () => {} });
+    } };
 }
 
 export async function checkNativeContent({ fixture, token, call, toolResult, pass, service, network, store, report, fixtureOption }) {
@@ -227,6 +256,10 @@ export async function checkNativeContent({ fixture, token, call, toolResult, pas
   const restored = await invoke('inspect_content_record', input);
   assert.deepEqual(restored.snapshot, before.snapshot); assert.equal(restored.snapshot_sha256, before.snapshot_sha256);
   assert.equal(fixture.stats.qa, 2); assert.equal(fixture.stats.backups, 2); assert.equal(fixture.stats.publicReads, 4);
+  for (const event of ['fixture:synthetic-backup', 'fixture:synthetic-backup-status']) {
+    const local = store.db.prepare('SELECT subject FROM audit WHERE event=? AND outcome=?').all(event, 'returned');
+    assert.equal(local.length, 2); assert.ok(local.every(row => row.subject === 'google-oauth2|111111'));
+  }
   pass('Separate rollback approval, fresh synthetic QA and backup receipts restore the exact native record and HTML');
   const contentCalls = network().filter(row => /mrn-mainwp\/(?:prepare|approve|execute)-content-/.test(row.ability || ''));
   assert.ok(contentCalls.length >= 6); assert.ok(contentCalls.every(row => row.subject === 'google-oauth2|111111' && row.status === 200));

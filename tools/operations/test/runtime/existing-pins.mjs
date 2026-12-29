@@ -22,7 +22,7 @@ export function existingTransport(root, baseline) {
 // prepare-node-acquisition.py and node-acquisition-control.py.
 export function acquisitionRunner(root, lock) {
   const commit = 'd9f2eba47efd27bcc3e5ee04c3c7eeaf0b3d11a1';
-  assert.equal(lock.provider.commit, '49d2941458a2185dfe7cbe4b10fed925fe4b26df');
+  assert.equal(lock.provider.commit, '97cabd8cca9ee4b24fa1022c1424c3cde5ed4d47');
   assert.equal(lock.runner.repository, 'mrnwebdesigns/mrn-code-qa-runner');
   assert.equal(lock.runner.commit, '29334524aabd8040b0bb68c0ded3176ee85ca7da');
   assert.equal(git(root, 'rev-parse', 'HEAD'), commit);

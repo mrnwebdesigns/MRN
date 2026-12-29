@@ -28,7 +28,7 @@ const lock = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url))
 assert.equal(execFileSync('git', ['-C', runner, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.managementWorker.commit);
 const provider = resolve(process.env.MRN_GATEWAY_PROVIDER_SOURCE), acquisition = resolve(process.env.MRN_GATEWAY_RUNNER_SOURCE);
 assert.equal(execFileSync('git', ['-C', provider, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.provider.commit);
-// The expiry-test-only child of 7d8c1f9 must still execute the original
+// The fixture-only descendant of 7d8c1f9 must still execute the original
 // provider and Child. The CI checkout need not contain the parent object.
 for (const [dir, tree] of [['child','c4b6c5192f13810a0143d3d69af503db1f00258f'], ['includes','7cd51f3670b29fd56ad0d78476f7f536b5fa0287']])
   assert.equal(execFileSync('git', ['-C', provider, 'rev-parse', 'HEAD:' + dir], { encoding:'utf8' }).trim(), tree);

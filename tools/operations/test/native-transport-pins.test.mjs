@@ -1,5 +1,8 @@
 import { existingTransport, acquisitionRunner } from './runtime/existing-pins.mjs';
 import test from 'node:test';
+import { observeSyntheticBackup } from './runtime/native-content.mjs';
+import { MainwpSession, toolNames } from '../src/mainwp.mjs';
+import { operationsScopes } from '../src/scopes.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -118,4 +121,35 @@ test('an arbitrary runner or transport checkout cannot stand in for the pinned s
   }
   assert.throws(() => existingTransport(root, original.transport), assert.AssertionError);
   assert.throws(() => acquisitionRunner(root, original), assert.AssertionError);
+});
+
+test('the protocol backup double binds the guarded session without manufacturing a remote provider audit', async t => {
+  const prior = process.env.GITHUB_ACTIONS;
+  t.after(() => { if (prior === undefined) delete process.env.GITHUB_ACTIONS; else process.env.GITHUB_ACTIONS = prior; });
+  process.env.GITHUB_ACTIONS = 'true';
+  const site = { site_id: 5, site_url: 'https://child.fixture.example.invalid' };
+  const target = { environment: 'development', url: site.site_url, management: 'mainwp', backup: 'updraft' };
+  const actor = { scopes: [...operationsScopes] }, events = [], forwarded = [];
+  const client = { actor, contentOperation: { id: 'forged' }, takeProviderRequestId: () => assert.fail('not a remote receipt') };
+  const session = new MainwpSession(client, { current() {} }, { audit(...row) { events.push(row); } }, actor, target, { action: 'content' });
+  session.siteId = site.site_id;
+  session.supports = async () => true;
+  session.readResource = async ({ uri }) => assert.equal(uri, 'mainwp://status');
+  session.callTool = async request => forwarded.push(request.name);
+  const operation = { id: '11111111-1111-4111-8111-111111111111', digest: 'c'.repeat(64) };
+  observeSyntheticBackup(session, site, async (_request, source, actual) => {
+    assert.equal(source, client); assert.equal(actual, operation);
+    return { content: [{ type: 'text', text: '{"status":"started"}' }] };
+  });
+  const start = () => session.call(toolNames.backup, { site_id: 5 });
+  await assert.rejects(start);
+  session.contentOperation = operation;
+  await assert.rejects(session.call(toolNames.backup, { site_id: 6 }));
+  actor.scopes = []; await assert.rejects(start, { code: 'INSUFFICIENT_SCOPE' }); actor.scopes = [...operationsScopes];
+  session.allowSync = false; await assert.rejects(start); session.allowSync = true;
+  session.target.environment = 'production'; await assert.rejects(start); session.target.environment = 'development';
+  assert.equal((await start()).status, 'started');
+  assert.deepEqual(events.map(row => [row[3], row[4]]), [['fixture:synthetic-backup','attempted'], ['fixture:synthetic-backup','returned']]);
+  await session.callTool({ name: toolNames.contentExecute });
+  assert.deepEqual(forwarded, [toolNames.contentExecute]);
 });
