@@ -28,6 +28,10 @@ const lock = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url))
 assert.equal(execFileSync('git', ['-C', runner, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.managementWorker.commit);
 const provider = resolve(process.env.MRN_GATEWAY_PROVIDER_SOURCE), acquisition = resolve(process.env.MRN_GATEWAY_RUNNER_SOURCE);
 assert.equal(execFileSync('git', ['-C', provider, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.provider.commit);
+// The expiry-test-only child of b6f6750 must still execute the original
+// provider and Child. The CI checkout need not contain the parent object.
+for (const [dir, tree] of [['child','907095c65141d624e9a91b7a223014686972063c'], ['includes','81edd1dc35567c84024e6fad90417b0873602f61']])
+  assert.equal(execFileSync('git', ['-C', provider, 'rev-parse', 'HEAD:' + dir], { encoding:'utf8' }).trim(), tree);
 const measuredRunner = acquisitionRunner(acquisition, lock);
 // Fail before the long native test if its independently frozen acquisition
 // runner differs. The new context reader does not replace that source boundary.

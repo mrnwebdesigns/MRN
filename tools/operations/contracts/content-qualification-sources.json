@@ -61,7 +61,7 @@
   ],
   "compatible_runtime": {
     "repository": "mrnwebdesigns/mrn-mainwp-operations-api",
-    "commit": "b6f6750904b734877953a57c521825424394a5cb",
+    "commit": "f521b0bd49fc76cfad952e35a57678b1e6b92ef5",
     "files_sha256": "97b7df2be8800c011d2522eb1645113be2323cbbe96ab4d74fe489e856b6cbc8"
   }
 }
