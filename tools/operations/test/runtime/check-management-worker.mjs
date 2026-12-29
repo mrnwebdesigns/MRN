@@ -1,6 +1,7 @@
 // Actual gateway/runner interoperability over disposable TLS and a signed
 // synthetic GitHub OIDC identity. No hosted OIDC, Google session or site write.
 import assert from 'node:assert/strict';
+import { acquisitionRunner } from './existing-pins.mjs';
 import https from 'node:https';
 import { mock } from 'node:test';
 import { generateKeyPairSync } from 'node:crypto';
@@ -27,13 +28,13 @@ const lock = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url))
 assert.equal(execFileSync('git', ['-C', runner, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.managementWorker.commit);
 const provider = resolve(process.env.MRN_GATEWAY_PROVIDER_SOURCE), acquisition = resolve(process.env.MRN_GATEWAY_RUNNER_SOURCE);
 assert.equal(execFileSync('git', ['-C', provider, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.provider.commit);
-assert.equal(execFileSync('git', ['-C', acquisition, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.runner.commit);
+const measuredRunner = acquisitionRunner(acquisition, lock);
 // Fail before the long native test if its independently frozen acquisition
 // runner differs. The new context reader does not replace that source boundary.
 for (const name of ['prepare-node-acquisition.py', 'node-acquisition-control.py']) {
   const source = execFileSync('git', ['-C', provider, 'show', `${lock.provider.commit}:tests/runtime/${name}`], { encoding: 'utf8' });
   const matches = [...source.matchAll(/^RUNNER_COMMIT = '([a-f0-9]{40})'$/gm)];
-  assert.equal(matches.length, 1); assert.equal(matches[0][1], lock.runner.commit);
+  assert.equal(matches.length, 1); assert.equal(matches[0][1], measuredRunner.commit);
 }
 const { acquireManagementWorkerContext } = await import(pathToFileURL(join(runner, 'src/management-worker-context.mjs')));
 const { ManagementSourceRecipient } = await import(pathToFileURL(join(runner, 'src/management-source-recipient.mjs')));
@@ -166,7 +167,7 @@ try {
   assert.equal(existingWorkerHttp.runnerSource, lock.managementWorker.commit);
   passed.push('actual-existing-original-worker-acquisition-over-tls');
   const report = { result: 'PASS', scope: 'disposable-context-tls-and-source-codec', passed, source: lock,
-    runnerSource: lock.managementWorker.commit, productionCredentials: false, liveGoogleVerified: false,
+    runnerSource: lock.managementWorker.commit, acquisitionRunner: measuredRunner, productionCredentials: false, liveGoogleVerified: false,
     sourceHttpVerified: true, sourceCaptureMappingVerified: true, sourceContextHttpVerified: true, providerSourceBootstrapVerified: false,
     fullSourceClosureVerified: false, hostedOidcVerified: false,
     ...cacheIntegration, existingWorkerConsistency, existingWorkerHttp,

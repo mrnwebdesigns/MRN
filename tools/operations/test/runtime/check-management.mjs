@@ -2,6 +2,7 @@
 // callbacks; synthetic Google, owner admission and signing authority remain
 // explicitly separate from protected QA and ordinary-member acceptance.
 import assert from 'node:assert/strict';
+import { existingTransport } from './existing-pins.mjs';
 import { createPrivateKey, randomUUID } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -56,8 +57,8 @@ assert.deepEqual(context.control, { worker: join(directory, 'management-integrat
 
 const lock = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url)));
 const providerRoot = resolve(process.env.MRN_GATEWAY_PROVIDER_SOURCE), transportRoot = resolve(process.env.MRN_GATEWAY_MCP_SOURCE);
-for (const [name, root] of [['provider', providerRoot], ['transport', transportRoot]])
-  assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock[name].commit);
+const runtimeTransport = existingTransport(transportRoot, lock.transport);
+assert.equal(execFileSync('git', ['-C', providerRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.provider.commit);
 assert.equal(context.pins.provider_source_sha, lock.provider.commit);
 // Independently validate the complete extracted package against immutable Git,
 // not merely the descriptor's claim about its own source identity.
@@ -113,7 +114,7 @@ const worker = async (mode, id, hash) => {
   assert.ok(Buffer.byteLength(raw) <= 5243008); return JSON.parse(raw);
 };
 const rawClient = async () => { const c = await connectMainwp(config, environment); clients.add(c); return c; };
-const report = { schema: 1, result: 'INCOMPLETE', source: lock, scope: 'disposable-native-management-access-only', passed: [], productionCredentials: false,
+const report = { schema: 1, result: 'INCOMPLETE', source: lock, runtimeTransport, scope: 'disposable-native-management-access-only', passed: [], productionCredentials: false,
   liveGoogleVerified: false, protectedWorkerVerified: false, renderedQaVerified: false, consumerBindingIssued: false,
   contentWriteVerified: false, remoteBackupVerified: false, chatgptAcceptanceVerified: false };
 const saveReport = () => writeFileSync(process.env.MRN_GATEWAY_MANAGEMENT_REPORT, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });

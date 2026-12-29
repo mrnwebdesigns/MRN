@@ -338,9 +338,9 @@ export function validateNativeProfileCapture(capture, input, request, kind) {
 }
 export async function nativeWriteFixture({ privateDirectory, certificate, runtimeCli }) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Native write fixtures require the existing disposable CI harness');
-  assert.ok(typeof process.env.MRN_GATEWAY_RUNNER_SOURCE === 'string' && isAbsolute(process.env.MRN_GATEWAY_RUNNER_SOURCE),
+  assert.ok(typeof process.env.MRN_GATEWAY_WRITE_RUNNER_SOURCE === 'string' && isAbsolute(process.env.MRN_GATEWAY_WRITE_RUNNER_SOURCE),
     'NATIVE_QA_RUNNER_INPUT_REQUIRED: provide the existing pinned runner checkout');
-  const runnerRoot = resolve(process.env.MRN_GATEWAY_RUNNER_SOURCE);
+  const runnerRoot = resolve(process.env.MRN_GATEWAY_WRITE_RUNNER_SOURCE);
   const source = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url)));
   assert.equal(execFileSync('git', ['-C', runnerRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), source.runner.commit,
     'NATIVE_QA_RUNNER_PIN: the reviewed runner checkout must match the source lock');

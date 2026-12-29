@@ -1,3 +1,4 @@
+import { existingTransport, acquisitionRunner } from './runtime/existing-pins.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -87,4 +88,34 @@ test('editorial source pins stay frozen while both modes select the qualified ru
     for (const mutation of [{ baselineCommit: 'a'.repeat(40) }, { repository: 'other/transport' }, { extra: true }])
       assert.throws(() => checkout(t, { ...accepted, ...mutation }, { editorial: true, protectedMode }));
   }
+});
+
+test('the fixture keeps acquisition, protected worker and write QA checkouts independent', () => {
+  const job = workflow.split('\n  provider-transport:\n')[1].split('\n  native-editorial:\n')[0];
+  const step = job.split('- name: Check out the qualified acquisition runner')[1].split('- name: Check out the independent write QA runner')[0];
+  assert.ok(step.includes('repository: mrnwebdesigns/mrn-code-qa-runner'));
+  assert.ok(step.includes('ref: d9f2eba47efd27bcc3e5ee04c3c7eeaf0b3d11a1'));
+  assert.ok(step.includes('path: .runtime/acquisition'));
+  assert.ok(step.includes('persist-credentials: false'));
+  assert.equal(original.runner.commit,'29334524aabd8040b0bb68c0ded3176ee85ca7da');
+  assert.equal(original.managementWorker.commit,'1d64092956c75717dd93c8775df0d266bd044ba4');
+  assert.equal(job.split('MRN_GATEWAY_RUNNER_SOURCE: ${{ github.workspace }}/.runtime/acquisition\n').length,3);
+  assert.equal(job.split('MRN_GATEWAY_WRITE_RUNNER_SOURCE: ${{ github.workspace }}/.runtime/runner\n').length,2);
+  assert.ok(job.includes('ref: ${{ steps.sources.outputs.runner }}'));
+  assert.ok(job.includes('ref: ${{ steps.sources.outputs.managementWorker }}'));
+});
+
+test('an arbitrary runner or transport checkout cannot stand in for the pinned sources', t => {
+  const root = mkdtempSync(join(tmpdir(), 'mrn-source-mismatch-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio:'pipe' });
+  git('init','-q');
+  for (const phase of ['original','runtime']) {
+    writeFileSync(join(root,'package-lock.json'),phase);
+    git('add','package-lock.json');
+    git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false',
+      'commit','-qm',phase);
+  }
+  assert.throws(() => existingTransport(root, original.transport), assert.AssertionError);
+  assert.throws(() => acquisitionRunner(root, original), assert.AssertionError);
 });

@@ -1,6 +1,7 @@
 // CI-only real gateway callback/MCP/provider/Child integration. The owner fixture
 // retains all registrar authority; no production credentials or Google session.
 import assert from 'node:assert/strict';
+import { acquisitionRunner, existingTransport } from './existing-pins.mjs';
 import { createHash, createPrivateKey, randomUUID } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -51,9 +52,9 @@ const measurementSchema = compileContentSchema(measurementContract.ability.outpu
 const recordSchema = compileContentSchema({ $ref: '#/definitions/measurement_record' }, measurementContract.definitions);
 const transcriptSchema = compileContentSchema({ $ref: '#/definitions/acquisition_transcript' }, measurementContract.definitions);
 const bytesDigest = bytes => createHash('sha256').update(bytes).digest('hex');
-assert.equal(execFileSync('git', ['-C', transportRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.transport.commit);
+const runtimeTransport = existingTransport(transportRoot, lock.transport);
 assert.equal(execFileSync('git', ['-C', providerRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.provider.commit);
-assert.equal(execFileSync('git', ['-C', runnerRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.runner.commit);
+const acquisition = acquisitionRunner(runnerRoot, lock);
 const expectedSource = { provider_source_sha: lock.provider.commit,
   ...Object.fromEntries([['capture_template_sha256', 'child/content-capture.php'],
     ['mutation_template_sha256', 'child/content-posts.php'], ['parity_helper_sha256', 'child/content-parity.php']]
@@ -137,7 +138,7 @@ const acquireMeasurements = async (id, expectedHash, expectedState = 'clear') =>
   return value.output;
 };
 const raw = async () => { const c = await connectMainwp(config, environment); clients.push(c); return c; };
-const report = { schema: 1, source: lock, scope: 'disposable-native-access-only', passed: [], productionCredentials: false,
+const report = { schema: 1, source: lock, runtimeTransport, acquisitionRunner: acquisition, scope: 'disposable-native-access-only', passed: [], productionCredentials: false,
   liveGoogleVerified: false, protectedWorkerVerified: false, chatgptAcceptanceVerified: false, codeWriteVerified: false,
   contentWriteVerified: false, remoteBackupVerified: false };
 const pass = label => { report.passed.push(label); process.stdout.write(`PASS ${label}\n`); };

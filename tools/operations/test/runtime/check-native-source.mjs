@@ -2,6 +2,7 @@
 // gateway encryption and independent reconstruction. Google/OIDC/cache authority
 // are explicit fixtures; this neither runs candidate code nor admits a write.
 import assert from 'node:assert/strict';
+import { existingTransport } from './existing-pins.mjs';
 import https from 'node:https';
 import { once } from 'node:events';
 import { mock } from 'node:test';
@@ -73,7 +74,8 @@ assert.equal(descriptor.profile_runtime_url, 'https://mrn-qa.internal:9443');
 const lock = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url)));
 const providerRoot = resolve(process.env.MRN_GATEWAY_PROVIDER_SOURCE), transportRoot = resolve(process.env.MRN_GATEWAY_MCP_SOURCE);
 const runner = resolve(process.env.MRN_GATEWAY_MANAGEMENT_RUNNER_SOURCE);
-for (const [name, root] of [['provider', providerRoot], ['transport', transportRoot], ['managementWorker', runner]])
+const runtimeTransport = existingTransport(transportRoot, lock.transport);
+for (const [name, root] of [['provider', providerRoot], ['managementWorker', runner]])
   assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock[name].commit);
 const protocolFiles = { management_qualification_sha256: 'content-management-qualification-v1.json',
   source_transfer_sha256: 'content-management-source-transfer-v1.json', source_context_sha256: 'content-management-source-context-v1.json',
@@ -168,7 +170,7 @@ const native = async (mode, id, hash) => {
   if (recovery) assert.match(hash, /^[a-f0-9]{64}$/); else assert.equal(hash, undefined);
   return JSON.parse(await run(join(sourceDir, 'native-worker'), [mode, id, ...(recovery ? [hash] : [])], mode === 'capture' ? 130000 : 25000));
 };
-const report = { schema: 1, result: 'INCOMPLETE', source: lock, scope: 'disposable-native-source-integration', passed: [],
+const report = { schema: 1, result: 'INCOMPLETE', source: lock, runtimeTransport, scope: 'disposable-native-source-integration', passed: [],
   productionCredentials: false, liveGoogleVerified: false, hostedOidcVerified: false, hostedCacheProvenanceVerified: false,
   protectedRenderedQaVerified: false, consumerBindingIssued: false, contentWriteVerified: false,
   remoteBackupVerified: false, chatgptAcceptanceVerified: false };
