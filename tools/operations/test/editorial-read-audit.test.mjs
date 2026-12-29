@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { delegationDigest } from '../src/delegation.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
@@ -108,4 +110,52 @@ test('editorial protected handlers are not relabeled as read-only receipts', asy
   assert.equal(result._meta?.['mrn/auditReceipt'], undefined);
   assert.equal(JSON.parse(result.content[0].text).fixture, 'protected-content-dispatch');
   assert.equal(f.store.db.prepare("SELECT COUNT(*) AS n FROM audit WHERE event LIKE 'readonly:%'").get().n, 0);
+});
+
+test('editorial ACF inspection links the exact delegated pair internally without issuing a public read receipt', async t => {
+  const f = await fixture(t);
+  const ids = ['00000000-0000-4000-8000-000000000021', '00000000-0000-4000-8000-000000000022'];
+  const args = { website: 'example', target: { kind: 'wordpress-content', post_type: 'page', post_id: 15 } };
+  const vector = JSON.parse(readFileSync(new URL('./fixtures/content-management-v1.json', import.meta.url))).cases[0];
+  const snapshot = structuredClone(vector.read.snapshot);
+  Object.assign(snapshot, { site_id: 1, site_url: 'https://example.test', post_id: 15 });
+  snapshot.core.post_title = 'fixture-private-heading';
+  const audit = f.store.audit.bind(f.store);
+  // Discovery can itself perform delegated reads. Those belong to its audit, not this record.
+  f.service.discovery = { refresh: async current => retainProviderRead(current, '00000000-0000-4000-8000-000000000024') };
+  for (const mode of ['missing', 'duplicate', 'foreign', 'extra', 'revoked', 'storage', 'ok']) {
+    f.service.session = async current => ({
+      allowSync: false,
+      close: async () => {},
+      resolveSite: async () => {
+        retainProviderRead(current, ids[0]);
+        return { id: 1, url: snapshot.site_url };
+      },
+      call: async name => {
+        assert.equal(name, 'mrn_mainwp__read_content_record_v1');
+        if (mode !== 'missing') retainProviderRead(mode === 'foreign' ? { ...current, googleSubject: '888' } : current,
+          mode === 'duplicate' ? ids[0] : ids[1]);
+        if (mode === 'extra') retainProviderRead(current, '00000000-0000-4000-8000-000000000023');
+        return { ...vector.read, snapshot, snapshot_sha256: delegationDigest(snapshot) };
+      },
+    });
+    f.service.verifyStaff = async () => { if (mode === 'revoked') throw new OpsError('AUTH_REQUIRED', 'Revoked.'); };
+    f.store.audit = mode === 'storage' ? () => 0 : audit;
+    const response = await f.call('inspect_content_record', args);
+    assert.equal(response._meta?.['mrn/auditReceipt'], undefined);
+    if (mode !== 'ok') {
+      assert.equal(response.isError, true, mode);
+      assert.equal(JSON.parse(response.content[0].text).error.code,
+        mode === 'foreign' ? 'DELEGATION_MISMATCH' : mode === 'revoked' ? 'AUTH_REQUIRED' : 'AUDIT_UNAVAILABLE');
+      assert(!JSON.stringify(response).includes('fixture-private-heading'));
+    } else {
+      assert.equal(response.isError, undefined);
+      assert.deepEqual(JSON.parse(response.content[0].text).snapshot, snapshot);
+    }
+  }
+  const rows = f.store.db.prepare("SELECT * FROM audit WHERE event='content:inspect-record'").all();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].subject, actor.subject);
+  assert.deepEqual(JSON.parse(rows[0].identity).providerReadIds, ids);
+  assert(!JSON.stringify(rows).includes('fixture-private-heading'));
 });

@@ -4,6 +4,7 @@ import { MainwpSession, toolNames } from './mainwp.mjs';
 import { inspectTarget } from './inspect.mjs';
 import { capabilityInventory, websiteDetails, portfolioDetails } from './capabilities.mjs';
 import { codeInspection } from './code.mjs';
+import { traceProviderReads } from './read-audit.mjs';
 import { inspectContentTarget } from './content-workflow.mjs';
 import { providerOperationStatus } from './operation-status.mjs';
 import { readManagedContent } from './content-management-read.mjs';
@@ -195,7 +196,19 @@ export class Operations {
     const target = this.registry.resolve(actor, website, environment);
     const session = await this.session(actor, target, 'read');
     try {
-      const evidence = await inspectContentTarget(session, contentTarget), { site, policy, inspected } = evidence;
+      // Keep earlier portfolio discovery out of this exact-site trace. The two
+      // signed responses link the site and record to this actor, never to an approval.
+      const managed = this.editorialSurface && contentTarget.kind === 'wordpress-content';
+      const inspect = () => inspectContentTarget(session, contentTarget);
+      const { value: evidence, ids } = managed ? await traceProviderReads(actor, inspect) : { value: await inspect() };
+      if (managed) {
+        requireThat(ids.length === 2, 'AUDIT_UNAVAILABLE', 'The exact site and record could not both be attributed.');
+        await this.verifyStaff(actor);
+        this.registry.current(actor, target, 'read');
+        const row = this.store.audit(actor, target, '', 'content:inspect-record', 'returned', ids);
+        requireThat(Number.isSafeInteger(row) && row > 0, 'AUDIT_UNAVAILABLE', 'The content inspection could not be recorded.');
+      }
+      const { site, policy, inspected } = evidence;
       if (evidence.management) return { site, ...evidence.read,
         qualification: 'Existing ACF field keys, values and full record snapshot are read evidence. One scalar edit still requires a qualified rendering profile, protected QA, exact approval and recovery evidence.' };
       return { site, ...inspected, policy: { enabled: policy.enabled, profile: policy.profile, policySha256: policy.policy_sha256 },
