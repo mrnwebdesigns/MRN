@@ -1,0 +1,55 @@
+diff --git a/.github/workflows/operations-ci.yml b/.github/workflows/operations-ci.yml
+index 68ab86ea..1e1962be 100644
+--- a/.github/workflows/operations-ci.yml
++++ b/.github/workflows/operations-ci.yml
+@@ -323,6 +323,15 @@ jobs:
+           fetch-depth: 2
+           persist-credentials: false
+       - name: Check out the qualified acquisition runner
++        uses: actions/checkout@v4
++        with:
++          repository: mrnwebdesigns/mrn-code-qa-runner
++          # Frozen by both controllers at the pinned provider checkpoint.
++          ref: d9f2eba47efd27bcc3e5ee04c3c7eeaf0b3d11a1
++          token: ${{ steps.provider-token.outputs.token }}
++          path: .runtime/acquisition
++          persist-credentials: false
++      - name: Check out the independent write QA runner
+         uses: actions/checkout@v4
+         with:
+           repository: mrnwebdesigns/mrn-code-qa-runner
+@@ -390,7 +399,7 @@ jobs:
+       - name: Verify original dispatch readback between gateway and protected worker
+         env:
+           MRN_GATEWAY_MANAGEMENT_RUNNER_SOURCE: ${{ github.workspace }}/.runtime/management-worker
+-          MRN_GATEWAY_RUNNER_SOURCE: ${{ github.workspace }}/.runtime/runner
++          MRN_GATEWAY_RUNNER_SOURCE: ${{ github.workspace }}/.runtime/acquisition
+           MRN_GATEWAY_PROVIDER_SOURCE: ${{ github.workspace }}/.runtime/provider
+           MRN_GATEWAY_WORKER_REPORT: ${{ runner.temp }}/gateway-worker-report.json
+         run: node tools/operations/test/runtime/check-management-worker.mjs
+@@ -426,9 +435,10 @@ jobs:
+           MRN_DISPOSABLE_ACCESS_HOOK: ${{ github.workspace }}/tools/operations/test/runtime/access-hook.sh
+           MRN_DISPOSABLE_SOURCE_HOOK: ${{ github.workspace }}/tools/operations/test/runtime/source-hook.sh
+           MRN_GATEWAY_MCP_SOURCE: ${{ github.workspace }}/.runtime/transport
++          MRN_GATEWAY_WRITE_RUNNER_SOURCE: ${{ github.workspace }}/.runtime/runner
+           MRN_GATEWAY_REPORT: ${{ runner.temp }}/gateway-provider-report.json
+           MRN_GATEWAY_PROVIDER_SOURCE: ${{ github.workspace }}/.runtime/provider
+-          MRN_GATEWAY_RUNNER_SOURCE: ${{ github.workspace }}/.runtime/runner
++          MRN_GATEWAY_RUNNER_SOURCE: ${{ github.workspace }}/.runtime/acquisition
+           MRN_GATEWAY_MANAGEMENT_RUNNER_SOURCE: ${{ github.workspace }}/.runtime/management-worker
+           MRN_GATEWAY_NATIVE_REPORT: ${{ runner.temp }}/gateway-native-content-report.json
+           MRN_GATEWAY_NATIVE_WRITE_REPORT: ${{ runner.temp }}/gateway-native-write-report.json
+@@ -665,7 +675,12 @@ jobs:
+           assert.deepEqual(binding.fixtureLimits, { initial_grant_seconds: 300, hook_seconds: 300, owner_wait_seconds: 320 });
+           assert.equal(binding.aggregateDeadlineExceeded, false);
+           assert.ok(Number.isSafeInteger(binding.elapsedMs) && binding.elapsedMs > 0 && binding.elapsedMs < 300000);
+-          for (const name of ['provider', 'transport', 'runner']) assert.equal(execFileSync('git', ['-C', `.runtime/${name}`, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), sources[name].commit);
++          const { existingTransport, acquisitionRunner } = await import('./tools/operations/test/runtime/existing-pins.mjs');
++          const runtimeTransport = existingTransport('.runtime/transport', sources.transport);
++          const acquisition = acquisitionRunner('.runtime/acquisition', sources);
++          for (const report of [proof, access, management, source, binding]) assert.deepEqual(report.runtimeTransport, runtimeTransport);
++          assert.deepEqual(access.acquisitionRunner, acquisition);
++          for (const name of ['provider', 'runner']) assert.equal(execFileSync('git', ['-C', `.runtime/${name}`, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), sources[name].commit);
+           assert.equal(execFileSync('git', ['-C', '.runtime/management-worker', 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), sources.managementWorker.commit);
+           for (const report of [proof, native, access, management, source, binding, ...(custody ? [custody] : [])]) assert.deepEqual(report.source, sources);
+           JS
