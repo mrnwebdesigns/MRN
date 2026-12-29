@@ -1,4 +1,8 @@
+import { existingTransport, acquisitionRunner } from './runtime/existing-pins.mjs';
 import test from 'node:test';
+import { observeSyntheticBackup } from './runtime/native-content.mjs';
+import { MainwpSession, toolNames } from '../src/mainwp.mjs';
+import { operationsScopes } from '../src/scopes.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -39,7 +43,7 @@ function checkout(t, candidate = accepted, { editorial = false, protectedMode = 
 test('native default reuses accepted lock-only transport while preserving original source pins', t => {
   const result = checkout(t);
   assert.equal(original.transport.commit, 'bc3ede0e0765141653f4303c5237e5041d01141e');
-  assert.equal(accepted.commit, '05e39165e07680c4802c186f2fcf0697a4b0de61');
+  assert.equal(accepted.commit, 'd922e425d28a85f6f1fbf64a9c5c62178340d8ab');
   assert.equal(result.transport, original.transport.commit);
   assert.equal(result.runtimeTransport, accepted.commit);
   assert.deepEqual(Object.keys(result).sort(), ['managementWorker','provider','runner','runtimeTransport','transport']);
@@ -87,4 +91,65 @@ test('editorial source pins stay frozen while both modes select the qualified ru
     for (const mutation of [{ baselineCommit: 'a'.repeat(40) }, { repository: 'other/transport' }, { extra: true }])
       assert.throws(() => checkout(t, { ...accepted, ...mutation }, { editorial: true, protectedMode }));
   }
+});
+
+test('the fixture keeps acquisition, protected worker and write QA checkouts independent', () => {
+  const job = workflow.split('\n  provider-transport:\n')[1].split('\n  native-editorial:\n')[0];
+  const step = job.split('- name: Check out the qualified acquisition runner')[1].split('- name: Check out the independent write QA runner')[0];
+  assert.ok(step.includes('repository: mrnwebdesigns/mrn-code-qa-runner'));
+  assert.ok(step.includes('ref: d9f2eba47efd27bcc3e5ee04c3c7eeaf0b3d11a1'));
+  assert.ok(step.includes('path: .runtime/acquisition'));
+  assert.ok(step.includes('persist-credentials: false'));
+  assert.equal(original.runner.commit,'29334524aabd8040b0bb68c0ded3176ee85ca7da');
+  assert.equal(original.managementWorker.commit,'1d64092956c75717dd93c8775df0d266bd044ba4');
+  assert.equal(job.split('MRN_GATEWAY_RUNNER_SOURCE: ${{ github.workspace }}/.runtime/acquisition\n').length,3);
+  assert.equal(job.split('MRN_GATEWAY_WRITE_RUNNER_SOURCE: ${{ github.workspace }}/.runtime/runner\n').length,2);
+  assert.ok(job.includes('ref: ${{ steps.sources.outputs.runner }}'));
+  assert.ok(job.includes('ref: ${{ steps.sources.outputs.managementWorker }}'));
+});
+
+test('an arbitrary runner or transport checkout cannot stand in for the pinned sources', t => {
+  const root = mkdtempSync(join(tmpdir(), 'mrn-source-mismatch-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio:'pipe' });
+  git('init','-q');
+  for (const phase of ['original','runtime']) {
+    writeFileSync(join(root,'package-lock.json'),phase);
+    git('add','package-lock.json');
+    git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false',
+      'commit','-qm',phase);
+  }
+  assert.throws(() => existingTransport(root, original.transport), assert.AssertionError);
+  assert.throws(() => acquisitionRunner(root, original), assert.AssertionError);
+});
+
+test('the protocol backup double binds the guarded session without manufacturing a remote provider audit', async t => {
+  const prior = process.env.GITHUB_ACTIONS;
+  t.after(() => { if (prior === undefined) delete process.env.GITHUB_ACTIONS; else process.env.GITHUB_ACTIONS = prior; });
+  process.env.GITHUB_ACTIONS = 'true';
+  const site = { site_id: 5, site_url: 'https://child.fixture.example.invalid' };
+  const target = { environment: 'development', url: site.site_url, management: 'mainwp', backup: 'updraft' };
+  const actor = { scopes: [...operationsScopes] }, events = [], forwarded = [];
+  const client = { actor, contentOperation: { id: 'forged' }, takeProviderRequestId: () => assert.fail('not a remote receipt') };
+  const session = new MainwpSession(client, { current() {} }, { audit(...row) { events.push(row); } }, actor, target, { action: 'content' });
+  session.siteId = site.site_id;
+  session.supports = async () => true;
+  session.readResource = async ({ uri }) => assert.equal(uri, 'mainwp://status');
+  session.callTool = async request => forwarded.push(request.name);
+  const operation = { id: '11111111-1111-4111-8111-111111111111', digest: 'c'.repeat(64) };
+  observeSyntheticBackup(session, site, async (_request, source, actual) => {
+    assert.equal(source, client); assert.equal(actual, operation);
+    return { content: [{ type: 'text', text: '{"status":"started"}' }] };
+  });
+  const start = () => session.call(toolNames.backup, { site_id: 5 });
+  await assert.rejects(start);
+  session.contentOperation = operation;
+  await assert.rejects(session.call(toolNames.backup, { site_id: 6 }));
+  actor.scopes = []; await assert.rejects(start, { code: 'INSUFFICIENT_SCOPE' }); actor.scopes = [...operationsScopes];
+  session.allowSync = false; await assert.rejects(start); session.allowSync = true;
+  session.target.environment = 'production'; await assert.rejects(start); session.target.environment = 'development';
+  assert.equal((await start()).status, 'started');
+  assert.deepEqual(events.map(row => [row[3], row[4]]), [['fixture:synthetic-backup','attempted'], ['fixture:synthetic-backup','returned']]);
+  await session.callTool({ name: toolNames.contentExecute });
+  assert.deepEqual(forwarded, [toolNames.contentExecute]);
 });

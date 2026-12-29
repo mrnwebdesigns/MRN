@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, statSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -38,7 +38,12 @@ test('diagnostic marker rejects symlinks, directories, broad permissions and oth
     const marker = new URL('access-profile-armed', directory);
     if (kind === 'symlink') { writeFileSync(new URL('elsewhere', directory), 'PROFILE_ONLY\n'); symlinkSync(new URL('elsewhere', directory), marker); }
     if (kind === 'directory') mkdirSync(marker);
-    if (kind === 'mode') writeFileSync(marker, 'PROFILE_ONLY\n', { mode: 0o644 });
+    if (kind === 'mode') {
+      arm(directory);
+      // Set the intentionally invalid fixture mode even with a private umask.
+      chmodSync(marker, 0o644);
+      assert.equal(statSync(marker).mode & 0o777, 0o644);
+    }
     if (kind === 'contents') writeFileSync(marker, 'NOT_A_PROFILE', { mode: 0o600 });
     assert.throws(() => claimProfileRequest(directory, target, { method: 'POST' }, enabled));
   });
@@ -55,7 +60,22 @@ test('bounded profile parser, redaction and cleanup failure tests', () => {
 });
 
 test('ordinary integration workflow matches its reviewed checksum and profile stop precedes capture', () => {
-  const reviewedWorkflow = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
+  const current = readFileSync(new URL('../../../.github/workflows/operations-ci.yml', import.meta.url));
+  assert.equal(createHash('sha256').update(current).digest('hex'), 'ebabae4dfa6116818a27eefa52c6b1f968e3443b313176f62d0d8aa2faa5cff8');
+  // Reverse only the independent acquisition checkout and installed-runtime
+  // assertions. Every earlier source and workflow checksum still applies.
+  const patch = fileURLToPath(new URL('./fixtures/native-acquisition-workflow.patch', import.meta.url));
+  assert.equal(createHash('sha256').update(readFileSync(patch)).digest('hex'), 'e84f9a30962e4c4d005853b5c6d2549c4917468554a8ca793c28b7c99a29ae05');
+  const root = mkdtempSync(join(tmpdir(), 'mrn-acquisition-baseline-'));
+  let reviewedWorkflow;
+  try {
+    const path = join(root, '.github/workflows/operations-ci.yml');
+    mkdirSync(join(root, '.github/workflows'), { recursive:true });
+    writeFileSync(path, current);
+    execFileSync('git', ['apply', '--reverse', '--check', patch], { cwd: root, stdio: 'pipe' });
+    execFileSync('git', ['apply', '--reverse', patch], { cwd: root, stdio: 'pipe' });
+    reviewedWorkflow = readFileSync(path);
+  } finally { rmSync(root, { recursive:true, force:true }); }
   assert.equal(createHash('sha256').update(reviewedWorkflow).digest('hex'), '5b8d82ccd638070d1ec515040618460a03326642a1627f2e47ec976e5934fab5');
   // Reverse only the reviewed ACF signing runner pin before checking the previous workflow.
   const candidate = Buffer.from(reviewedWorkflow.toString('utf8').replace(

@@ -1,6 +1,7 @@
 // Separate native v2 fixture: real TLS/MCP/provider SQL, synthetic Google and
 // Directory. No content execution, QA admission, production or team acceptance.
 import assert from 'node:assert/strict';
+import { existingTransport } from './existing-pins.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createPrivateKey, randomUUID } from 'node:crypto';
 import { copyFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -161,8 +162,8 @@ try {
   hardDeadline = setTimeout(() => process.exit(1), context.limits.hook_seconds * 1000);
   const lock = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url)));
   const providerRoot = resolve(process.env.MRN_GATEWAY_PROVIDER_SOURCE), transportRoot = resolve(process.env.MRN_GATEWAY_MCP_SOURCE);
-  for (const [name, root] of [['provider', providerRoot], ['transport', transportRoot]])
-    assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock[name].commit);
+  const runtimeTransport = existingTransport(transportRoot, lock.transport);
+  assert.equal(execFileSync('git', ['-C', providerRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), lock.provider.commit);
   assert.equal(context.pins.provider_source_sha, lock.provider.commit);
   // Verify the full installed package and each immutable Git blob independently
   // before trusting any profile or source pin exported by the provider fixture.
@@ -188,7 +189,7 @@ try {
     if (file !== 'release-source.json') assert.ok(Object.hasOwn(manifest.files, file));
     assert.equal(context.profile_source[file], digest(readFileSync(join(packageRoot, file))));
   }
-  report.source = lock; report.pins = context.pins;
+  report.source = lock; report.runtimeTransport = runtimeTransport; report.pins = context.pins;
   pass('Separate synthetic v2 descriptor and installed immutable source independently verified');
 
   const work = join(directory, 'actual-gateway-existing-binding-v2'); mkdirSync(work, { mode: 0o700 });
