@@ -1,0 +1,22 @@
+{
+	"apiVersion": 3,
+	"name": "acf/mrn-basic",
+	"title": "Text and media",
+	"category": "design",
+	"icon": "align-pull-left",
+	"description": "Pair text with an optional image and links.",
+	"textdomain": "mrn-visual-editor",
+	"acf": {
+		"blockVersion": 3,
+		"renderCallback": "mrn_visual_editor_render_block",
+		"autoInlineEditing": false,
+		"postTypes": [
+			"page"
+		]
+	},
+	"supports": {
+		"align": false,
+		"html": false,
+		"customClassName": false
+	}
+}

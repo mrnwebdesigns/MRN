@@ -1,0 +1,22 @@
+{
+	"apiVersion": 3,
+	"name": "acf/mrn-form",
+	"title": "WPForms",
+	"category": "design",
+	"icon": "feedback",
+	"description": "Select a published form.",
+	"textdomain": "mrn-visual-editor",
+	"acf": {
+		"blockVersion": 3,
+		"renderCallback": "mrn_visual_editor_render_block",
+		"autoInlineEditing": false,
+		"postTypes": [
+			"page"
+		]
+	},
+	"supports": {
+		"align": false,
+		"html": false,
+		"customClassName": false
+	}
+}

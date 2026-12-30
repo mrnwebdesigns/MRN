@@ -1,0 +1,37 @@
+{
+	"apiVersion": 3,
+	"style": "file:./style.css",
+	"name": "acf/mrn-image",
+	"title": "Image and text",
+	"category": "design",
+	"icon": "format-image",
+	"description": "Pair a Media Library image with a heading and formatted text.",
+	"keywords": [
+		"photo",
+		"media"
+	],
+	"textdomain": "mrn-visual-editor",
+	"acf": {
+		"blockVersion": 3,
+		"renderCallback": "mrn_visual_editor_render_block",
+		"autoInlineEditing": false,
+		"postTypes": [
+			"page"
+		]
+	},
+	"supports": {
+		"align": false,
+		"html": false,
+		"customClassName": false
+	},
+	"example": {
+		"attributes": {
+			"data": {
+				"heading": "Image and text",
+				"_heading": "field_mrn_visual_image_heading",
+				"content": "A short introduction to this section.",
+				"_content": "field_mrn_visual_image_content"
+			}
+		}
+	}
+}

@@ -1,0 +1,36 @@
+.editor-styles-wrapper .mrn-visual-chrome {
+	clear: both;
+	isolation: isolate;
+	position: relative;
+	z-index: 0;
+	overflow: clip;
+	pointer-events: none;
+	user-select: none;
+}
+
+.editor-styles-wrapper .mrn-visual-chrome > :is(header, footer) {
+	position: static;
+	margin-block: 0;
+}
+
+.mrn-visual-chrome .site-header :is(.header-search, .mrn-mega-panel, .mrn-simple-panel, .sub-menu),
+.mrn-visual-chrome .mrn-site-footer__back-to-top {
+	display: none;
+}
+
+/* The site normally inserts this icon through its interactive navigation script. */
+@media (max-width: 1199px) {
+	.mrn-visual-chrome .navigation #cssmenu > #primary-menu {
+		display: none;
+	}
+
+	.mrn-visual-chrome .navigation #cssmenu::before {
+		content: "";
+		display: block;
+		width: 22px;
+		height: 2px;
+		margin: 19px 9px;
+		background: currentColor;
+		box-shadow: 0 -6px currentColor, 0 6px currentColor;
+	}
+}

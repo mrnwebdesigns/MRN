@@ -1,0 +1,36 @@
+{
+	"apiVersion": 3,
+	"name": "acf/mrn-body",
+	"title": "Body text",
+	"category": "design",
+	"icon": "editor-paragraph",
+	"description": "Add a section heading and formatted paragraphs.",
+	"keywords": [
+		"paragraph",
+		"copy"
+	],
+	"textdomain": "mrn-visual-editor",
+	"acf": {
+		"blockVersion": 3,
+		"renderCallback": "mrn_visual_editor_render_block",
+		"autoInlineEditing": false,
+		"postTypes": [
+			"page"
+		]
+	},
+	"supports": {
+		"align": false,
+		"html": false,
+		"customClassName": false
+	},
+	"example": {
+		"attributes": {
+			"data": {
+				"heading": "Section heading",
+				"_heading": "field_mrn_visual_body_heading",
+				"body_text": "A short introduction to this section.",
+				"_body_text": "field_mrn_visual_body_body_text"
+			}
+		}
+	}
+}

@@ -1,0 +1,22 @@
+{
+	"apiVersion": 3,
+	"name": "acf/mrn-video",
+	"title": "Video",
+	"category": "design",
+	"icon": "video-alt3",
+	"description": "Show a remote or uploaded video.",
+	"textdomain": "mrn-visual-editor",
+	"acf": {
+		"blockVersion": 3,
+		"renderCallback": "mrn_visual_editor_render_block",
+		"autoInlineEditing": false,
+		"postTypes": [
+			"page"
+		]
+	},
+	"supports": {
+		"align": false,
+		"html": false,
+		"customClassName": false
+	}
+}

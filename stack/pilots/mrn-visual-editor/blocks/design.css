@@ -1,0 +1,163 @@
+/* Named designs can cap a frame independently of the row's width class.
+ * Apply an explicit choice to that frame only. Preserve the layout's gutters. */
+.mrn-visual-content > [data-mrn-visual-width="content"] {
+	--mrn-visual-width: var(--mrn-shell-content-width);
+}
+
+.mrn-visual-content > [data-mrn-visual-width="wide"] {
+	--mrn-visual-width: var(--mrn-shell-wide-width);
+}
+
+.mrn-visual-content > [data-mrn-visual-width="full-width"] {
+	--mrn-visual-width: 100%;
+}
+
+.mrn-content-builder.mrn-visual-content > [data-mrn-visual-width] > .mrn-layout-section > .mrn-layout-container {
+	max-width: var(--mrn-visual-width);
+}
+
+.mrn-content-builder.mrn-visual-content > .mrn-hero[data-mrn-visual-width] > .mrn-hero__inner {
+	max-width: min(var(--mrn-visual-width), calc(100% - 2 * var(--mrn-hero-inner-gutter, var(--mrn-shell-gutter))));
+}
+
+.mrn-visual-content > [data-mrn-visual-grid-width="content"] {
+	--mrn-visual-grid-width: var(--mrn-shell-content-width);
+}
+
+.mrn-visual-content > [data-mrn-visual-grid-width="wide"] {
+	--mrn-visual-grid-width: var(--mrn-shell-wide-width);
+}
+
+.mrn-visual-content > [data-mrn-visual-grid-width="full-width"] {
+	--mrn-visual-grid-width: 100%;
+}
+
+.mrn-content-builder.mrn-visual-content > [data-mrn-visual-grid-width] .mrn-card-row__grid.mrn-ui__items {
+	width: 100%;
+	max-width: var(--mrn-visual-grid-width);
+	margin-inline: auto;
+}
+
+/* The feature list normally stays on one line in a wide split. */
+.mrn-visual-content > [data-mrn-visual-width="content"] .mrn-ui__text--list-layout > :is(ul, ol) > li {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+/* Leave room for site-specific names such as Medium – Mobile 24. */
+.acf-fields > .acf-field.mrn-visual-spacing {
+	padding-block: 8px;
+}
+
+.acf-field.mrn-visual-spacing .acf-label {
+	margin-bottom: 4px;
+}
+
+.acf-field.mrn-visual-spacing select {
+	width: 100%;
+	max-width: 100%;
+}
+
+/* Keep ACF's native radiogroup behavior, labels and selection states. */
+.mrn-visual-design .acf-button-group {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 5px;
+}
+
+.mrn-visual-design .acf-button-group label[role="radio"] {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: 36px;
+	margin: 0;
+	padding: 5px;
+	border-radius: 4px;
+	line-height: 1.35;
+	white-space: normal;
+}
+
+.mrn-visual-design .acf-button-group label:focus-visible {
+	outline: 2px solid #125080;
+	outline-offset: 1px;
+}
+
+.mrn-visual-background .acf-label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.mrn-visual-background .acf-label::before {
+	content: "";
+	flex: 0 0 16px;
+	height: 16px;
+	border-radius: 50%;
+	border: 1px solid currentColor;
+	background: var(--mrn-swatch, linear-gradient(135deg, transparent 46%, currentColor 46% 54%, transparent 54%));
+}
+
+.mrn-visual-background .acf-label::after {
+	content: var(--mrn-swatch-label, "");
+	margin-inline-start: auto;
+	font-family: monospace;
+}
+
+.mrn-visual-background select {
+	width: 100%;
+	max-width: 100%;
+}
+
+/* MRN Web Designs sets fixed phone spacing. Only explicit selections
+ * supersede it. Split and CTA layouts already pad their inner surfaces. */
+@media (max-width: 767px) {
+	.mrn-content-builder.mrn-visual-content > [data-mrn-row-spacing][data-mrn-visual-spacing~="margin-top"] {
+		margin-top: var(--mrn-row-margin-top-mobile, var(--mrn-row-margin-top-desktop)) !important;
+	}
+	.mrn-content-builder.mrn-visual-content > [data-mrn-row-spacing][data-mrn-visual-spacing~="margin-bottom"] {
+		margin-bottom: var(--mrn-row-margin-bottom-mobile, var(--mrn-row-margin-bottom-desktop)) !important;
+	}
+	.mrn-content-builder.mrn-visual-content > [data-mrn-row-spacing][data-mrn-visual-spacing~="padding-top"] {
+		padding-top: var(--mrn-row-padding-top) !important;
+	}
+	.mrn-content-builder.mrn-visual-content > [data-mrn-row-spacing][data-mrn-visual-spacing~="padding-bottom"] {
+		padding-bottom: var(--mrn-row-padding-bottom) !important;
+	}
+	.mrn-content-builder.mrn-visual-content > :is(.mrn-content-builder__row--two-column-split, .mrn-content-builder__row--cta)[data-mrn-visual-spacing~="padding-top"] {
+		padding-top: 0 !important;
+	}
+	.mrn-content-builder.mrn-visual-content > :is(.mrn-content-builder__row--two-column-split, .mrn-content-builder__row--cta)[data-mrn-visual-spacing~="padding-bottom"] {
+		padding-bottom: 0 !important;
+	}
+}
+
+.mrn-visual-content > [data-mrn-visual-align="left"] {
+	--mrn-visual-align: left;
+	--mrn-visual-justify: start;
+}
+
+.mrn-visual-content > [data-mrn-visual-align="center"] {
+	--mrn-visual-align: center;
+	--mrn-visual-justify: center;
+}
+
+.mrn-visual-content > [data-mrn-visual-align="right"] {
+	--mrn-visual-align: right;
+	--mrn-visual-justify: end;
+}
+
+.mrn-visual-content > [data-mrn-visual-align] :is(
+	.mrn-hero__label, .mrn-hero__heading, .mrn-hero__subheading, .mrn-hero__text, .mrn-hero__link-wrap,
+	.mrn-ui__label, .mrn-ui__heading, .mrn-ui__sub, .mrn-ui__text, .mrn-ui__text p, .mrn-hero__text p
+) {
+	text-align: var(--mrn-visual-align) !important;
+}
+
+.mrn-visual-content > [data-mrn-visual-align] .mrn-hero__content {
+	justify-self: var(--mrn-visual-justify);
+}
+
+.mrn-visual-content > [data-mrn-visual-align] :is(.mrn-hero__link-wrap, .mrn-reusable-block__actions) {
+	justify-content: var(--mrn-visual-justify) !important;
+}

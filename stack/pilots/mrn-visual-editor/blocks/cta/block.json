@@ -1,0 +1,36 @@
+{
+	"apiVersion": 3,
+	"name": "acf/mrn-cta",
+	"title": "Call to action",
+	"category": "design",
+	"icon": "megaphone",
+	"description": "Invite readers to take the next step with a heading, text and button.",
+	"keywords": [
+		"button",
+		"link"
+	],
+	"textdomain": "mrn-visual-editor",
+	"acf": {
+		"blockVersion": 3,
+		"renderCallback": "mrn_visual_editor_render_block",
+		"autoInlineEditing": false,
+		"postTypes": [
+			"page"
+		]
+	},
+	"supports": {
+		"align": false,
+		"html": false,
+		"customClassName": false
+	},
+	"example": {
+		"attributes": {
+			"data": {
+				"heading": "Call to action",
+				"_heading": "field_mrn_visual_cta_heading",
+				"content": "A short introduction to this section.",
+				"_content": "field_mrn_visual_cta_content"
+			}
+		}
+	}
+}

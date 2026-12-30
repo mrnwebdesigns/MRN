@@ -1,0 +1,22 @@
+{
+	"apiVersion": 3,
+	"name": "acf/mrn-embed",
+	"title": "Embed",
+	"category": "design",
+	"icon": "embed-generic",
+	"description": "Add a supported media or map URL.",
+	"textdomain": "mrn-visual-editor",
+	"acf": {
+		"blockVersion": 3,
+		"renderCallback": "mrn_visual_editor_render_block",
+		"autoInlineEditing": false,
+		"postTypes": [
+			"page"
+		]
+	},
+	"supports": {
+		"align": false,
+		"html": false,
+		"customClassName": false
+	}
+}

@@ -1,0 +1,22 @@
+{
+	"apiVersion": 3,
+	"name": "acf/mrn-library",
+	"title": "Reusable block",
+	"category": "design",
+	"icon": "block-default",
+	"description": "Display a published item from the site library.",
+	"textdomain": "mrn-visual-editor",
+	"acf": {
+		"blockVersion": 3,
+		"renderCallback": "mrn_visual_editor_render_block",
+		"autoInlineEditing": false,
+		"postTypes": [
+			"page"
+		]
+	},
+	"supports": {
+		"align": false,
+		"html": false,
+		"customClassName": false
+	}
+}

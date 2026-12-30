@@ -1,0 +1,35 @@
+{
+	"apiVersion": 3,
+	"name": "acf/mrn-split",
+	"title": "Two columns",
+	"category": "design",
+	"icon": "columns",
+	"description": "Pair text with an image or a list. Reverse the columns or stack them on phones.",
+	"keywords": ["split", "list", "photo"],
+	"textdomain": "mrn-visual-editor",
+	"acf": {
+		"blockVersion": 3,
+		"renderCallback": "mrn_visual_editor_render_block",
+		"autoInlineEditing": false,
+		"postTypes": ["page"]
+	},
+	"supports": {
+		"align": false,
+		"html": false,
+		"customClassName": false
+	},
+	"example": {
+		"attributes": {
+			"data": {
+				"profile": "statement",
+				"_profile": "field_mrn_visual_split_profile",
+				"heading": "Section heading",
+				"_heading": "field_mrn_visual_split_heading",
+				"content": "Introduce the main points in the next column.",
+				"_content": "field_mrn_visual_split_content",
+				"list": "<ul><li>First point</li><li>Second point</li></ul>",
+				"_list": "field_mrn_visual_split_list"
+			}
+		}
+	}
+}

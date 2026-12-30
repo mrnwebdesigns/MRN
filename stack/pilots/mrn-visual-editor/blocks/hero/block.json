@@ -1,0 +1,37 @@
+{
+	"apiVersion": 3,
+	"name": "acf/mrn-hero",
+	"title": "Hero",
+	"category": "design",
+	"icon": "cover-image",
+	"description": "Open the page with a title, image and optional button.",
+	"keywords": [
+		"banner",
+		"intro"
+	],
+	"textdomain": "mrn-visual-editor",
+	"acf": {
+		"blockVersion": 3,
+		"renderCallback": "mrn_visual_editor_render_block",
+		"autoInlineEditing": false,
+		"postTypes": [
+			"page"
+		]
+	},
+	"supports": {
+		"align": false,
+		"html": false,
+		"customClassName": false,
+		"multiple": false
+	},
+	"example": {
+		"attributes": {
+			"data": {
+				"heading": "Page title",
+				"_heading": "field_mrn_visual_hero_heading",
+				"content": "A short introduction to this section.",
+				"_content": "field_mrn_visual_hero_content"
+			}
+		}
+	}
+}

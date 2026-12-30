@@ -1,0 +1,46 @@
+/* Native logo controls live only inside the visual editor. */
+.editor-styles-wrapper [data-mrn-logo-index] {
+	position: relative;
+	cursor: grab;
+	pointer-events: auto;
+	user-select: none;
+}
+
+.editor-styles-wrapper [data-mrn-logo-index] * {
+	pointer-events: none;
+}
+
+.editor-styles-wrapper [data-mrn-logo-index]:is(:hover, :focus-visible, .mrn-logo-drop) {
+	outline: 3px solid #125080;
+	outline-offset: -3px;
+	box-shadow: inset 0 0 0 5px white;
+}
+
+.editor-styles-wrapper [data-mrn-logo-index]:active {
+	cursor: grabbing;
+}
+
+.editor-styles-wrapper [data-mrn-logo-index].mrn-logo-drop {
+	background: #e0f2ff;
+	outline-style: dashed;
+}
+
+/* A live slider is intentionally not mounted in the editor. Show all logos
+ * here so editors can move any item without navigating a carousel. */
+.editor-styles-wrapper [data-type="acf/mrn-logos"] .mrn-visual-content .mrn-splide:not(.is-initialized) .splide__list {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+	gap: 12px;
+	padding: 0;
+	list-style: none;
+}
+
+.editor-styles-wrapper [data-type="acf/mrn-logos"] .mrn-visual-content .mrn-splide:not(.is-initialized) .splide__slide {
+	display: block;
+	min-width: 0;
+}
+
+.editor-styles-wrapper [data-type="acf/mrn-logos"] .splide__slide img {
+	max-width: 100%;
+	height: auto;
+}

@@ -1,0 +1,92 @@
+/* A saved drawer height can cover the canvas even with every box closed. */
+.edit-post-meta-boxes-main:not(.is-resizing):not(:has(.postbox:not(.closed))) {
+	max-height: max-content;
+}
+
+.mrn-section-library {
+	display: grid;
+	gap: 8px;
+	padding: 16px;
+}
+
+.mrn-section-library p {
+	margin: 0 0 6px;
+	color: #50575e;
+	line-height: 1.5;
+}
+
+.mrn-section-library input[type="search"] {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 36px;
+	margin: 0;
+}
+
+.mrn-section-library .mrn-section-group {
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+}
+
+.mrn-section-library .mrn-section-group h3 {
+	margin: 10px 0 0;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.35;
+}
+
+.mrn-section-library .mrn-section-group .components-button {
+	justify-content: start;
+	gap: 12px;
+	padding: 8px;
+	border: 1px solid #dcdcde;
+	border-radius: 5px;
+	height: auto;
+	white-space: normal;
+	text-align: start;
+	line-height: 1.35;
+}
+
+.mrn-section-library .mrn-section-group .components-button svg {
+	flex: none;
+	color: #345476;
+	background: #edf3f8;
+	border-radius: 3px;
+}
+
+.mrn-section-library .mrn-section-group .components-button:is(:hover, :focus-visible):enabled {
+	border-color: var(--wp-admin-theme-color, #2271b1);
+}
+
+dialog.mrn-card-editor {
+	position: fixed;
+	margin: 0;
+	width: min(350px, calc(100vw - 24px));
+	max-height: calc(100vh - 24px);
+	padding: 20px;
+	box-sizing: border-box;
+	border: 1px solid #b7c1ce;
+	border-radius: 8px;
+	box-shadow: 0 10px 36px #18294238;
+	color: #1d2327;
+}
+
+.mrn-card-editor::backdrop { background: #13253626; }
+.mrn-card-editor form { display: grid; gap: 14px; margin: 0; }
+.mrn-card-editor h2 { font-size: 17px; margin: 0; }
+.mrn-card-editor label { display: grid; gap: 5px; font-weight: 600; }
+.mrn-card-editor input { min-height: 36px; padding: 4px 8px; border: 1px solid #8c8f94; border-radius: 4px; }
+.mrn-card-editor :is(input, textarea) { width: 100%; margin: 0; font-weight: 400; }
+.mrn-card-editor form > div { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ACF reuses these nodes in the expanded editor. Only collapse content in
+ * the narrow inspector when the native editor button is available. Keep
+ * validation errors accessible even if an older ACF build leaves them here. */
+.block-editor-block-inspector:has(.acf-blocks-open-expanded-editor-btn)
+.acf-block-fields > .mrn-visual-authoring:not(.acf-error):not(:has(.acf-error, .acf-notice.-error)) {
+	display: none !important;
+}
+
+.acf-block-fields .mrn-visual-unused:not(.acf-error) {
+	display: none !important;
+}

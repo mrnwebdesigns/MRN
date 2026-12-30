@@ -1,0 +1,49 @@
+{
+	"apiVersion": 3,
+	"style": "file:./style.css",
+	"name": "acf/mrn-cards",
+	"title": "Card grid",
+	"category": "design",
+	"icon": "screenoptions",
+	"description": "Arrange a series of short titles and descriptions in a grid.",
+	"keywords": [
+		"features",
+		"services"
+	],
+	"textdomain": "mrn-visual-editor",
+	"acf": {
+		"blockVersion": 3,
+		"renderCallback": "mrn_visual_editor_render_block",
+		"autoInlineEditing": false,
+		"postTypes": [
+			"page"
+		]
+	},
+	"supports": {
+		"align": false,
+		"html": false,
+		"customClassName": false
+	},
+	"example": {
+		"attributes": {
+			"data": {
+				"heading": "Card grid",
+				"_heading": "field_mrn_visual_cards_heading",
+				"card_items": 3,
+				"_card_items": "field_mrn_visual_cards_card_items",
+				"card_items_0_title": "Card 1",
+				"_card_items_0_title": "field_mrn_visual_cards_title",
+				"card_items_0_description": "Short description",
+				"_card_items_0_description": "field_mrn_visual_cards_description",
+				"card_items_1_title": "Card 2",
+				"_card_items_1_title": "field_mrn_visual_cards_title",
+				"card_items_1_description": "Short description",
+				"_card_items_1_description": "field_mrn_visual_cards_description",
+				"card_items_2_title": "Card 3",
+				"_card_items_2_title": "field_mrn_visual_cards_title",
+				"card_items_2_description": "Short description",
+				"_card_items_2_description": "field_mrn_visual_cards_description"
+			}
+		}
+	}
+}

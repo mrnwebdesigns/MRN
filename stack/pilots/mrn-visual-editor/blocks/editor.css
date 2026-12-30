@@ -1,0 +1,166 @@
+/* The page title is document metadata. Keep it editable above the page. */
+body.editor-styles-wrapper {
+	padding: 0;
+}
+
+.editor-styles-wrapper .editor-visual-editor__post-title-wrapper {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 4px 16px;
+	margin: 0 !important; /* Core inserts a 4rem inline margin here. */
+	padding: 12px 20px;
+	border-bottom: 1px solid #dcdcde;
+	background: #f6f7f7;
+}
+
+.editor-styles-wrapper .editor-visual-editor__post-title-wrapper::before {
+	content: var(--mrn-visual-page-label);
+	color: #50575e;
+	font: 500 13px/1.5 system-ui, sans-serif;
+	letter-spacing: normal;
+}
+
+.editor-styles-wrapper .editor-visual-editor__post-title-wrapper .wp-block-post-title {
+	flex: 1 1 16rem;
+	min-width: 0;
+	max-width: none;
+	margin: 0;
+	padding: 0;
+	color: #1d2327;
+	font: 600 16px/1.5 system-ui, sans-serif;
+	letter-spacing: normal;
+	text-transform: none;
+}
+
+/* The Stack supplies each row's gutters and vertical spacing. Prevent
+ * Gutenberg's default text-column width and collapsing row margins. */
+.editor-styles-wrapper .is-root-container > .wp-block[data-type^="acf/mrn-"] {
+	display: flow-root;
+	max-width: none;
+	width: 100%;
+	margin: 0;
+	padding: 0;
+}
+
+/* Selecting a section must not move the next row. When the Stack omits
+ * an empty section, leave its controls in flow so it can still be filled. */
+.editor-styles-wrapper .mrn-visual-content {
+	position: relative;
+}
+
+.editor-styles-wrapper .mrn-visual-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 6px;
+}
+
+.editor-styles-wrapper .mrn-visual-content:has(> :is(.mrn-content-builder__row, .mrn-hero)) > .mrn-visual-actions {
+	position: absolute;
+	z-index: 5;
+	inset-inline-end: 0;
+	bottom: -20px;
+	max-width: 100%;
+	box-sizing: border-box;
+	flex-wrap: nowrap;
+	overflow-x: auto;
+}
+
+.editor-styles-wrapper [data-type^="acf/mrn-"]:not(.is-selected, :focus-within) > .mrn-visual-content:has(> :is(.mrn-content-builder__row, .mrn-hero)) > .mrn-visual-actions {
+	display: none;
+}
+
+.editor-styles-wrapper button.mrn-visual-add {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	min-height: 44px;
+	padding: 8px 12px;
+	margin: 0;
+	border: 1px dashed #24608c;
+	border-radius: 4px;
+	background: #f4faff;
+	color: #174567;
+	font: 600 14px/1.4 system-ui, sans-serif;
+	letter-spacing: normal;
+	text-transform: none;
+	cursor: pointer;
+}
+
+.editor-styles-wrapper button.mrn-visual-add:hover {
+	background: #e3f2ff;
+	border-style: solid;
+}
+
+.editor-styles-wrapper button.mrn-visual-add:focus-visible,
+.editor-styles-wrapper [data-acf-inline-fields]:focus-visible,
+.editor-styles-wrapper [data-acf-inline-contenteditable]:focus-visible {
+	outline: 3px solid #125080;
+	outline-offset: 2px;
+	box-shadow: 0 0 0 2px #fff;
+}
+
+.editor-styles-wrapper [data-acf-inline-contenteditable]:empty {
+	min-height: 1.2em;
+}
+
+/* Keep quick actions over the relevant item without shifting the layout. */
+.editor-styles-wrapper .mrn-visual-content :is([data-mrn-card], [data-mrn-pick]):not(button) {
+	position: relative;
+	pointer-events: auto;
+	cursor: pointer;
+}
+
+.editor-styles-wrapper .mrn-visual-content :is([data-mrn-card], [data-mrn-pick]):is(:hover, :focus-visible) {
+	outline: 3px solid #216aa5;
+	outline-offset: -3px;
+}
+
+.editor-styles-wrapper .mrn-visual-content :is([data-mrn-card], [data-mrn-pick]):not(button):is(:hover, :focus-visible)::after {
+	content: attr(aria-label);
+	position: absolute;
+	z-index: 5;
+	inset: 6px 6px auto auto;
+	padding: 7px 12px;
+	color: #fff;
+	background: #133b5a;
+	border-radius: 4px;
+	font: 600 13px/1.4 system-ui, sans-serif;
+	letter-spacing: normal;
+	pointer-events: none;
+}
+
+.editor-styles-wrapper .mrn-visual-setup {
+	display: grid;
+	gap: 6px;
+	padding: 20px;
+	margin: 8px;
+	border: 1px dashed #708497;
+	border-radius: 4px;
+	background: #f4faff;
+	color: #16324b;
+	font: 400 15px/1.5 system-ui, sans-serif;
+}
+
+/* The live slider mounts only in Preview and on the public page. */
+.editor-styles-wrapper .mrn-visual-content .mrn-splide:not(.is-initialized) {
+	visibility: visible;
+}
+
+.editor-styles-wrapper .mrn-visual-content .mrn-splide:not(.is-initialized) .splide__slide:not(:first-child) {
+	display: none;
+}
+
+/* A compact introduction can end at the last line of text. Keep its controls
+ * at the upper edge of the row, clear of the editable paragraph. */
+.editor-styles-wrapper .mrn-visual-content:has(> .mrn-hero[data-mrn-visual-spacing~="padding-bottom"]) > .mrn-visual-actions {
+	top: 0;
+	bottom: auto;
+	transform: translateY(-50%);
+}
+
+.editor-styles-wrapper .mrn-visual-setup .mrn-visual-actions {
+	padding-inline: 0;
+}
