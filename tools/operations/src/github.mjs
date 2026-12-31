@@ -22,12 +22,12 @@ export function readGithubKey(path) {
 // The HTTP surface is private to reviewed adapters. No API path, repository,
 // permission scope or credential can be selected by a ChatGPT tool argument.
 export class GithubApp {
-  constructor({ appId, installationId, privateKey, repositories, fetchImpl = fetch, now = () => Date.now() }) {
+  constructor({ appId, installationId, privateKey, repositories, privateOnly = false, fetchImpl = fetch, now = () => Date.now() }) {
     requireThat(/^[0-9]+$/.test(String(appId)) && Number.isSafeInteger(installationId) && installationId > 0
       && privateKey?.asymmetricKeyType === 'rsa', 'GITHUB_CONFIG', 'Central GitHub App configuration is incomplete.');
     requireThat(repositories && Object.entries(repositories).length > 0 && Object.entries(repositories).every(([name, id]) =>
       /^mrnwebdesigns\/[A-Za-z0-9_-]+$/.test(name) && Number.isSafeInteger(id) && id > 0), 'GITHUB_CONFIG', 'Pin exact MRN repository identities.');
-    Object.assign(this, { appId, installationId, privateKey, repositories, fetchImpl, now });
+    Object.assign(this, { appId, installationId, privateKey, repositories, privateOnly, fetchImpl, now });
   }
   async request(path, token, method = 'GET', body, status = 200) {
     requireThat(/^\/(?:app\/installations\/\d+\/access_tokens|repos\/mrnwebdesigns\/[A-Za-z0-9_-]+\/[^\\#]+)$/.test(path)
@@ -58,6 +58,8 @@ export class GithubApp {
       && Date.parse(grant.expires_at) <= this.now() + 3660000
       && Array.isArray(grant.repositories) && grant.repositories.length === 1 && grant.repositories[0].id === this.repositories[repository]
       && grant.repositories[0].full_name === repository, 'GITHUB_SCOPE', 'The GitHub installation grant does not match the exact configured repository.');
+    requireThat(!this.privateOnly || grant.repositories[0].private === true,
+      'GITHUB_SCOPE', 'The reviewed style workflow requires private QA and source repositories.');
     requireThat(grant.permissions && Object.entries(permissions[purpose]).every(([key, value]) => grant.permissions[key] === value)
       && Object.keys(grant.permissions).every(key => Object.hasOwn(permissions[purpose], key) || (key === 'metadata' && grant.permissions.metadata === 'read')),
     'GITHUB_SCOPE', 'GitHub returned a broader or incomplete permission grant.');
@@ -183,6 +185,22 @@ export class CodeSource {
     requireThat(Number.isSafeInteger(pr.number) && pr.number > 0 && pr.head?.sha === commit.sha && pr.base?.ref === branch
       && pr.html_url === `https://github.com/${repository}/pull/${pr.number}`, 'SOURCE_PR', 'The created PR does not match the prepared source.');
     return { repository, branch, path, base, ref, head: commit.sha, number: pr.number, url: pr.html_url, expectedSha256, newSha256 };
+  }
+  // Independent, read-scoped verification for request-only proposals.
+  async verifyOpenProposal(proposal, authorize) {
+    const api = await this.github.scoped(proposal.repository, 'read', authorize);
+    const pr = await api(`/pulls/${proposal.number}`);
+    requireThat(pr.number === proposal.number && pr.state === 'open' && pr.merged === false
+      && pr.html_url === proposal.url && pr.changed_files === 1 && pr.head?.sha === proposal.head
+      && pr.head.ref === proposal.ref && pr.head.repo?.full_name === proposal.repository
+      && pr.base?.ref === proposal.branch && pr.base.sha === proposal.base && pr.base.repo?.full_name === proposal.repository
+      && await branchHead(api, proposal.branch) === proposal.base && await branchHead(api, proposal.ref) === proposal.head,
+    'SOURCE_CHANGED', 'The opened pull request differs from the approved repository, branch or commit.');
+    const files = await api(`/pulls/${proposal.number}/files?per_page=100`);
+    const candidate = await sourceFile(api, proposal.head, proposal.path);
+    requireThat(Array.isArray(files) && files.length === 1 && files[0].filename === proposal.path
+      && files[0].status === 'modified' && files[0].sha === candidate.blob && candidate.sha256 === proposal.newSha256,
+    'SOURCE_SCOPE', 'Only the reviewed existing stylesheet may be changed.');
   }
   async merged(proposal, authorize) {
     const api = await this.github.scoped(proposal.repository, 'read', authorize);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { delegationDigest } from './delegation.mjs';
 import { requireThat, sha } from './contracts.mjs';
 
 // First admission is restricted to the existing disposable native fixture.
@@ -55,4 +56,14 @@ export function editorialVisibility(intent, core) {
   requireThat(Object.entries(intent.changes).some(([key, value]) => core[key] !== value),
     'NO_CHANGE', 'The requested fields already have these values.');
   return core.post_status === 'draft' ? 'draft-only' : 'public-edit';
+}
+
+// Preserve the Google actor's operation binding without sending their subject
+// to the qualification runner. An enrolled preview is never a write receipt.
+export function editorialPreflightId(operationId, requester, action, planDigest) {
+  requireThat(typeof operationId === 'string' && operationId && typeof requester === 'string' && requester
+    && ['create', 'status'].includes(action) && sha.safeParse(planDigest).success,
+  'EDITORIAL_QA_UNQUALIFIED', 'Missing exact editorial requester or provider plan.');
+  return delegationDigest({ purpose: 'mrn-editorial-preflight-v1', operation_id: operationId,
+    requester, action, plan_digest: planDigest }).slice(0, 32);
 }

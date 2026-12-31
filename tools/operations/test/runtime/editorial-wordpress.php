@@ -11,7 +11,13 @@ if ( ! defined( 'WP_CLI' ) || ! WP_CLI || getenv( 'MRN_EDITORIAL_WORDPRESS_FIXTU
 $provider = getenv( 'MRN_EDITORIAL_PROVIDER' );
 $mrn_content_acf = require $provider . '/child/content-acf.php';
 $mrn_content_fields = require $provider . '/child/content-fields.php';
-$adapter = require $provider . '/child/content-records.php';
+// Use the reviewed writer, never the public reader, for the lifecycle test.
+$writer = $provider . '/child/content-write-records.php';
+$check_writer = '7e26b49e3187573cabdf361b7b549c3272e2e1a2eb76b91644ebb190899983f3';
+if ( ! is_file( $writer ) || is_link( $writer ) || hash_file( 'sha256', $writer ) !== $check_writer ) {
+	throw new RuntimeException( 'The exact reviewed editorial writer is required.' );
+}
+$adapter = require $writer;
 $count = 0;
 $check = static function ( $condition, $step ) use ( &$count ) {
 	++$count;
@@ -62,6 +68,10 @@ $change = static function ( $target, $changes ) use ( $adapter, $check ) {
 	$check( empty( $adapter( $apply )['success'] ), 'Duplicate adapter apply accepted' );
 	return $installed;
 };
+$canonical_meta = static function ( $meta ) {
+	ksort( $meta, SORT_STRING );
+	return hash( 'sha256', wp_json_encode( $meta, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS ) );
+};
 foreach ( array( 'page', 'post' ) as $type ) {
 	$target = $site + array( 'post_type' => $type, 'post_id' => 0 );
 	$draft = $change( $target, array( 'post_title' => 'Editorial fixture', 'post_name' => 'editorial-' . $type, 'post_status' => 'draft' ) );
@@ -81,13 +91,28 @@ foreach ( array( 'page', 'post' ) as $type ) {
 		$check( empty( $denied['success'] ) && $denied['error_code'] === 'mrn_content_permission', 'WordPress allowed publication without publish_posts' );
 		wp_set_current_user( $admin->ID );
 	}
+	// Predict WordPress core's unique inserts from the independent preimage.
+	// Check all raw keys and the separate provider fingerprint after both transitions.
+	$expected = get_post_meta( $target['post_id'] );
+	$check( $canonical_meta( $expected ) === $edited['snapshot']['unrelated_meta_sha256'], 'Unexpected pre-publication metadata' );
+	if ( 'post' === $type ) {
+		$check( false !== has_action( 'publish_post', '_publish_post_hook' ) && ! defined( 'WP_IMPORTING' ), 'Native publication hook is required' );
+		if ( get_option( 'default_pingback_flag' ) ) {
+			$expected += array( '_pingme' => array( '1' ) );
+		}
+		$expected += array( '_encloseme' => array( '1' ) );
+	}
+	$expected_hash = $canonical_meta( $expected );
 	$published = $change( $target, array( 'post_status' => 'publish' ) );
 	$check( $published['snapshot']['core']['post_status'] === 'publish', 'Explicit publication did not become public' );
+	$check( $published['snapshot']['unrelated_meta_sha256'] === $expected_hash
+		&& $canonical_meta( get_post_meta( $target['post_id'] ) ) === $expected_hash, 'Publication metadata mismatch' );
 	$returned = $change( $target, array( 'post_status' => 'draft' ) );
 	$check( $returned['snapshot']['core']['post_status'] === 'draft', 'Explicit return to draft did not persist' );
 	$check( $returned['snapshot']['core']['post_content'] === '<p>Reviewed copy.</p>'
 		&& get_post_meta( $target['post_id'], 'editorial_unrelated_meta', true ) === 'Keep'
-		&& $returned['snapshot']['unrelated_meta_sha256'] === $edited['snapshot']['unrelated_meta_sha256'], 'Status changes modified unrelated content' );
+		&& $returned['snapshot']['unrelated_meta_sha256'] === $expected_hash
+		&& $canonical_meta( get_post_meta( $target['post_id'] ) ) === $expected_hash, 'Status changes modified unrelated content' );
 	WP_CLI::log( 'Verified ' . $type . ' publication, return to draft and unrelated metadata.' );
 }
 $check( get_post_field( 'post_content', $sibling ) === 'Must remain unchanged' && get_post_status( $sibling ) === 'draft', 'A sibling record changed' );

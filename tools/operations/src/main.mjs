@@ -44,11 +44,20 @@ try {
   const discovery = config.discovery ? new Discovery({ registry, store, connect, ...config.discovery }) : null;
   const content = config.content ? new NativeContentReader({ token: () => process.env[config.content.restKeyEnv] }) : null;
   const service = new Operations({ registry, store, fleet, qa, recoveryEvidence, discovery, content, verifyStaff: signer ? verifyStaff : null, publicProbe: probe,
-    writesEnabled: config.writesEnabled, readOnlySurface: config.readOnlySurface, editorialSurface: config.editorialSurface, readOnlyCodeInspection: config.readOnlyCodeInspection, connect });
+    writesEnabled: config.writesEnabled, readOnlySurface: config.readOnlySurface, editorialSurface: config.editorialSurface,
+    teamEditorial: config.teamEditorial, teamCssRequests: Boolean(workflowPolicies.css), readOnlyCodeInspection: config.readOnlyCodeInspection, connect });
   if (config.emailAudit) service.emailAudit = new EmailAuditWorkflow({ registry, store, connect, engine: await loadEmailAuditEngine(config.emailAudit) });
   if (config.github) {
-    const github = new GithubApp({ ...config.github, privateKey: readGithubKey(config.github.privateKeyPath) });
+    const installation = { ...config.github, privateKey: readGithubKey(config.github.privateKeyPath) };
+    const github = new GithubApp(installation);
     if (workflowPolicies.code) service.codeWorkflow = new CodeWorkflow(service, { source: new CodeSource(github), qa: new ProtectedCodeQa(github, workflowPolicies.code) });
+    if (workflowPolicies.css) {
+      const cssGithub = new GithubApp({ ...installation, privateOnly: true });
+      const source = new CodeSource(cssGithub);
+      // Proposal access cannot merge a pull request or apply code to a site.
+      service.teamCssSource = Object.freeze({ propose: source.propose.bind(source), verifyOpenProposal: source.verifyOpenProposal.bind(source) });
+      service.teamCssQa = new ProtectedCodeQa(cssGithub, workflowPolicies.css);
+    }
     if (workflowPolicies.content) service.contentWorkflow = new ContentWorkflow(service, { qa: new ProtectedContentQa(github, workflowPolicies.content) });
   }
   contentAccess = await createContentAccessRuntime({ enabled: config.contentAccess, store, registry, identity,

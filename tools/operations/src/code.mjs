@@ -11,6 +11,22 @@ export async function codeInspection(session, path, { includeContent = true } = 
   // Site binding is verified by the Dashboard; the signed file inspection
   // itself is a current Child read. The checksum path never refreshes inventory.
   const site = includeContent ? await session.fresh() : await session.resolveSite();
+  return readFile(session, site, path, includeContent);
+}
+
+// Only exact theme CSS in a separately authorized, sync-disabled read session.
+// The signed Child read supplies the actual bytes, independent of inventory age.
+export const teamCssPath = codePath.refine(path =>
+  !/\.(?:php[0-9]*|phtml|phar|js|cgi)\./i.test(path) && /^wp-content\/themes\/[A-Za-z0-9_-]+\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.css$/.test(path),
+'Select one approved theme stylesheet.');
+
+export async function inspectTeamCssFile(session, path) {
+  teamCssPath.parse(path);
+  requireThat(session.action === 'read' && session.allowSync === false, 'CAPABILITY_DENIED', 'Only a sync-disabled read session can inspect a stylesheet.');
+  return readFile(session, await session.resolveSite(), path, true);
+}
+
+async function readFile(session, site, path, includeContent) {
   const result = await session.call(toolNames.codeInspect, { site_id: site.id, site_url: site.url + '/', path, include_content: includeContent });
   const data = result.data || result;
   requireThat(data.success === true && typeof data.exists === 'boolean'

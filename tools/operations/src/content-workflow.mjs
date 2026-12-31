@@ -4,7 +4,7 @@ import { delegationDigest } from './delegation.mjs';
 import { contentTargetSchema, contentCall, contentSnapshot, contentSame, contentPaths, validateContentPlan, validateContentMigration } from './content-contract.mjs';
 import { contentQaInput, managementQaInput, originalAcfProfile } from './content-qa.mjs';
 import { acfPatchSchema, acfScalar, managedTargetSchema } from './content.mjs';
-import { editorialIntent, editorialVisibility, validateEditorialScope } from './content-editorial.mjs';
+import { editorialIntent, editorialPreflightId, editorialVisibility, validateEditorialScope } from './content-editorial.mjs';
 import { managementCall, validateManagementRead, validateManagementEvidence, validateManagementOutcome, managementCandidateHash } from './content-management-contract.mjs';
 import { MainwpSession, toolNames } from './mainwp.mjs';
 import { DelegatedMainwpClient } from './delegated-mainwp.mjs';
@@ -100,11 +100,15 @@ export class ContentWorkflow {
   }
   async prepareEditorial(actor, action, { website, environment, requestKey, reason, ...fields }) {
     const s = this.service, { expectedSnapshotSha256 } = fields, intent = editorialIntent(action, fields);
+    const team = s.editorialSurface === true;
+    if (team) requireThat(s.teamEditorial === true && !s.readOnlySurface && s.registry.approvedTeam === true
+      && (action === 'create' || action === 'status'), 'CAPABILITY_DENIED',
+    'Only the explicit team draft and status previews are available.');
     await s.discovery?.refresh(actor);
     const target = s.registry.resolve(actor, website, environment, 'content'), authorize = this.authorize(actor, target);
     await authorize();
     validateEditorialScope(target.url);
-    requireThat(target.environment === 'development', 'EDITORIAL_FIXTURE_ONLY', 'Use the enrolled development fixture.');
+    requireThat(target.environment === 'development' && target.management === 'mainwp', 'EDITORIAL_FIXTURE_ONLY', 'Use the enrolled development fixture.');
     requireEditorialBackup(s, target);
     requireThat(typeof reason === 'string' && reason.trim() && reason.isWellFormed() && !reason.includes('\0')
       && Buffer.byteLength(reason) <= 500, 'CONTENT_INPUT', 'Supply a bounded reason for the exact editorial change.');
@@ -115,10 +119,17 @@ export class ContentWorkflow {
     try {
       s.store.audit(actor, target, op.id, 'content:editorial-preview', 'attempted');
       session = await s.session(actor, target, 'content', op.id);
-      const site = await session.fresh();
-      validateEditorialScope(site.url);
-      const { post_type, post_id } = intent.target, args = { site_id: site.id, site_url: site.url, post_type, post_id };
-      const read = validateManagementRead(await managementCall(session, 'read-content-record-v1', args), { site, target: intent.target });
+      // Team previews use a signed read, never a Dashboard synchronization.
+      const { allowSync } = session, { post_type, post_id } = intent.target;
+      let site, args, read;
+      if (team) session.allowSync = false;
+      try {
+        site = team ? await session.resolveSite() : await session.fresh();
+        validateEditorialScope(site.url);
+        requireThat(!team || site.id === 1, 'EDITORIAL_FIXTURE_ONLY', 'The exact disposable MainWP enrollment is required.');
+        args = { site_id: site.id, site_url: site.url, post_type, post_id };
+        read = validateManagementRead(await managementCall(session, 'read-content-record-v1', args), { site, target: intent.target });
+      } finally { session.allowSync = allowSync; }
       requireThat(post_id === 0 || read.snapshot_sha256 === expectedSnapshotSha256,
         'CONTENT_PRECONDITION', 'Read the current exact content snapshot before preparing this editorial change.');
       const visibility = editorialVisibility(intent, read.snapshot.core);
@@ -127,14 +138,31 @@ export class ContentWorkflow {
       this.bind(session, plan);
       const migration = await managementCall(session, 'get-content-edit-migration-v1',
         { site_id: site.id, site_url: site.url, operation_id: plan.operation_id });
-      // The descriptor is self-consistency evidence here, not a trusted QA
-      // profile. No editorial signer or approved run exists in this release.
+      // Verify the provider descriptor first. It cannot grant QA admission.
+      // The opt-in preflight independently checks the enrolled profile.
       validateManagementEvidence({ review: plan, migration, read }, { site, target: intent.target,
         request: preview, profile: plan.profile, editorialPreview: true });
       await authorize();
       op.plan = { kind: 'content', adapter: 'content-management-v1', editorial: action, visibility, description: reason,
         provider: plan, migration, preview };
       op.status = 'blocked';
+      if (team) {
+        requireThat(action !== 'create' || target.backup === 'mainwp-native', 'BACKUP_UNQUALIFIED',
+          'Draft creation requires the native database preimage and assigned record binding.');
+        requireThat(typeof this.qa?.preflightEditorial === 'function', 'EDITORIAL_QA_UNQUALIFIED',
+          'A protected draft or status QA profile is required.');
+        const requestId = editorialPreflightId(op.id, op.requestedBy, action, plan.digest);
+        const request = managementQaInput({ review: plan, migration, read }, preview, requestId);
+        const checked = this.qa.preflightEditorial(request);
+        requireThat(checked?.executable === false && checked.requestSha256 === delegationDigest(request)
+          && checked.candidateSha256 === plan.candidate_sha256 && checked.profileSha256 === plan.profile.sha256
+          && checked.action === (action === 'create' ? 'create' : visibility),
+        'EDITORIAL_QA_UNQUALIFIED', 'The preflight did not verify this exact operation and target.');
+        // A preflight does not produce a receipt, an execution ticket, or an
+        // approval digest. Retain only its public, non-authorizing fingerprint.
+        op.editorialReadiness = { profileVerified: true, requestSha256: checked.requestSha256,
+          protectedQA: 'not-qualified', executionEnabled: false };
+      }
       op.error = safeError(new OpsError('EDITORIAL_QA_UNQUALIFIED', 'The provider preview is verified. Protected editorial QA is not qualified; this preview cannot be approved or executed.'));
       s.store.save(op);
       s.store.audit(actor, target, op.id, 'content:editorial-preview', 'preview-only');

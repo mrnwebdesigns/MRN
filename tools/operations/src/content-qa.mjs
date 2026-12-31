@@ -7,7 +7,8 @@ import { existingManagementHashes, existingManagementProtocol } from './manageme
 import { ProtectedCodeQa } from './code-qa.mjs';
 import { branchHead, workflowSource } from './github.mjs';
 import { receiptFromZip } from './receipt-zip.mjs';
-import { managementTypes, managementSchemas, validateManagementEvidence, validateDraftManagement } from './content-management-contract.mjs';
+import { managementTypes, managementSchemas, validateManagementEvidence, validateDraftManagement, validateManagementRead } from './content-management-contract.mjs';
+import { draftFields, editorialFixtureUrl, validateDraftPreview } from './content-editorial.mjs';
 import { verifyManagementReceipt } from './content-management-qa.mjs';
 import { acfPatchSchema, acfScalar, managedTargetSchema } from './content.mjs';
 import { contentEnvelopeSchema, contentProfileSchema, contentSnapshotSchema, contentSnapshot, contentTargetSchema, contentSame, contentPaths, contentSchemas, contentPlanDescriptor } from './content-contract.mjs';
@@ -150,9 +151,58 @@ export function assertFixtureOwnerScope(request) {
   requireThat(contentSame(expected,after),'FIXTURE_OWNER_SCOPE','Owner fixture authorization cannot modify unrelated values or metadata.');
   return true;
 }
+// A separate enrollment is necessary even where ACF and editorial proposals
+// happen to share a provider profile. This does not authorize dispatch or signing.
+const editorialProfile = z.object({
+  siteId: z.literal(1), siteUrl: z.literal(editorialFixtureUrl), workflowCommit: commit,
+  action: z.enum(['create', 'publish', 'unpublish']), target: managementTypes.target,
+  slug: draftFields.slug, titleSelector: z.literal('h1'), bodySelector: z.literal('.entry-content'),
+  profile: managementTypes.profile, providerSource: z.union([legacyProviderSource, splitProviderSource]),
+}).strict().refine(x => (x.action === 'create') === (x.target.post_id === 0));
+const editorialDenied = ok => requireThat(ok, 'EDITORIAL_QA_UNQUALIFIED',
+  'The exact editorial action, record, provider, runtime and protected workflow need independent qualification.');
+
+function matchEditorialProfile(policy, siteUrl, target, read, preview) {
+  editorialDenied(contentApprovalPolicySchema.safeParse(policy?.approval).success && siteUrl === editorialFixtureUrl);
+  const site = { id: 1, url: siteUrl };
+  read = validateManagementRead(read, { site, target });
+  preview = managementSchemas['preview-content-edit-v1'].input.parse(preview);
+  const { snapshot } = read, create = target.post_id === 0;
+  editorialDenied(preview.site_id === site.id && preview.site_url === siteUrl && preview.post_id === target.post_id
+    && preview.post_type === target.post_type && !Object.hasOwn(preview, 'acf_patches')
+    && preview.expected_snapshot_sha256 === read.snapshot_sha256 && preview.changes
+    && preview.reason.trim() && preview.reason.isWellFormed() && !preview.reason.includes('\0')
+    && Buffer.byteLength(preview.reason) <= 500);
+  if (create) {
+    validateDraftPreview(preview);
+    editorialDenied([snapshot.core, snapshot.acf_definitions, snapshot.acf_values, read.affected_paths].every(v => contentSame(v, []))
+      && snapshot.unrelated_meta_sha256 === delegationDigest([]) && snapshot.post_record_sha256 === delegationDigest([]));
+  } else {
+    editorialDenied(contentSame(Object.keys(preview.changes), ['post_status'])
+      && ['draft', 'publish'].includes(snapshot.core.post_status)
+      && preview.changes.post_status === (snapshot.core.post_status === 'draft' ? 'publish' : 'draft'));
+  }
+  const action = create ? 'create' : preview.changes.post_status === 'publish' ? 'publish' : 'unpublish';
+  const slug = create ? preview.changes.post_name : snapshot.core.post_name;
+  const matches = (policy.editorialProfiles ?? []).filter(entry => entry.action === action && entry.slug === slug
+    && contentSame(entry.target, target));
+  editorialDenied(matches.length === 1 && editorialProfile.safeParse(matches[0]).success);
+  const match = matches[0];
+  const hash = delegationDigest({ adapter: 'content-management-v1', runtime: snapshot.runtime,
+    acf_definitions: snapshot.acf_definitions, source: match.providerSource });
+  editorialDenied(match.workflowCommit === policy.workflowCommit && match.profile.sha256 === hash
+    && match.profile.runtime_context_sha256 === hash);
+  const privatePath = '/?' + (target.post_type === 'page' ? 'page_id' : 'p') + '=' + target.post_id;
+  const publicPath = '/' + slug + '/';
+  const paths = create ? [] : action === 'publish' ? [privatePath, publicPath] : [publicPath, privatePath];
+  editorialDenied(contentSame(read.affected_paths, paths.slice(0, 1)));
+  return { match, paths };
+}
+
 export const contentQaPolicySchema = z.object({ version: z.literal(1), repository: z.literal('mrnwebdesigns/mrn-code-qa-runner'), workflowCommit: commit,
   actor: z.string().regex(/^[A-Za-z0-9-]+\[bot\]$/), keyId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), publicKeyBase64: z.string().length(44), engineCommit: commit,
   approval: approvalPolicy.optional(),
+  editorialProfiles: z.array(editorialProfile).min(1).max(32).optional(),
   profiles: z.array(z.union([z.object({ siteUrl: absoluteUrl, profile: contentProfileSchema,
     targets: z.array(z.object({ target: contentTargetSchema, selector: z.string().min(1).max(256) }).strict()).min(1) }).strict(), managementProfile])).min(1),
 }).strict();
@@ -263,6 +313,22 @@ export class ProtectedContentQa extends ProtectedCodeQa {
       signer: { keyId: this.policy.keyId, publicKeyBase64: this.policy.publicKeyBase64, engineCommit: this.policy.engineCommit },
       run: { id: runId, requestId: request.request_id, reportSha256 } });
   }
+  editorialProfile(siteUrl, target, read, preview) {
+    const { match } = matchEditorialProfile(this.policy, siteUrl, target, read, preview);
+    return { profile: match.profile, titleSelector: match.titleSelector, bodySelector: match.bodySelector };
+  }
+  preflightEditorial(input) {
+    const request = managementQaRequest.parse(input), p = request.review;
+    const wire = delegationCanonical(request);
+    requireThat(Buffer.byteLength(wire) <= 48000, 'QA_SIZE', 'The complete editorial request exceeds the protected dispatch bound.');
+    const { match, paths } = matchEditorialProfile(this.policy, p.site_url, p.target, request.read, request.preview);
+    validateManagementEvidence(request, { site: { id: 1, url: editorialFixtureUrl }, target: match.target,
+      request: request.preview, profile: match.profile, editorialPreview: true });
+    editorialDenied(contentSame(p.affected_paths, paths));
+    // No operation, token, signer or raw client content leaves this preflight.
+    return { action: match.action, requestSha256: digest(wire), candidateSha256: p.candidate_sha256,
+      profileSha256: match.profile.sha256, executable: false };
+  }
   managementProfile(siteUrl, target, read) {
     const matches = this.policy.profiles.flatMap(p => p.siteUrl === siteUrl && !p.profile.ownership
       ? p.targets.filter(t => contentSame(t.target, target)).map(t => ({ ...t, profile: p.profile })) : []);
@@ -289,6 +355,8 @@ export class ProtectedContentQa extends ProtectedCodeQa {
   qualifyRequest(input) {
     if (input.kind === 'content-management') {
       const request = managementQaRequest.parse(input), p = request.review;
+      // Never send a draft or status change to the protected ACF signer.
+      editorialDenied(p.target.post_id > 0 && !Object.hasOwn(request.preview.changes ?? {}, 'post_status'));
       const qualified = this.managementProfile(p.site_url, p.target, request.read);
       requireThat(!request.preview.changes || Object.keys(request.preview.changes).length === 0, 'CONTENT_ACF_SCALAR', 'The ACF workflow changes one scalar leaf and preserves all core fields.');
       requireThat(request.preview.acf_patches?.length === 1, 'CONTENT_ACF_SCALAR', 'Qualify one existing ACF scalar leaf at a time.');
@@ -336,7 +404,9 @@ export function managementReportFromZip(zip, request) {
 // binding. This parses evidence only. verifyReceipt authenticates the report.
 export function managementBrowserEvidence(report, request, evidence) {
   const check = ok => requireThat(ok, 'QA_BROWSER_BINDING', 'The isolated browser result does not match this ACF edit.');
-  check(Buffer.isBuffer(report) && report.length > 0 && report.length <= 1048576 && request.kind === 'content-management');
+  check(Buffer.isBuffer(report) && report.length > 0 && report.length <= 1048576 && request.kind === 'content-management'
+    && request.review?.target?.post_id > 0 && request.preview?.acf_patches?.length === 1
+    && !Object.keys(request.preview.changes ?? {}).length);
   const reportSha256 = digest(report), requestSha256 = delegationDigest(request);
   check(evidence?.schema === 2 && evidence.request_sha256 === requestSha256 && evidence.qa_report_sha256 === reportSha256
     && evidence.candidate_sha256 === request.review.candidate_sha256 && evidence.isolation_verified === true

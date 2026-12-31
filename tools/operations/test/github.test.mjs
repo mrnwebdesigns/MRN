@@ -118,3 +118,21 @@ test('source publication rejects absent, expired, wrong-purpose or mismatched pr
   }
   assert.equal(calls.some(c => c.method !== 'GET'), false);
 });
+
+test('team style grants stop before source access on public or unknown visibility for both repositories', async () => {
+  for (const privateFlag of [false, undefined, true]) for (const purpose of ['read', 'source', 'qa', 'qaRead']) {
+    let calls = 0;
+    const app = new GithubApp({ appId: 123, installationId: 456, privateKey: key.privateKey,
+      repositories: { [repository]: 789 }, privateOnly: true, fetchImpl: async (url, options) => {
+        calls++;
+        assert.ok(url.endsWith('/access_tokens'));
+        return json({ token: 'disposable-only', expires_at: new Date(Date.now() + 120000).toISOString(),
+          repositories: [{ id: 789, full_name: repository, private: privateFlag }],
+          permissions: JSON.parse(options.body).permissions }, 201);
+      } });
+    const grant = app.scoped(repository, purpose, async () => {});
+    if (privateFlag) assert.equal(typeof await grant, 'function');
+    else await assert.rejects(grant, { code: 'GITHUB_SCOPE' });
+    assert.equal(calls, 1);
+  }
+});

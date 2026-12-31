@@ -4,6 +4,44 @@ import { codeInspection, codePath } from './code.mjs';
 import { toolNames } from './mainwp.mjs';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+export function exactCodeProfile(policy, target, path) {
+  const profiles = policy.profiles.filter(p => p.siteUrl === target.url + '/' && p.paths.includes(path));
+  requireThat(profiles.length === 1, 'QA_PROFILE_UNQUALIFIED', 'This exact site/file has no qualified code workflow. Services must qualify it before a team member can edit it.');
+  return profiles[0];
+}
+
+export function bindGitSource(profile, path) {
+  requireThat(profile.sourceAutomation?.deploymentDisabled === true && profile.sourceAutomation.expiresAt > Date.now()
+    && /^[a-f0-9]{40}$/.test(profile.sourceAutomation.baseCommit), 'SOURCE_AUTOMATION_UNQUALIFIED',
+  'Source automation must be verified inactive for this workflow before creating or merging a candidate. Existing automatic deployments need a separately qualified shared-lock and backup adapter.');
+  const roots = Object.keys(profile.source.paths).filter(root => path.startsWith(root));
+  requireThat(roots.length === 1, 'SOURCE_PATH', 'The source mapping is missing or ambiguous.');
+  const repositoryPath = profile.source.paths[roots[0]] + path.slice(roots[0].length);
+  return { repositoryPath, source: { mode: 'git', repository: profile.source.repository, branch: profile.source.branch, commit: profile.sourceAutomation.baseCommit } };
+}
+
+// Both entry points dispatch the same bounded QA request and verify the same
+// signed receipt. This step cannot submit a PR or a MainWP change.
+export async function qualifyCodeBytes({ store, qa, op, current, profile, sourceReview, authorize, delay = pause }) {
+  const request = { schema: 1, request_id: randomUUID().replaceAll('-', ''), site_id: current.site.id, site_url: current.site.url + '/',
+    kind: sourceReview ? (op.plan.rollbackOf ? 'rollback_source_review' : 'source_review') : (op.plan.rollbackOf ? 'rollback' : 'file'),
+    path: op.plan.path, repository_path: op.plan.repositoryPath || op.plan.path,
+    expected_sha256: op.plan.beforeSha256, new_sha256: op.plan.newSha256, rollback_operation_id: op.plan.rollbackOf,
+    runtime_url: profile.runtimeUrl, source: op.plan.source, payload_base64: Buffer.from(op.plan.content).toString('base64') };
+  const prefix = sourceReview ? 'sourceQa' : 'qa';
+  op[`${prefix}Request`] = request; store.save(op);
+  op[`${prefix}Ticket`] = await qa.dispatch(request, authorize, state => { op[`${prefix}Progress`] = state; store.save(op); }); store.save(op);
+  const deadline = Date.now() + 20 * 60000; let proof;
+  while (Date.now() < deadline) {
+    proof = await qa.receipt(op[`${prefix}Ticket`], request, authorize);
+    if (proof.status === 'qualified') break;
+    await delay(10000);
+  }
+  requireThat(proof?.status === 'qualified', 'QA_PENDING', 'QA did not produce a fresh signed receipt within the qualification window. No live change was attempted.');
+  return { request, prefix, proof };
+}
+
 export class CodeWorkflow {
   constructor(service, { source, qa, delay = pause }) { Object.assign(this, { service, source, qa, delay }); }
   authorize(actor, target) {
@@ -14,10 +52,9 @@ export class CodeWorkflow {
     };
   }
   profile(target, path) {
-    const profiles = this.qa.policy.profiles.filter(p => p.siteUrl === target.url + '/' && p.paths.includes(path));
-    requireThat(profiles.length === 1, 'QA_PROFILE_UNQUALIFIED', 'This exact site/file has no qualified code workflow. Services must qualify it before a team member can edit it.');
+    const profile = exactCodeProfile(this.qa.policy, target, path);
     requireThat(target.backup === 'updraft', 'BACKUP_UNQUALIFIED', 'A qualified remote database-backup route is required.');
-    return profiles[0];
+    return profile;
   }
   async prepare(actor, input, previous = null) {
     const s = this.service;
@@ -43,14 +80,7 @@ export class CodeWorkflow {
         source: { mode: profile.source.mode }, recovery: { kind: 'exact-file', beforeSha256: before.sha256, database: 'Verified remote database backup is required before execution.' } };
       if (profile.source.mode === 'git') {
         requireThat(this.source, 'SOURCE_UNAVAILABLE', 'The central source service is not configured.');
-        requireThat(profile.sourceAutomation?.deploymentDisabled === true && profile.sourceAutomation.expiresAt > Date.now()
-          && /^[a-f0-9]{40}$/.test(profile.sourceAutomation.baseCommit), 'SOURCE_AUTOMATION_UNQUALIFIED',
-        'Source automation must be verified inactive for this workflow before creating or merging a candidate. Existing automatic deployments need a separately qualified shared-lock and backup adapter.');
-        const roots = Object.keys(profile.source.paths).filter(root => input.path.startsWith(root));
-        requireThat(roots.length === 1, 'SOURCE_PATH', 'The source mapping is missing or ambiguous.');
-        const path = profile.source.paths[roots[0]] + input.path.slice(roots[0].length);
-        op.plan.repositoryPath = path;
-        op.plan.source = { mode: 'git', repository: profile.source.repository, branch: profile.source.branch, commit: profile.sourceAutomation.baseCommit };
+        Object.assign(op.plan, bindGitSource(profile, input.path));
         s.store.save(op); this.startQualification(actor, op, true);
       } else {
         s.store.save(op); this.startQualification(actor, op);
@@ -97,21 +127,7 @@ export class CodeWorkflow {
       session = await s.session(actor, op.target, 'code', op.id);
       const current = await codeInspection(session, op.plan.path);
       requireThat(current.sha256 === op.plan.beforeSha256 && current.site.id === op.plan.site.id, 'CODE_PRECONDITION', 'Live state changed before QA.');
-      const request = { schema: 1, request_id: randomUUID().replaceAll('-', ''), site_id: current.site.id, site_url: current.site.url + '/',
-        kind: sourceReview ? (op.plan.rollbackOf ? 'rollback_source_review' : 'source_review') : (op.plan.rollbackOf ? 'rollback' : 'file'),
-        path: op.plan.path, repository_path: op.plan.repositoryPath || op.plan.path,
-        expected_sha256: op.plan.beforeSha256, new_sha256: op.plan.newSha256, rollback_operation_id: op.plan.rollbackOf,
-        runtime_url: profile.runtimeUrl, source: op.plan.source, payload_base64: Buffer.from(op.plan.content).toString('base64') };
-      const prefix = sourceReview ? 'sourceQa' : 'qa';
-      op[`${prefix}Request`] = request; s.store.save(op);
-      op[`${prefix}Ticket`] = await this.qa.dispatch(request, authorize, state => { op[`${prefix}Progress`] = state; s.store.save(op); }); s.store.save(op);
-      const deadline = Date.now() + 20 * 60000; let proof;
-      while (Date.now() < deadline) {
-        proof = await this.qa.receipt(op[`${prefix}Ticket`], request, authorize);
-        if (proof.status === 'qualified') break;
-        await this.delay(10000);
-      }
-      requireThat(proof?.status === 'qualified', 'QA_PENDING', 'QA did not produce a fresh signed receipt within the qualification window. No live change was attempted.');
+      const { proof, prefix, request } = await qualifyCodeBytes({ store: s.store, qa: this.qa, op, current, profile, sourceReview, authorize, delay: this.delay });
       const after = await codeInspection(session, op.plan.path);
       requireThat(after.sha256 === op.plan.beforeSha256 && after.site.id === op.plan.site.id, 'CODE_PRECONDITION', 'Live state changed while QA was running.');
       op[`${prefix}Proof`] = proof;

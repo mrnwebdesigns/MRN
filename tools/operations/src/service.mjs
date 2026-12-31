@@ -3,6 +3,7 @@ import { digest, requireThat, safeError, writeAction } from './contracts.mjs';
 import { MainwpSession, toolNames } from './mainwp.mjs';
 import { inspectTarget } from './inspect.mjs';
 import { capabilityInventory, websiteDetails, portfolioDetails } from './capabilities.mjs';
+import { teamCssView, isTeamCssRequest, authorizeStoredCss } from './team-css.mjs';
 import { codeInspection } from './code.mjs';
 import { traceProviderReads } from './read-audit.mjs';
 import { inspectContentTarget } from './content-workflow.mjs';
@@ -12,9 +13,11 @@ import { acfScalar } from './content.mjs';
 import { managementCall } from './content-management-contract.mjs';
 
 export class Operations {
-  constructor({ registry, store, connect, fleet, publicProbe, writesEnabled = false, readOnlySurface = false, editorialSurface = false, readOnlyCodeInspection = true, qa = null, recoveryEvidence = null, discovery = null, content = null, verifyStaff = null }) {
+  constructor({ registry, store, connect, fleet, publicProbe, writesEnabled = false, readOnlySurface = false, editorialSurface = false, teamEditorial = false, teamCssRequests = false, readOnlyCodeInspection = true, qa = null, recoveryEvidence = null, discovery = null, content = null, verifyStaff = null }) {
     requireThat(!readOnlySurface || (!writesEnabled && registry.approvedTeam && typeof verifyStaff === 'function'), 'AUTH_CONFIG', 'The read-only surface requires existing individual Google verification and disabled writes.');
-    Object.assign(this, { registry, store, connect, fleet, publicProbe, writesEnabled, readOnlySurface, editorialSurface, readOnlyCodeInspection, qa, recoveryEvidence, discovery, content, verifyStaff }); this.jobs = new Map();
+    requireThat(!(teamEditorial || teamCssRequests) || (editorialSurface && !readOnlySurface && readOnlyCodeInspection === false
+      && registry.approvedTeam && typeof verifyStaff === 'function'), 'AUTH_CONFIG', 'Team change requests require the protected editorial service.');
+    Object.assign(this, { teamEditorial, teamCssRequests, registry, store, connect, fleet, publicProbe, writesEnabled, readOnlySurface, editorialSurface, readOnlyCodeInspection, qa, recoveryEvidence, discovery, content, verifyStaff }); this.jobs = new Map();
   }
   async session(actor, target, action, operation = '', onMutation, checkAdmission) {
     this.registry.current(actor, target, action);
@@ -24,12 +27,15 @@ export class Operations {
     return new MainwpSession(client, this.registry, this.store, actor, target, { action, operation, onMutation, checkAdmission, allowSync: !(this.readOnlySurface || (this.editorialSurface && action === 'read')) });
   }
   view(record) {
+    if (isTeamCssRequest(record)) return teamCssView(this, record);
     if (record.type === 'inspection') return { ...record, target: this.targetView(record.target) };
     if (record.workflow === 'content') {
       const p = record.plan?.provider;
       return { id: record.id, type: record.type, workflow: 'content', target: this.targetView(record.target), status: record.status,
         requestedBy: record.requestedBy, approvedBy: record.approvedBy, executedBy: record.executedBy, planDigest: record.planDigest, expiresAt: record.expiresAt,
         error: record.error, result: record.result, qa: record.qaTicket && { url: record.qaTicket.url, runId: record.qaTicket.runId },
+        ...(this.teamEditorial && record.status === 'blocked' && record.editorialReadiness
+          ? { editorialReadiness: record.editorialReadiness } : {}),
         preview: p && { target: p.target, ...(record.plan.editorial ? { action: record.plan.editorial, visibility: record.plan.visibility,
           before: Array.isArray(p.before_snapshot.core) ? null : p.before_snapshot.core, after: p.candidate_snapshot.core }
           : record.plan.adapter === 'content-management-v1' ? { acfPath: record.plan.acfPath,
@@ -65,15 +71,27 @@ export class Operations {
   get(actor, id) {
     const record = this.store.get(id);
     this.registry.authorize(actor, record.target, 'read');
+    if (isTeamCssRequest(record)) {
+      authorizeStoredCss(this, actor, record);
+      return this.view(record);
+    }
+    if (this.editorialSurface && record.workflow === 'content') this.authorizeContentHistory(actor, record);
     requireThat(!this.readOnlySurface || record.type === 'inspection', 'NOT_FOUND', 'Only saved inspections are exposed on this release.');
     requireThat(!this.editorialSurface || record.type === 'inspection' || record.workflow === 'content', 'NOT_FOUND', 'This publication exposes inspections and content operations only.');
     return this.view(record);
+  }
+  authorizeContentHistory(actor, record) {
+    // The portfolio is shared. Unpublished drafts, migration details and approval digests are personal.
+    requireThat(record.requestedBy === actor.subject && (this.teamEditorial || (!record.editorial && !record.plan?.editorial)),
+      'NOT_FOUND', 'No matching editorial request is available.');
+    this.registry.current(actor, record.target, 'content');
   }
   async refreshOperation(actor, id) {
     const record = this.store.get(id);
     requireThat(!this.readOnlySurface && (!this.editorialSurface || record.workflow === 'content' && !record.editorial && !record.plan?.editorial),
       'CAPABILITY_DENIED', 'This publication exposes retained existing-record content status only.');
     const authorize = async () => {
+      if (this.editorialSurface) this.authorizeContentHistory(actor, record);
       this.registry.current(actor, record.target, 'read');
       requireThat(actor.identityProvider === 'google-oauth2' && this.verifyStaff, 'AUTH_REQUIRED', 'Use your active MRN Google identity to inspect provider operations.');
       await this.verifyStaff(actor);
@@ -220,7 +238,8 @@ export class Operations {
     return this.contentWorkflow.prepare(actor, input);
   }
   async prepareEditorial(actor, action, input) {
-    requireThat(!this.editorialSurface, 'CAPABILITY_DENIED', 'This publication permits qualified existing-record content edits only.');
+    requireThat(!this.readOnlySurface && (!this.editorialSurface || (this.teamEditorial && ['create', 'status'].includes(action))),
+      'CAPABILITY_DENIED', 'This publication does not admit that editorial request.');
     requireThat(this.contentWorkflow, 'CONTENT_WORKFLOW_UNAVAILABLE', 'The protected content workflow is not configured.');
     return this.contentWorkflow.prepareEditorial(actor, action, input);
   }
@@ -238,7 +257,17 @@ export class Operations {
     await this.discovery?.refresh(actor);
     const target = this.registry.resolve(actor, query, environment);
     return this.store.history(target, this.readOnlySurface ? 'inspection' : undefined)
-      .filter(r => !this.editorialSurface || r.type === 'inspection' || r.workflow === 'content').map(r => this.view(r));
+      .filter(r => {
+        if (r.type === 'inspection') return true;
+        if (!this.editorialSurface && !isTeamCssRequest(r)) return true;
+        // Withheld previews must never prevent access to unrelated inspections.
+        try {
+          if (isTeamCssRequest(r)) authorizeStoredCss(this, actor, r);
+          else if (r.workflow === 'content') this.authorizeContentHistory(actor, r);
+          else return false;
+          return true;
+        } catch { return false; }
+      }).map(r => this.view(r));
   }
   async inspect(actor, { website, environment }) {
     await this.discovery?.refresh(actor);

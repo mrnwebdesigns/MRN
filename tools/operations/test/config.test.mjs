@@ -252,3 +252,40 @@ test('active Workspace admission is an explicit delegated catalog opt-in without
   }
   assert.equal(existsSync(f.config.stateDir), false);
 });
+
+test('team request configuration isolates CSS profiles and retains the content approval route', t => {
+  const f = fixture(t, ['content', 'code']);
+  f.config.teamCssRequests = f.config.code;
+  delete f.config.code;
+  delete f.config.qa;
+  Object.assign(f.config, { editorialSurface: true, readOnlyCodeInspection: false, teamEditorial: true });
+  f.config.auth.googleWorkspace.admitActiveStaff = 'mrnwebdesigns.com';
+  f.content.approval = { repository: 'mrnwebdesigns/MRN', repositoryId: 1202407760, workflowPath: '.github/workflows/content-qa-approval.yml',
+    workflowSha256: '5ebfcc3b2ff8198620536e07cb197f78772dda76771c77f9b965828e2839c389',
+    environment: 'mrn-content-approval', reviewerId: 310626530, maxAgeSeconds: 900 };
+  f.config.github.repositories['mrnwebdesigns/MRN'] = 1202407760;
+  writeFileSync(f.config.contentEdits.policyPath, JSON.stringify(f.content));
+  f.save();
+  const loaded = loadConfig(f.file);
+  assert.equal(loaded.workflowPolicies.code, null);
+  assert.deepEqual(loaded.workflowPolicies.css, f.code);
+  assert.deepEqual(loaded.registry.workspaceStaff.actions, ['read', 'content', 'code']);
+  assert.equal(loaded.config.writesEnabled, false);
+  const site = f.code.profiles[0];
+  for (const paths of [[...site.paths, ...site.paths], ['wp-content/themes/demo/script.js'], ['wp-content/plugins/plugin/style.css']]) {
+    writeFileSync(f.config.teamCssRequests.policyPath, JSON.stringify({ ...f.code, profiles: [{ ...site, paths }] }));
+    assert.throws(() => loadConfig(f.file));
+  }
+  const repo = 'mrnwebdesigns/demo';
+  const source = { mode: 'git', repository: 'https://github.com/' + repo, branch: 'main', paths: { 'wp-content/themes/fixture/': '' } };
+  writeFileSync(f.config.teamCssRequests.policyPath, JSON.stringify({ ...f.code, profiles: [{ ...site, source }] }));
+  assert.throws(() => loadConfig(f.file), { code: 'GITHUB_CONFIG' });
+  f.config.github.repositories[repo] = 901; f.save();
+  assert.equal(loadConfig(f.file).workflowPolicies.css.profiles[0].source.mode, 'git');
+  for (const extra of [{ code: f.config.teamCssRequests }, { editorialSurface: false }, { readOnlyCodeInspection: true },
+    { readOnlySurface: true }, { contentAccess: true }, { teamCssRequests: { ...f.config.teamCssRequests, merge: true } }]) {
+    writeFileSync(f.file, JSON.stringify({ ...f.config, ...extra }));
+    assert.throws(() => loadConfig(f.file));
+  }
+  assert.equal(existsSync(f.config.stateDir), false);
+});

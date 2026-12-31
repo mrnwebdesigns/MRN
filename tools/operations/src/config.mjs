@@ -3,6 +3,7 @@ import { admittedWorkspaceActor } from './auth.mjs';
 import { consumeStaffReceipt } from './delegated-mainwp.mjs';
 import { isAbsolute } from 'node:path';
 import { absoluteUrl, readJson, Registry, requireThat, sha, policySchema } from './contracts.mjs';
+import { teamCssPath } from './code.mjs';
 import { codePolicySchema } from './code-qa.mjs';
 import { contentQaPolicySchema } from './content-qa.mjs';
 import { delegationIssuer } from './delegation.mjs';
@@ -22,6 +23,8 @@ export const configSchema = z.object({
   recoveryEvidencePath: absolute.optional(),
   artifactRoots: z.array(absolute).min(1), writesEnabled: z.boolean().default(false), readOnlySurface: z.boolean().default(false), editorialSurface: z.boolean().default(false),
   readOnlyCodeInspection: z.boolean().default(true),
+  teamEditorial: z.boolean().default(false),
+  teamCssRequests: z.object({ policyPath: absolute }).strict().optional(),
   sourceRepositories: z.record(z.string(), absolute),
   delegation: z.object({ keyId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), privateKeyPath: absolute }).strict().optional(),
   content: z.object({ restKeyEnv: z.string().regex(/^[A-Z][A-Z0-9_]*$/) }).strict().optional(),
@@ -35,9 +38,11 @@ export const configSchema = z.object({
     envRefs: z.record(z.string(), z.object({ env: z.string() }).strict()) }).strict(),
   qa: z.object({ executable: absolute }).strict().optional(),
 }).strict().refine(config => config.auth.audience === config.publicUrl, { path: ['auth', 'audience'], message: 'The access-token audience must equal the published MCP resource URL.' })
+  .refine(config => !(config.teamEditorial || config.teamCssRequests) || config.editorialSurface,
+    { path: ['editorialSurface'], message: 'Team requests require the isolated, individually authorized editorial catalog.' })
   .refine(config => !config.auth.googleWorkspace?.admitActiveStaff
     || ((config.readOnlySurface || config.editorialSurface) && !config.readOnlyCodeInspection),
-    { path: ['auth', 'googleWorkspace'], message: 'Workspace staff admission is limited to the delegated reader and editorial catalogs without code access.' })
+    { path: ['auth', 'googleWorkspace'], message: 'Workspace staff admission is limited to the delegated reader and editorial catalogs without general code access.' })
   .refine(config => !config.readOnlySurface || Boolean(config.auth.googleWorkspace && config.delegation && !config.writesEnabled
     && !config.github && !config.contentAccess && !config.emailAudit && !config.content),
   { path: ['readOnlySurface'], message: 'The read-only release needs signed individual Google delegation and excludes write, raw REST, audit-export and worker capabilities.' })
@@ -67,7 +72,7 @@ export function loadConfig(file) {
   const registry = new Registry(() => config.registryPath ? readJson(config.registryPath) : { version: 1, websites: [] },
     () => readJson(config.policyPath), { approvedTeam: true, workspaceStaff: admitActiveStaff
       ? { connectionId, confirmed: consumeStaffReceipt, admitted: actor => admittedWorkspaceActor(actor, config.auth),
-        actions: config.editorialSurface ? ['read', 'content'] : ['read'] } : null });
+        actions: config.teamCssRequests ? ['read', 'content', 'code'] : config.editorialSurface ? ['read', 'content'] : ['read'] } : null });
   registry.data();
   const policy = policySchema.parse(readJson(config.policyPath));
   if (admitActiveStaff) requireThat(!policy.emailDomains.length, 'AUTH_CONFIG', 'Remove legacy domain grants before opting into active Workspace admission.');
@@ -76,10 +81,21 @@ export function loadConfig(file) {
   // Preflight and startup must validate the same files before any state is opened.
   const workflowPolicies = {
     code: config.code ? codePolicySchema.parse(readJson(config.code.policyPath)) : null,
+    css: config.teamCssRequests ? codePolicySchema.parse(readJson(config.teamCssRequests.policyPath)) : null,
     content: config.contentEdits ? contentQaPolicySchema.parse(readJson(config.contentEdits.policyPath)) : null,
   };
   requireThat(!config.editorialSurface || (workflowPolicies.content?.approval && !workflowPolicies.content.approval.mode),
     'CONTENT_APPROVAL_POLICY', 'Hosted editorial publication requires the existing production approval route; disposable owner automation cannot authorize it.');
+  if (workflowPolicies.css) {
+    const entries = new Set();
+    for (const profile of workflowPolicies.css.profiles) for (const path of profile.paths) {
+      const entry = JSON.stringify([profile.siteUrl, path]);
+      requireThat(teamCssPath.safeParse(path).success && !entries.has(entry), 'CSS_POLICY',
+        'Each team style request needs one unique site and theme stylesheet binding.');
+      entries.add(entry);
+    }
+    requireThat(entries.size > 0, 'CSS_POLICY', 'Enroll an exact theme stylesheet before enabling team style requests.');
+  }
   const repositories = new Set(Object.values(workflowPolicies).filter(Boolean).map(policy => policy.repository));
   const contentApproval = workflowPolicies.content?.approval;
   if (contentApproval) {
@@ -87,7 +103,7 @@ export function loadConfig(file) {
       'GITHUB_CONFIG', 'Pin the exact public approval repository before content QA dispatch.');
     repositories.add(contentApproval.repository);
   }
-  for (const profile of workflowPolicies.code?.profiles || [])
+  for (const profile of (workflowPolicies.code || workflowPolicies.css)?.profiles || [])
     if (profile.source.mode === 'git') repositories.add(profile.source.repository.slice('https://github.com/'.length));
   for (const repository of repositories)
     requireThat(Object.hasOwn(config.github.repositories, repository), 'GITHUB_CONFIG', 'Pin every configured workflow and source repository identity.');
