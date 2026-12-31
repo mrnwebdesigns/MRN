@@ -34,6 +34,9 @@ function is_multisite() {
 	return false;
 }
 
+// Hook registration happens at load time and is not under test here.
+function add_action() {}
+
 require dirname( __DIR__ ) . '/mrn-environment-runtime.php';
 
 // A production contract on a real domain is the aligned, expected case.
