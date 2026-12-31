@@ -153,7 +153,7 @@ export function assertFixtureOwnerScope(request) {
 }
 // A separate enrollment is necessary even where ACF and editorial proposals
 // happen to share a provider profile. This does not authorize dispatch or signing.
-const editorialProfile = z.object({
+export const editorialProfile = z.object({
   siteId: z.literal(1), siteUrl: z.literal(editorialFixtureUrl), workflowCommit: commit,
   action: z.enum(['create', 'publish', 'unpublish']), target: managementTypes.target,
   slug: draftFields.slug, titleSelector: z.literal('h1'), bodySelector: z.literal('.entry-content'),
@@ -163,7 +163,7 @@ const editorialDenied = ok => requireThat(ok, 'EDITORIAL_QA_UNQUALIFIED',
   'The exact editorial action, record, provider, runtime and protected workflow need independent qualification.');
 
 function matchEditorialProfile(policy, siteUrl, target, read, preview) {
-  editorialDenied(contentApprovalPolicySchema.safeParse(policy?.approval).success && siteUrl === editorialFixtureUrl);
+  editorialDenied(siteUrl === editorialFixtureUrl);
   const site = { id: 1, url: siteUrl };
   read = validateManagementRead(read, { site, target });
   preview = managementSchemas['preview-content-edit-v1'].input.parse(preview);
@@ -212,6 +212,21 @@ export const managementQaRequest = z.object({ schema: z.literal(1), request_id: 
 export function managementQaInput(evidence, preview, requestId) {
   return managementQaRequest.parse({ schema: 1, request_id: requestId, kind: 'content-management', preview, ...evidence });
 }
+// Both the independent fixture observer and the non-signing team preview check
+// the same complete provider review. This cannot issue a receipt.
+export function validateEditorialPreflight(input, enrollment) {
+  const request = managementQaRequest.parse(input), p = request.review;
+  const wire = delegationCanonical(request);
+  requireThat(Buffer.byteLength(wire) <= 48000, 'QA_SIZE', 'The complete editorial request exceeds the protected dispatch bound.');
+  const { match, paths } = matchEditorialProfile(enrollment, p.site_url, p.target, request.read, request.preview);
+  validateManagementEvidence(request, { site: { id: 1, url: editorialFixtureUrl }, target: match.target,
+    request: request.preview, profile: match.profile, editorialPreview: true });
+  editorialDenied(contentSame(p.affected_paths, paths));
+  // No operation, token, signer or raw client content leaves this preflight.
+  return { action: match.action, requestSha256: digest(wire), candidateSha256: p.candidate_sha256,
+    profileSha256: match.profile.sha256, executable: false };
+}
+
 export const contentQaRequest = z.object({ schema: z.literal(1), request_id: z.string().regex(/^[a-f0-9]{32}$/), kind: z.literal('content'),
   operation_id: uuid, site_id: z.number().int().positive().safe(), site_url: absoluteUrl, target: contentTargetSchema,
   before_snapshot: contentSnapshotSchema, new_value: z.string().max(8192), before_sha256: sha, candidate_sha256: sha, plan_digest: sha,
@@ -314,20 +329,13 @@ export class ProtectedContentQa extends ProtectedCodeQa {
       run: { id: runId, requestId: request.request_id, reportSha256 } });
   }
   editorialProfile(siteUrl, target, read, preview) {
+    editorialDenied(contentApprovalPolicySchema.safeParse(this.policy?.approval).success);
     const { match } = matchEditorialProfile(this.policy, siteUrl, target, read, preview);
     return { profile: match.profile, titleSelector: match.titleSelector, bodySelector: match.bodySelector };
   }
   preflightEditorial(input) {
-    const request = managementQaRequest.parse(input), p = request.review;
-    const wire = delegationCanonical(request);
-    requireThat(Buffer.byteLength(wire) <= 48000, 'QA_SIZE', 'The complete editorial request exceeds the protected dispatch bound.');
-    const { match, paths } = matchEditorialProfile(this.policy, p.site_url, p.target, request.read, request.preview);
-    validateManagementEvidence(request, { site: { id: 1, url: editorialFixtureUrl }, target: match.target,
-      request: request.preview, profile: match.profile, editorialPreview: true });
-    editorialDenied(contentSame(p.affected_paths, paths));
-    // No operation, token, signer or raw client content leaves this preflight.
-    return { action: match.action, requestSha256: digest(wire), candidateSha256: p.candidate_sha256,
-      profileSha256: match.profile.sha256, executable: false };
+    editorialDenied(contentApprovalPolicySchema.safeParse(this.policy?.approval).success);
+    return validateEditorialPreflight(input, this.policy);
   }
   managementProfile(siteUrl, target, read) {
     const matches = this.policy.profiles.flatMap(p => p.siteUrl === siteUrl && !p.profile.ownership

@@ -311,7 +311,8 @@ export class Operations {
   async approve(actor, { operationId, planDigest }) {
     if (this.editorialSurface) {
       const current = this.store.get(operationId);
-      requireThat(current?.workflow === 'content' && !current.editorial && !current.plan?.editorial,
+      requireThat(current?.workflow === 'content' && ((!current.editorial && !current.plan?.editorial)
+        || this.contentWorkflow?.admitsDraft?.(actor, current) === true),
         'CAPABILITY_DENIED', 'This publication permits qualified existing-record content edits only.');
     }
     await this.discovery?.refresh(actor);
@@ -324,7 +325,8 @@ export class Operations {
   async execute(actor, { operationId }) {
     if (this.editorialSurface) {
       const current = this.store.get(operationId);
-      requireThat(current?.workflow === 'content' && !current.editorial && !current.plan?.editorial,
+      requireThat(current?.workflow === 'content' && ((!current.editorial && !current.plan?.editorial)
+        || this.contentWorkflow?.admitsDraft?.(actor, current) === true),
         'CAPABILITY_DENIED', 'This publication permits qualified existing-record content edits only.');
     }
     await this.discovery?.refresh(actor);
@@ -332,7 +334,8 @@ export class Operations {
     if (op.workflow === 'code') requireThat(this.codeWorkflow && op.requestedBy === actor.subject, 'CODE_OPERATOR', 'The original verified operator must execute this code workflow.');
     if (op.workflow === 'content') requireThat(this.contentWorkflow && op.requestedBy === actor.subject, 'CONTENT_OPERATOR', 'The original verified operator must execute this content workflow.');
     requireThat(this.writesEnabled, 'WRITES_DISABLED', 'Hosted write execution is disabled until service qualification and operating acceptance are complete.');
-    requireThat(!op.editorial && !op.plan?.editorial, 'EDITORIAL_QA_UNQUALIFIED', 'Protected editorial QA is not qualified; this preview cannot be executed.');
+    requireThat((!op.editorial && !op.plan?.editorial) || this.contentWorkflow?.admitsDraft?.(actor, op) === true,
+      'EDITORIAL_QA_UNQUALIFIED', 'Protected editorial QA is not qualified; this preview cannot be executed.');
     requireThat(op.target.coordination?.exclusiveWriter === 'mrn-operations' && Date.parse(op.target.coordination.validUntil) > Date.now(), 'COORDINATION_REQUIRED', 'Enroll all writers in the same site lock or disable competing deployment routes before enabling this website.');
     requireThat(op.planDigest === digest({ target: op.target, plan: op.plan }), 'PLAN_CHANGED', 'The stored plan does not match its approval.');
     const { record, claimed } = this.store.claim(op.id, actor);

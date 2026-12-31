@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { DisposableDrafts } from './disposable-drafts.mjs';
 import { digest, OpsError, requireThat, safeError } from './contracts.mjs';
 import { delegationDigest } from './delegation.mjs';
 import { contentTargetSchema, contentCall, contentSnapshot, contentSame, contentPaths, validateContentPlan, validateContentMigration } from './content-contract.mjs';
@@ -70,7 +71,9 @@ function acfRequestId(op) {
 }
 
 export class ContentWorkflow {
-  constructor(service, { qa, delay = pause, originalAcf = null }) {
+  #drafts;
+  constructor(service, { qa, delay = pause, originalAcf = null, draftRunner = null }) {
+    this.#drafts = draftRunner === null ? null : new DisposableDrafts(service, qa, draftRunner);
     Object.assign(this, { service, qa, delay });
     this.originalAcf = originalAcf === null ? null : Object.freeze({ ledger: originalAcf.ledger,
       transport: originalAcf.transport, trusted: structuredClone(originalAcf.trusted), queue: originalAcf.queue === true });
@@ -158,6 +161,21 @@ export class ContentWorkflow {
           && checked.candidateSha256 === plan.candidate_sha256 && checked.profileSha256 === plan.profile.sha256
           && checked.action === (action === 'create' ? 'create' : visibility),
         'EDITORIAL_QA_UNQUALIFIED', 'The preflight did not verify this exact operation and target.');
+        if (this.#drafts && action === 'create') {
+          op.plan.read = read;
+          op.status = 'qualifying'; s.store.save(op);
+          await this.#drafts.qualify(session, op, request, authorize);
+          await this.#drafts.fresh(session, op);
+          await authorize();
+          op.expiresAt = Math.min(plan.expires_at, op.qaProof.claims.expires_at) * 1000;
+          op.planDigest = digest({ target, plan: op.plan });
+          op.status = 'prepared';
+          s.store.transaction(() => {
+            s.store.audit(actor, target, op.id, 'content:draft-recovery-qa', 'prepared');
+            s.store.save(op);
+          });
+          return s.view(op);
+        }
         // A preflight does not produce a receipt, an execution ticket, or an
         // approval digest. Retain only its public, non-authorizing fingerprint.
         op.editorialReadiness = { profileVerified: true, requestSha256: checked.requestSha256,
@@ -209,7 +227,13 @@ export class ContentWorkflow {
     finally { await session?.close(); }
     return s.view(s.store.get(op.id));
   }
+  admitsDraft(actor, op) {
+    if (!this.#drafts || !op?.plan?.draftProof) return false;
+    this.#drafts.verify(op, actor);
+    return true;
+  }
   async fresh(session, op) {
+    if (op.plan?.draftProof && this.#drafts) return this.#drafts.fresh(session, op);
     if (op.plan.adapter === 'content-management-v1') {
       const evidence = await inspectContentTarget(session, op.plan.provider.target);
       const qualified = this.qa.managementProfile(evidence.site.url, op.plan.provider.target, evidence.read);
@@ -225,6 +249,7 @@ export class ContentWorkflow {
   }
   proof(op) {
     requireThat(!op.plan?.originalRequestId, 'ORIGINAL_QA_REQUIRED', 'A private original binding cannot substitute for protected QA or authorize execution.');
+    if (this.#drafts && op.plan?.draftProof) return this.#drafts.verify(op);
     requireThat(!op.editorial && !op.plan?.editorial, 'EDITORIAL_QA_UNQUALIFIED', 'Protected editorial QA is not qualified; this preview cannot be approved or executed.');
     requireThat(op.qaRequest && op.qaProof && op.qaTicket, 'CONTENT_QA_REQUIRED', 'This content plan has no verified protected QA evidence.');
     this.qa.qualifyRequest(op.qaRequest);
@@ -271,6 +296,7 @@ export class ContentWorkflow {
   }
   async approve(actor, op, planDigest) {
     const s = this.service; await this.authorize(actor, op.target)(); this.proof(op);
+    if (op.plan?.draftProof) this.#drafts.verify(op, actor);
     requireThat(op.planDigest === planDigest && planDigest === digest({ target: op.target, plan: op.plan }) && op.expiresAt > Date.now(), 'PLAN_CHANGED', 'Review the exact current content preview.');
     const claimed = s.store.transaction(() => {
       const current = s.store.get(op.id);
@@ -283,6 +309,7 @@ export class ContentWorkflow {
     let session;
     try {
       session = await s.session(actor, op.target, 'content', op.id); await this.fresh(session, op); this.bind(session, op.plan.provider);
+      if (op.plan.draftProof) this.#drafts.verify(op, actor, true);
       const managed = op.plan.adapter === 'content-management-v1';
       const result = await (managed ? managementCall : contentCall)(session, managed ? 'approve-content-edit-v1' : 'approve-content-change-v1', {
         ...(managed ? { site_id: op.plan.provider.site_id, site_url: op.plan.provider.site_url, confirm: true } : {}),
@@ -327,6 +354,8 @@ export class ContentWorkflow {
   }
   async rollback(actor, { operationId, requestKey }) {
     const previous = this.service.store.get(operationId), p = previous.plan?.provider;
+    requireThat(!previous.editorial && !previous.plan?.editorial, 'ROLLBACK_UNAVAILABLE',
+      'A new draft has no inverse. Recovery requires its verified database preimage.');
     requireThat(previous.workflow === 'content' && previous.status === 'verified' && !p.rollback_operation_id, 'ROLLBACK_UNAVAILABLE', 'Choose a verified content edit with its retained original snapshot.');
     if (previous.plan.adapter === 'content-management-v1') return this.prepare(actor, {
       website: previous.target.url, environment: previous.target.environment, target: p.target,
@@ -449,6 +478,7 @@ export class ContentWorkflow {
     try { state = await managementCall(session, 'execute-content-edit-v1', { site_id: p.site_id, site_url: p.site_url,
       operation_id: p.operation_id, reviewed_digest: p.digest, confirm: true, backup_receipt: receipt }); }
     catch (error) { await this.service.confirmChangeRefusal(actor, op, session, error, () => this.fresh(session, op)); throw error; }
+    if (op.plan.draftProof) return this.#drafts.after(actor, op, state, authorize);
     const after = await inspectContentTarget(session, p.target);
     const qualified = this.qa.managementProfile(p.site_url, p.target, after.read);
     const draft = qualified.visibility === 'draft';
